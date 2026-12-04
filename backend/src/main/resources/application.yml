@@ -28,6 +28,13 @@ spring:
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${SERVER_PORT:8080}
+  tomcat:
+    connection-timeout: 15s
+    max-connections: 64
+    accept-count: 16
+    threads:
+      min-spare: 4
+      max: 32
 
 management:
   endpoints:
@@ -55,3 +62,6 @@ app:
     max-upload-bytes: 26214400
     max-pages: 150
     max-concurrent-parse: 2
+    max-concurrent-uploads: 4
+    max-concurrent-previews: 12
+    parse-timeout: 15s

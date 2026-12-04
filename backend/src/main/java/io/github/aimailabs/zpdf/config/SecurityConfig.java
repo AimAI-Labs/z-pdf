@@ -37,7 +37,9 @@ public class SecurityConfig {
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper json) throws Exception {
 		AuthenticationEntryPoint unauthenticated = (request, response, error) -> {
-			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"ZPDF\"");
+			if (!"XMLHttpRequest".equals(request.getHeader("X-Requested-With"))) {
+				response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"ZPDF\"");
+			}
 			writeProblem(json, request, response, new ApiProblem(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED",
 					"Sign in to access this resource."));
 		};

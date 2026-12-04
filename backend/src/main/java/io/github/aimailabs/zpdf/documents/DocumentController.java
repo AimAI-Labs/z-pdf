@@ -7,10 +7,12 @@ import java.nio.file.Files;
 import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 
 import io.github.aimailabs.zpdf.api.ApiProblem;
 import io.github.aimailabs.zpdf.api.ApiRequest;
 import io.github.aimailabs.zpdf.audit.AuditLog;
+import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -35,19 +37,26 @@ import org.springframework.web.multipart.MultipartFile;
 public class DocumentController {
     private final Documents documents;
     private final AuditLog audit;
+    private final Semaphore uploads;
+    private final Semaphore previews;
 
-    public DocumentController(Documents documents, AuditLog audit) {
+    public DocumentController(Documents documents, AuditLog audit, WorkbenchProperties properties) {
         this.documents = documents;
         this.audit = audit;
+        uploads = transferSlots(properties.limits().maxConcurrentUploads());
+        previews = transferSlots(properties.limits().maxConcurrentPreviews());
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<Documents.DocumentView> upload(@RequestParam MultipartFile file, Principal principal,
             HttpServletRequest request) throws IOException {
+        acquire(uploads);
         try (var input = file.getInputStream()) {
             var created = documents.upload(principal.getName(), file.getOriginalFilename(), input,
                     ApiRequest.traceId(request));
             return ResponseEntity.created(URI.create("/api/v1/documents/" + created.documentId())).body(created);
+        } finally {
+            uploads.release();
         }
     }
 
@@ -112,13 +121,13 @@ public class DocumentController {
             }
         }
 
-        if (!"HEAD".equals(request.getMethod())) {
-            audit.record(documentId, versionId, actor, download ? AuditLog.Action.DOWNLOAD : AuditLog.Action.PREVIEW,
-                    AuditLog.Result.SUCCEEDED, ApiRequest.traceId(request));
-        }
-
+        acquire(previews);
         try (var input = Files.newInputStream(content.path())) {
             input.skipNBytes(start);
+            if (!"HEAD".equals(request.getMethod())) {
+                audit.record(documentId, versionId, actor, download ? AuditLog.Action.DOWNLOAD : AuditLog.Action.PREVIEW,
+                        AuditLog.Result.SUCCEEDED, ApiRequest.traceId(request));
+            }
             if (rangeHeader != null) {
                 response.setStatus(HttpStatus.PARTIAL_CONTENT.value());
                 response.setHeader(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + content.length());
@@ -142,6 +151,22 @@ public class DocumentController {
                 output.write(buffer, 0, read);
                 remaining -= read;
             }
+        } finally {
+            previews.release();
+        }
+    }
+
+    private static Semaphore transferSlots(int limit) {
+        if (limit < 1) {
+            throw new IllegalStateException("PDF transfer limits must be positive");
+        }
+        return new Semaphore(limit);
+    }
+
+    private static void acquire(Semaphore slots) {
+        if (!slots.tryAcquire()) {
+            throw new ApiProblem(HttpStatus.TOO_MANY_REQUESTS, "TRANSFER_BUSY",
+                    "PDF transfer is busy. Try again shortly.");
         }
     }
 }

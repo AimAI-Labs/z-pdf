@@ -78,6 +78,7 @@ export class RequestError extends Error {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json, application/problem+json");
+  headers.set("X-Requested-With", "XMLHttpRequest");
   const response = await fetch(`/api/v1${path}`, { ...init, headers, credentials: "same-origin", cache: "no-store" });
   if (!response.ok) {
     const problem = await response.json().catch(() => ({})) as Problem;
@@ -113,6 +114,8 @@ const messages: Record<string, string> = {
   PDF_INVALID: "PDF 已损坏或包含不支持的结构。",
   PAGE_LIMIT: "PDF 页数超过上限。",
   PROCESSING_BUSY: "PDF 处理繁忙，请稍后重试。",
+  PROCESSING_TIMEOUT: "PDF 处理超过时限。",
+  TRANSFER_BUSY: "PDF 传输繁忙，请稍后重试。",
   DEPENDENCY_UNAVAILABLE: "服务暂不可用，请稍后重试。",
   WRITE_DISABLED: "文档写入已关闭。",
   DOCUMENT_LOCKED: "文档已被签章请求冻结。",

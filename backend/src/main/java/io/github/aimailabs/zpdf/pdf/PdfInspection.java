@@ -31,6 +31,7 @@ public class PdfInspection {
     private static final PdfName USAGE_RIGHTS = new PdfName("UR");
     private final int maxPages;
     private final Semaphore slots;
+    private final long parseTimeNanos;
 
     public PdfInspection(WorkbenchProperties properties) {
         maxPages = properties.limits().maxPages();
@@ -39,6 +40,10 @@ public class PdfInspection {
             throw new IllegalStateException("PDF page and concurrency limits must be positive");
         }
         slots = new Semaphore(concurrency);
+        parseTimeNanos = properties.limits().parseTimeout().toNanos();
+        if (parseTimeNanos < 1) {
+            throw new IllegalStateException("The PDF processing time limit must be positive");
+        }
     }
 
     public enum Format {
@@ -113,9 +118,11 @@ public class PdfInspection {
 
     public <T> T read(Path path, Function<PdfDocument, T> action) {
         acquire();
+        long deadline = System.nanoTime() + parseTimeNanos;
         try (PdfReader reader = reader(path); PdfDocument document = new PdfDocument(reader)) {
-            checkDocument(reader, document);
+            checkDocument(reader, document, deadline);
             T result = action.apply(document);
+            checkTime(deadline);
             if (reader.hasFixedXref()) {
                 throw invalid();
             }
@@ -133,15 +140,17 @@ public class PdfInspection {
 
     public void edit(Path path, OutputStream output, Consumer<PdfDocument> action) throws IOException {
         acquire();
+        long deadline = System.nanoTime() + parseTimeNanos;
         try (PdfReader reader = reader(path)) {
             var writer = new PdfWriter(output);
             try (PdfDocument document = new PdfDocument(reader, writer, new StampingProperties().useAppendMode())) {
-                checkDocument(reader, document);
+                checkDocument(reader, document, deadline);
                 action.accept(document);
                 if (reader.hasFixedXref()) {
                     throw invalid();
                 }
             }
+            checkTime(deadline);
         } catch (BadPasswordException e) {
             throw encrypted();
         } catch (ApiProblem e) {
@@ -174,7 +183,8 @@ public class PdfInspection {
                 .setMemorySavingMode(true);
     }
 
-    private void checkDocument(PdfReader reader, PdfDocument document) {
+    private void checkDocument(PdfReader reader, PdfDocument document, long deadline) {
+        checkTime(deadline);
         if (reader.isEncrypted()) {
             throw encrypted();
         }
@@ -186,12 +196,20 @@ public class PdfInspection {
             throw new ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT, "PAGE_LIMIT", "The PDF has too many pages.");
         }
         for (int page = 1; page <= pages; page++) {
+            checkTime(deadline);
             var crop = document.getPage(page).getCropBox();
             if (crop == null || !Float.isFinite(crop.getWidth()) || !Float.isFinite(crop.getHeight())
                     || !Float.isFinite(crop.getX()) || !Float.isFinite(crop.getY())
                     || crop.getWidth() <= 0 || crop.getHeight() <= 0) {
                 throw invalid();
             }
+        }
+    }
+
+    private static void checkTime(long deadline) {
+        if (System.nanoTime() - deadline > 0) {
+            throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "PROCESSING_TIMEOUT",
+                    "PDF processing exceeded its time limit.");
         }
     }
 
