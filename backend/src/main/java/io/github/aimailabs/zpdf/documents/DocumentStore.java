@@ -28,7 +28,9 @@ public class DocumentStore {
                 EXISTS (SELECT 1 FROM document_access a WHERE a.document_id = d.id
                     AND a.subject_id = :actor AND a.permission = 'SIGN') AS can_sign,
                 EXISTS (SELECT 1 FROM document_access a WHERE a.document_id = d.id
-                    AND a.subject_id = :actor AND a.permission = 'VERIFY') AS can_verify
+                    AND a.subject_id = :actor AND a.permission = 'VERIFY') AS can_verify,
+                EXISTS (SELECT 1 FROM sign_request r WHERE r.document_id = d.id AND r.state IN
+                    ('REQUESTED', 'DISPATCHING', 'PENDING', 'UNKNOWN', 'VERIFYING', 'QUARANTINED')) AS locked
             FROM document d JOIN document_version v ON v.document_id = d.id AND v.id = d.current_version_id
             WHERE
             """ + READABLE;
@@ -40,7 +42,15 @@ public class DocumentStore {
     }
 
     public Current current(UUID documentId, String actor, boolean lock) {
-        return jdbc.sql(DOCUMENT_SELECT + " AND d.id = :documentId" + (lock ? " FOR UPDATE OF d" : ""))
+        if (lock) {
+            jdbc.sql("SELECT d.id FROM document d WHERE d.id = :documentId AND " + READABLE + " FOR UPDATE")
+                    .param("actor", actor)
+                    .param("documentId", documentId)
+                    .query(UUID.class)
+                    .optional()
+                    .orElseThrow(ApiProblem::notFound);
+        }
+        return jdbc.sql(DOCUMENT_SELECT + " AND d.id = :documentId")
                 .param("actor", actor)
                 .param("documentId", documentId)
                 .query(DocumentStore::mapCurrent)
@@ -116,10 +126,23 @@ public class DocumentStore {
                 .update();
     }
 
+    public void advance(Current current, UUID newVersion) {
+        int updated = jdbc.sql("""
+                UPDATE document SET current_version_id = ?, next_version_no = next_version_no + 1
+                WHERE id = ? AND current_version_id = ?
+                """)
+                .params(newVersion, current.id(), current.version().id())
+                .update();
+        if (updated != 1) {
+            throw new IllegalStateException("Could not advance the locked document");
+        }
+    }
+
     private static Current mapCurrent(ResultSet row, int index) throws SQLException {
         return new Current(row.getObject("document_id", UUID.class), row.getString("name"),
                 time(row, "document_created_at"), row.getInt("next_version_no"), mapVersion(row, index),
-                row.getBoolean("can_edit"), row.getBoolean("can_sign"), row.getBoolean("can_verify"));
+                row.getBoolean("can_edit"), row.getBoolean("can_sign"), row.getBoolean("can_verify"),
+                row.getBoolean("locked"));
     }
 
     private static Version mapVersion(ResultSet row, int index) throws SQLException {
@@ -139,7 +162,7 @@ public class DocumentStore {
     }
 
     public record Current(UUID id, String name, Instant createdAt, int nextVersionNo, Version version, boolean canEdit,
-            boolean canSign, boolean canVerify) {
+            boolean canSign, boolean canVerify, boolean locked) {
     }
 
     public record Version(UUID id, int number, UUID parentId, Kind kind, UUID fileKey, byte[] sha256, long size,

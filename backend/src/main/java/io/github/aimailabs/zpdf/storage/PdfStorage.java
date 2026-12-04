@@ -110,6 +110,7 @@ public class PdfStorage implements HealthIndicator {
         private final Path path;
         private final MessageDigest digest = sha256();
         private BoundedOutput output;
+        private boolean published;
 
         private Staged(Path path) {
             this.path = path;
@@ -129,7 +130,7 @@ public class PdfStorage implements HealthIndicator {
 
         // The producer closes its output before validation and publication.
         public Stored publish() throws IOException {
-            if (output == null || !output.closed || output.size == 0 || Files.size(path) != output.size) {
+            if (published || output == null || !output.closed || output.size == 0 || Files.size(path) != output.size) {
                 throw new IOException("Staged PDF is incomplete");
             }
             try (FileChannel channel = FileChannel.open(path, StandardOpenOption.WRITE)) {
@@ -148,11 +149,15 @@ public class PdfStorage implements HealthIndicator {
                 }
                 throw e;
             }
+            published = true;
             return new Stored(key, output.size, digest.digest());
         }
 
         @Override
         public void close() throws IOException {
+            if (published) {
+                return;
+            }
             try {
                 if (output != null) {
                     output.close();

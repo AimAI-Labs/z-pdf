@@ -11,6 +11,7 @@ import java.util.UUID;
 import io.github.aimailabs.zpdf.api.ApiProblem;
 import io.github.aimailabs.zpdf.api.ApiRequest;
 import io.github.aimailabs.zpdf.audit.AuditLog;
+import io.github.aimailabs.zpdf.pdf.PdfFields;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.ContentDisposition;
@@ -22,6 +23,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -65,6 +67,20 @@ public class DocumentController {
     Documents.CursorPage<Documents.VersionView> versions(@PathVariable UUID documentId, Principal principal,
             @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "25") int limit) {
         return documents.versions(documentId, principal.getName(), cursor, limit);
+    }
+
+    @GetMapping("/{documentId}/versions/{versionId}/fields")
+    PdfFields.View fields(@PathVariable UUID documentId, @PathVariable UUID versionId, Principal principal)
+            throws IOException {
+        return documents.fields(documentId, versionId, principal.getName());
+    }
+
+    @PostMapping(value = "/{documentId}/versions", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Documents.VersionView> save(@PathVariable UUID documentId, Principal principal,
+            @RequestBody Documents.Save changes, HttpServletRequest request) throws IOException {
+        var saved = documents.save(documentId, principal.getName(), changes, ApiRequest.traceId(request));
+        return ResponseEntity.created(URI.create("/api/v1/documents/" + documentId
+                + "/versions/" + saved.versionId() + "/content")).body(saved);
     }
 
     @GetMapping("/{documentId}/versions/{versionId}/content")

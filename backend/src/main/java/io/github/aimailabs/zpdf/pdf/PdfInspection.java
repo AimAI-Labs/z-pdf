@@ -1,11 +1,13 @@
 package io.github.aimailabs.zpdf.pdf;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import com.itextpdf.kernel.exceptions.BadPasswordException;
@@ -15,7 +17,9 @@ import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfReader;
+import com.itextpdf.kernel.pdf.PdfWriter;
 import com.itextpdf.kernel.pdf.ReaderProperties;
+import com.itextpdf.kernel.pdf.StampingProperties;
 import io.github.aimailabs.zpdf.api.ApiProblem;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import org.springframework.http.HttpStatus;
@@ -57,7 +61,7 @@ public class PdfInspection {
             if (fields != null) {
                 Set<PdfDictionary> seen = new HashSet<>();
                 var stack = new ArrayDeque<FormNode>();
-                enqueue(fields, null, stack, 0);
+                enqueue(fields, null, null, 0, stack, 0);
                 while (!stack.isEmpty()) {
                     FormNode node = stack.pop();
                     var field = node.dictionary();
@@ -74,7 +78,7 @@ public class PdfInspection {
                     widgets |= PdfName.Widget.equals(field.getAsName(PdfName.Subtype));
                     PdfArray children = field.getAsArray(PdfName.Kids);
                     if (children != null) {
-                        enqueue(children, type, stack, seen.size());
+                        enqueue(children, field, type, node.depth() + 1, stack, seen.size());
                     }
                 }
             }
@@ -89,27 +93,26 @@ public class PdfInspection {
         });
     }
 
-    private record FormNode(PdfDictionary dictionary, PdfName inheritedType) {
+    private record FormNode(PdfDictionary dictionary, PdfName inheritedType, int depth) {
     }
 
-    private static void enqueue(PdfArray nodes, PdfName type, ArrayDeque<FormNode> stack, int visited) {
-        if (nodes.size() > MAX_FORM_NODES - visited - stack.size()) {
+    private static void enqueue(PdfArray nodes, PdfDictionary parent, PdfName type, int depth,
+            ArrayDeque<FormNode> stack, int visited) {
+        if (depth > 64 || nodes.size() > MAX_FORM_NODES - visited - stack.size()) {
             throw invalid();
         }
         for (int index = 0; index < nodes.size(); index++) {
             PdfDictionary dictionary = nodes.getAsDictionary(index);
-            if (dictionary == null) {
+            if (dictionary == null || (dictionary.containsKey(PdfName.Parent)
+                    && dictionary.getAsDictionary(PdfName.Parent) != parent)) {
                 throw invalid();
             }
-            stack.add(new FormNode(dictionary, type));
+            stack.add(new FormNode(dictionary, type, depth));
         }
     }
 
     public <T> T read(Path path, Function<PdfDocument, T> action) {
-        if (!slots.tryAcquire()) {
-            throw new ApiProblem(HttpStatus.TOO_MANY_REQUESTS, "PROCESSING_BUSY",
-                    "PDF processing is busy. Try again shortly.");
-        }
+        acquire();
         try (PdfReader reader = reader(path); PdfDocument document = new PdfDocument(reader)) {
             checkDocument(reader, document);
             T result = action.apply(document);
@@ -128,7 +131,41 @@ public class PdfInspection {
         }
     }
 
-    PdfReader reader(Path path) throws IOException {
+    public void edit(Path path, OutputStream output, Consumer<PdfDocument> action) throws IOException {
+        acquire();
+        try (PdfReader reader = reader(path)) {
+            var writer = new PdfWriter(output);
+            try (PdfDocument document = new PdfDocument(reader, writer, new StampingProperties().useAppendMode())) {
+                checkDocument(reader, document);
+                action.accept(document);
+                if (reader.hasFixedXref()) {
+                    throw invalid();
+                }
+            }
+        } catch (BadPasswordException e) {
+            throw encrypted();
+        } catch (ApiProblem e) {
+            throw e;
+        } catch (RuntimeException e) {
+            for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+                if (cause instanceof IOException io) {
+                    throw io;
+                }
+            }
+            throw invalid();
+        } finally {
+            slots.release();
+        }
+    }
+
+    private void acquire() {
+        if (!slots.tryAcquire()) {
+            throw new ApiProblem(HttpStatus.TOO_MANY_REQUESTS, "PROCESSING_BUSY",
+                    "PDF processing is busy. Try again shortly.");
+        }
+    }
+
+    private PdfReader reader(Path path) throws IOException {
         var memory = new MemoryLimitsAwareHandler()
                 .setMaxSizeOfSingleDecompressedPdfStream(16 * 1024 * 1024)
                 .setMaxSizeOfDecompressedPdfStreamsSum(64L * 1024 * 1024);
@@ -137,7 +174,7 @@ public class PdfInspection {
                 .setMemorySavingMode(true);
     }
 
-    void checkDocument(PdfReader reader, PdfDocument document) {
+    private void checkDocument(PdfReader reader, PdfDocument document) {
         if (reader.isEncrypted()) {
             throw encrypted();
         }
