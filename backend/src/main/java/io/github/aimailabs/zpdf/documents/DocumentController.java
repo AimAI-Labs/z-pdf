@@ -85,6 +85,12 @@ public class DocumentController {
         return documents.fields(documentId, versionId, principal.getName());
     }
 
+    @GetMapping("/{documentId}/versions/{versionId}/verification")
+    Documents.SignatureView verification(@PathVariable UUID documentId, @PathVariable UUID versionId,
+            Principal principal, HttpServletRequest request) throws IOException {
+        return documents.signature(documentId, versionId, principal.getName(), ApiRequest.traceId(request));
+    }
+
     @PostMapping(value = "/{documentId}/versions", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Documents.VersionView> save(@PathVariable UUID documentId, Principal principal,
             @RequestBody Documents.Save changes, HttpServletRequest request) throws IOException {

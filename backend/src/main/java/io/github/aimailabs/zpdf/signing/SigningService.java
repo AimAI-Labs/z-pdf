@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 class SigningService {
     private static final Pattern REQUEST_KEY = Pattern.compile("[A-Za-z0-9_.:-]{1,128}");
+    private static final Pattern REVIEW_REFERENCE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.-]{0,79}");
 
     private final SigningRequests requests;
     private final DocumentStore documents;
@@ -113,6 +114,35 @@ class SigningService {
         return view(request);
     }
 
+    View review(UUID documentId, UUID requestId, String actor, Review evidence, UUID traceId) {
+        return transactions.execute(status -> {
+            var document = documents.current(documentId, actor, true);
+            if (!document.canVerify()) {
+                throw ApiProblem.forbidden();
+            }
+            var request = requests.byId(documentId, requestId).orElseThrow(ApiProblem::notFound);
+            if (evidence == null || evidence.action() == null || evidence.evidenceReference() == null
+                    || !REVIEW_REFERENCE.matcher(evidence.evidenceReference()).matches()) {
+                throw ApiProblem.badRequest("A review action and evidence reference are required.");
+            }
+            if (request.state() == SigningRequests.State.SUCCEEDED || request.state() == SigningRequests.State.FAILED) {
+                throw reviewConflict();
+            }
+            if (evidence.action() == ReviewAction.RECHECK) {
+                request = requests.reschedule(request).orElseThrow(SigningService::reviewConflict);
+            }
+            requests.review(requestId, actor, evidence.action().name(), evidence.evidenceReference(), traceId);
+            audit.record(documentId, request.versionId(), actor, AuditLog.Action.SIGN_REVIEW,
+                    AuditLog.Result.UPDATED, traceId);
+            return view(request);
+        });
+    }
+
+    private static ApiProblem reviewConflict() {
+        return new ApiProblem(HttpStatus.CONFLICT, "SIGN_REVIEW_CONFLICT",
+                "The current request state does not allow this review action.");
+    }
+
     private static void requireSign(DocumentStore.Current document) {
         if (!document.canSign()) {
             throw ApiProblem.forbidden();
@@ -185,6 +215,13 @@ class SigningService {
     }
 
     public record Create(UUID inputVersionId, SigningGateway.Placement placement) {
+    }
+
+    public enum ReviewAction {
+        RECHECK, KEEP_FROZEN
+    }
+
+    public record Review(ReviewAction action, String evidenceReference) {
     }
 
     public record View(UUID requestId, UUID inputVersionId, SigningRequests.State state, UUID resultVersionId,

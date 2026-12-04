@@ -58,6 +58,27 @@ class SigningRequests {
                 .query(SigningRequests::map).list();
     }
 
+    Optional<Request> reschedule(Request request) {
+        return jdbc.sql("""
+                UPDATE sign_request SET next_check_at = now(), claimed_until = NULL,
+                    state_version = state_version + 1, code = 'SIGN_RECHECK_SCHEDULED', updated_at = now()
+                WHERE id = ? AND state_version = ? AND state IN ('PENDING', 'UNKNOWN', 'VERIFYING')
+                    AND (claimed_until IS NULL OR claimed_until <= now())
+                RETURNING *
+                """)
+                .params(request.id(), request.stateVersion())
+                .query(SigningRequests::map).optional();
+    }
+
+    void review(UUID requestId, String actor, String action, String evidence, UUID traceId) {
+        jdbc.sql("""
+                INSERT INTO sign_review_evidence (id, request_id, reviewer_id, action, evidence_reference, correlation_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """)
+                .params(UUID.randomUUID(), requestId, actor, action, evidence, traceId)
+                .update();
+    }
+
     Request create(UUID id, UUID documentId, UUID versionId, byte[] inputSha256, String actor, String requestKey,
             byte[] fingerprint, String providerKey, SigningGateway.Placement placement, UUID traceId) {
         return jdbc.sql("""

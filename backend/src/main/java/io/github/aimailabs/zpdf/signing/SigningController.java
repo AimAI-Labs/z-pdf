@@ -47,4 +47,10 @@ class SigningController {
     SigningService.View get(@PathVariable UUID documentId, @PathVariable UUID requestId, Principal principal) {
         return service.get(documentId, requestId, principal.getName());
     }
+
+    @PostMapping(value = "/{requestId}/review", consumes = MediaType.APPLICATION_JSON_VALUE)
+    SigningService.View review(@PathVariable UUID documentId, @PathVariable UUID requestId, Principal principal,
+            @RequestBody SigningService.Review input, HttpServletRequest request) {
+        return service.review(documentId, requestId, principal.getName(), input, ApiRequest.traceId(request));
+    }
 }

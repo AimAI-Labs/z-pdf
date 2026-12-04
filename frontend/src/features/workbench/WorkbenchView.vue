@@ -548,6 +548,7 @@ onBeforeUnmount(() => {
               <SigningPanel v-if="tab === 'signing'" :key="selectedDocument.documentId"
                 :document-id="selectedDocument.documentId" :version="version" :session="session"
                 :can-sign="selectedDocument.capabilities.canSign && selectedDocument.versionId === version.versionId"
+                :can-review="selectedDocument.capabilities.canVerify"
                 :enabled="health?.features.signingEnabled === true" :blocked="busy || opening"
                 :unsaved="dirty || Boolean(conflictVersion)" :attempt="signingAttempts.get(selectedDocument.documentId)"
                 @attempt="rememberSignAttempt" @submitting="busy = $event"

@@ -118,6 +118,23 @@ public class Documents {
         return new Content(storage.readable(version.fileKey(), version.size()), version.size(), document.name());
     }
 
+    public SignatureView signature(UUID documentId, UUID versionId, String actor, UUID traceId) throws IOException {
+        var current = store.current(documentId, actor, false);
+        var version = store.version(documentId, versionId);
+        if (!current.canVerify()) {
+            throw ApiProblem.forbidden();
+        }
+        if (version.integrityIssue()) {
+            throw ApiProblem.unavailable();
+        }
+        storage.checked(version.fileKey(), version.size(), version.sha256());
+        SignatureState state = version.kind() == DocumentStore.Kind.SIGNED ? SignatureState.VERIFIED
+                : version.hasSignature() ? SignatureState.SIGNATURE_DETECTED : SignatureState.UNSIGNED;
+        audit.record(documentId, versionId, actor, AuditLog.Action.VERIFY_STATUS, AuditLog.Result.SUCCEEDED, traceId);
+        return new SignatureView(documentId, versionId, state,
+                state == SignatureState.VERIFIED ? version.createdAt() : null);
+    }
+
     public PdfFields.View fields(UUID documentId, UUID versionId, String actor) throws IOException {
         var current = store.current(documentId, actor, false);
         var version = store.version(documentId, versionId);
@@ -129,8 +146,7 @@ public class Documents {
             return new PdfFields.View(documentId, versionId, false, reason, List.of(), List.of());
         }
         Path path = storage.checked(version.fileKey(), version.size(), version.sha256());
-        var fields = version.format() == PdfInspection.Format.ACROFORM
-                ? pdfFields.read(path, reason == null)
+        var fields = version.template() == null ? pdfFields.read(path, reason == null)
                 : templates.fields(version.template(), path, reason == null);
         if (reason == null && fields.stream().allMatch(PdfFields.Field::readOnly)) {
             reason = "NO_SUPPORTED_FIELDS";
@@ -326,5 +342,12 @@ public class Documents {
     }
 
     public record Content(Path path, long length, String name) {
+    }
+
+    public enum SignatureState {
+        VERIFIED, SIGNATURE_DETECTED, UNSIGNED
+    }
+
+    public record SignatureView(UUID documentId, UUID versionId, SignatureState state, Instant verifiedAt) {
     }
 }

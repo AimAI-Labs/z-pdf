@@ -23,11 +23,17 @@ interface Attempt {
   versionId: string;
 }
 
+interface Verification {
+  state: "VERIFIED" | "SIGNATURE_DETECTED" | "UNSIGNED";
+  verifiedAt: string | null;
+}
+
 const props = defineProps<{
   documentId: string;
   version: Version;
   session: Session;
   canSign: boolean;
+  canReview: boolean;
   enabled: boolean;
   blocked: boolean;
   unsaved: boolean;
@@ -65,6 +71,9 @@ const details: Partial<Record<string, string>> = {
   SIGN_VERIFICATION_FAILED: "指定验签服务拒绝了此结果。",
   SIGN_VERIFICATION_PENDING: "验签尚未完成，文档仍处于冻结状态。",
   SIGN_VERIFIER_UNAVAILABLE: "指定验签服务暂不可用，请稍后查询原请求。",
+  SIGN_PUBLICATION_PAUSED: "文档写入已暂停，签后版本尚未发布。",
+  SIGN_RECHECK_SCHEDULED: "已安排按原请求重新核对。",
+  SIGN_REVIEW_CONFLICT: "此请求状态暂不允许该复核操作。",
   SIGNING_DISABLED: "签章服务暂未开放。",
   IDEMPOTENCY_CONFLICT: "无法确认原请求，请凭追踪号联系管理员。",
   VERSION_CONFLICT: "文档已有新版本，请核对后再提交签章。",
@@ -80,6 +89,11 @@ const querying = ref(false);
 const submitting = ref(false);
 const queryError = ref("");
 const submitError = ref("");
+const reviewError = ref("");
+const reviewMessage = ref("");
+const reviewing = ref(false);
+const verification = shallowRef<Verification>();
+const verifying = ref(false);
 const lifetime = new AbortController();
 let polling: number | undefined;
 let delay = 5_000;
@@ -121,7 +135,7 @@ function record(result: SignRequest[] | SignRequest) {
 }
 
 async function query(requestId?: string) {
-  if (querying.value || submitting.value) return;
+  if (querying.value || submitting.value || reviewing.value) return;
   querying.value = true;
   queryError.value = "";
   window.clearTimeout(polling);
@@ -183,6 +197,49 @@ async function submit() {
   if (!lifetime.signal.aborted) await query();
 }
 
+async function review(event: SubmitEvent) {
+  if (!props.canReview || !active.value || reviewing.value) return;
+  const form = event.currentTarget as HTMLFormElement;
+  const evidenceReference = new FormData(form).get("evidence");
+  const requestId = active.value.requestId;
+  const action = active.value.state === "QUARANTINED" ? "KEEP_FROZEN" : "RECHECK";
+  reviewing.value = true;
+  reviewError.value = "";
+  reviewMessage.value = "";
+  window.clearTimeout(polling);
+  try {
+    const reviewed = await api<SignRequest>(`${path.value}/${encodeURIComponent(requestId)}/review`, {
+      method: "POST", headers: writeHeaders(props.session), signal: lifetime.signal,
+      body: JSON.stringify({ action, evidenceReference }),
+    });
+    if (!lifetime.signal.aborted) {
+      form.reset();
+      record(reviewed);
+      reviewMessage.value = action === "RECHECK" ? "已安排原请求重新核对。" : "隔离复核已记录。";
+    }
+  } catch (failure) {
+    if (!lifetime.signal.aborted) reviewError.value = errorMessage(failure);
+  } finally {
+    reviewing.value = false;
+    schedulePoll();
+  }
+}
+
+async function loadVerification() {
+  if (!props.canReview || verifying.value) return;
+  verifying.value = true;
+  reviewError.value = "";
+  try {
+    verification.value = await api<Verification>(
+      documentPath(props.documentId, props.version.versionId) + "/verification", { signal: lifetime.signal },
+    );
+  } catch (failure) {
+    if (!lifetime.signal.aborted) reviewError.value = errorMessage(failure);
+  } finally {
+    verifying.value = false;
+  }
+}
+
 onMounted(() => { void query(); });
 onBeforeUnmount(() => {
   lifetime.abort();
@@ -195,6 +252,13 @@ onBeforeUnmount(() => {
   <section class="signing-panel" aria-label="签章与验签">
     <p v-if="version.kind === 'SIGNED'">此版本已通过应用的签章验签流程。</p>
     <p v-else-if="version.hasSignature">此文件包含数字签名。导入时仅检测到签名存在。</p>
+    <button v-if="canReview && version.hasSignature" type="button" :disabled="verifying"
+      @click="loadVerification">查看验签记录</button>
+    <p v-if="verification" role="status">
+      {{ verification.state === "VERIFIED" && verification.verifiedAt
+        ? `验签通过于 ${new Date(verification.verifiedAt).toLocaleString()}`
+        : "此版本没有应用验签记录。" }}
+    </p>
 
     <div class="signing-actions">
       <AlertDialogRoot v-if="canSubmit && !retryable">
@@ -225,6 +289,8 @@ onBeforeUnmount(() => {
     <p v-if="!loaded && querying" role="status">正在读取签章状态…</p>
     <p v-if="queryError" class="signing-error" role="alert">{{ queryError }}</p>
     <p v-if="submitError" class="signing-error" role="alert">{{ submitError }}</p>
+    <p v-if="reviewError" class="signing-error" role="alert">{{ reviewError }}</p>
+    <p v-if="reviewMessage" role="status">{{ reviewMessage }}</p>
 
     <div v-if="current" class="signing-result" aria-live="polite">
       <StatusBadge :tone="current.state === 'SUCCEEDED' ? 'ok' : (current.state === 'UNKNOWN' || current.state === 'QUARANTINED' || current.state === 'FAILED') ? 'warn' : undefined">
@@ -236,6 +302,13 @@ onBeforeUnmount(() => {
         <button v-if="version.versionId !== current.resultVersionId" type="button" :disabled="blocked" @click="emit('openResult', current.resultVersionId)">打开签后版本</button>
         <a class="button" :href="`/api/v1${documentPath(documentId, current.resultVersionId)}/content?download=true`">下载签后 PDF</a>
       </div>
+      <form v-if="canReview && ['UNKNOWN', 'PENDING', 'VERIFYING', 'QUARANTINED'].includes(current.state)"
+        class="review-form" @submit.prevent="review">
+        <label>复核工单号 <input name="evidence" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}" /></label>
+        <button type="submit" :disabled="reviewing || querying || submitting">
+          {{ current.state === "QUARANTINED" ? "记录隔离复核" : "核对原请求" }}
+        </button>
+      </form>
     </div>
   </section>
 </template>
@@ -246,6 +319,8 @@ onBeforeUnmount(() => {
 .signing-detail { color: var(--text-secondary); font-size: 0.875rem; }
 .signing-error { color: var(--danger); }
 .signing-result { display: grid; justify-items: start; gap: 0.45rem; }
+.review-form { display: grid; gap: 0.35rem; }
+.review-form input { display: block; width: 100%; }
 .signing-actions { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
 .signing-overlay { position: fixed; inset: 0; z-index: 20; background: rgb(15 23 42 / 55%); }
 .signing-dialog { position: fixed; inset: 0; z-index: 21; width: min(26rem, calc(100% - 2rem)); height: max-content; margin: auto; padding: 1.1rem; border-radius: 10px; background: var(--surface); }

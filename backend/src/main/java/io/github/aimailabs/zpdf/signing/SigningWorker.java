@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 import io.github.aimailabs.zpdf.api.ApiProblem;
 import io.github.aimailabs.zpdf.audit.AuditLog;
+import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.documents.DocumentStore;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.signing.SigningRequests.Request;
@@ -37,9 +38,11 @@ class SigningWorker {
     private final PdfInspection pdf;
     private final TransactionTemplate transactions;
     private final AuditLog audit;
+    private final WorkbenchProperties properties;
 
     SigningWorker(SigningRequests requests, SigningConfiguration configuration, DocumentStore documents,
-            PdfStorage storage, PdfInspection pdf, TransactionTemplate transactions, AuditLog audit) {
+            PdfStorage storage, PdfInspection pdf, TransactionTemplate transactions, AuditLog audit,
+            WorkbenchProperties properties) {
         this.requests = requests;
         this.configuration = configuration;
         this.documents = documents;
@@ -47,6 +50,7 @@ class SigningWorker {
         this.pdf = pdf;
         this.transactions = transactions;
         this.audit = audit;
+        this.properties = properties;
     }
 
     @Scheduled(fixedDelay = 2000)
@@ -164,6 +168,10 @@ class SigningWorker {
     }
 
     private void verify(Request request) {
+        if (!properties.features().writeEnabled()) {
+            retry(request, State.VERIFYING, "SIGN_PUBLICATION_PAUSED");
+            return;
+        }
         var verifier = configuration.verifier(request.providerKey());
         if (verifier == null) {
             retry(request, State.VERIFYING, "SIGN_VERIFIER_UNAVAILABLE");
