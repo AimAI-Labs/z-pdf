@@ -1,8 +1,10 @@
 package io.github.aimailabs.zpdf.config;
 
+import java.security.Principal;
 import java.time.Instant;
 import java.util.Map;
 
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -18,6 +20,11 @@ public class SystemController {
 
 	public SystemController(WorkbenchProperties properties) {
 		this.properties = properties;
+	}
+
+	@GetMapping("/session")
+	public Map<String, String> session(Principal principal, CsrfToken token) {
+		return Map.of("username", principal.getName(), "csrfHeader", token.getHeaderName(), "csrfToken", token.getToken());
 	}
 
 	@GetMapping("/health")
