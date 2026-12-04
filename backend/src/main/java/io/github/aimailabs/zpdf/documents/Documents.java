@@ -105,12 +105,18 @@ public class Documents {
     public Content content(UUID documentId, UUID versionId, String actor) throws IOException {
         var document = store.current(documentId, actor, false);
         var version = store.version(documentId, versionId);
+        if (version.integrityIssue()) {
+            throw ApiProblem.unavailable();
+        }
         return new Content(storage.readable(version.fileKey(), version.size()), version.size(), document.name());
     }
 
     public PdfFields.View fields(UUID documentId, UUID versionId, String actor) throws IOException {
         var current = store.current(documentId, actor, false);
         var version = store.version(documentId, versionId);
+        if (version.integrityIssue()) {
+            throw ApiProblem.unavailable();
+        }
         String reason = readOnlyReason(current, version);
         if (version.format() != PdfInspection.Format.ACROFORM) {
             return new PdfFields.View(documentId, versionId, false, reason, List.of(), List.of());
@@ -175,12 +181,18 @@ public class Documents {
         if (current.locked()) {
             throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_LOCKED", "A signing request has frozen this document.");
         }
+        if (current.version().integrityIssue()) {
+            throw ApiProblem.unavailable();
+        }
         if (current.version().hasSignature() || current.version().format() != PdfInspection.Format.ACROFORM) {
             throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY", "This version cannot be edited.");
         }
     }
 
     private String readOnlyReason(DocumentStore.Current current, DocumentStore.Version version) {
+        if (version.integrityIssue()) {
+            return "DEPENDENCY_UNAVAILABLE";
+        }
         if (!version.id().equals(current.version().id())) {
             return "HISTORICAL_VERSION";
         }
@@ -253,7 +265,7 @@ public class Documents {
 
     private DocumentView view(DocumentStore.Current document) {
         var version = view(document.version());
-        boolean canSign = document.canSign() && !document.locked() && !version.hasSignature()
+        boolean canSign = document.canSign() && !document.locked() && !document.version().integrityIssue() && !version.hasSignature()
                 && (version.format() == PdfInspection.Format.ACROFORM || version.format() == PdfInspection.Format.PLAIN)
                 && signing.activeGateway() != null;
         return new DocumentView(document.id(), version.versionId(), document.name(), document.createdAt(),

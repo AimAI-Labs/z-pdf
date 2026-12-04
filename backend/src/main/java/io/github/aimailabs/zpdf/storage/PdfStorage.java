@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.channels.FileChannel;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -13,9 +14,14 @@ import java.nio.file.StandardOpenOption;
 import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.stereotype.Component;
@@ -25,16 +31,21 @@ public class PdfStorage implements HealthIndicator {
     private final Path staging;
     private final Path objects;
     private final Path quarantine;
+    private final Path recovered;
     private final long maxBytes;
+    private final long freeBytes;
+    private final Set<Path> active = ConcurrentHashMap.newKeySet();
 
-    public PdfStorage(WorkbenchProperties properties) throws IOException {
+    public PdfStorage(WorkbenchProperties properties, @Value("${app.storage.min-free-bytes}") long freeBytes)
+            throws IOException {
         String directory = properties.storage().dir();
         if (directory == null || directory.isBlank()) {
             throw new IllegalStateException("APP_STORAGE_DIR is required");
         }
         maxBytes = properties.limits().maxUploadBytes();
-        if (maxBytes < 1) {
-            throw new IllegalStateException("The PDF byte limit must be positive");
+        this.freeBytes = freeBytes;
+        if (maxBytes < 1 || freeBytes < 0) {
+            throw new IllegalStateException("The PDF byte limit and disk reserve are invalid");
         }
 
         try {
@@ -42,6 +53,7 @@ public class PdfStorage implements HealthIndicator {
             staging = createChild(root, "staging");
             objects = createChild(root, "objects");
             quarantine = createChild(root, "quarantine");
+            recovered = createChild(quarantine, "orphans");
             if (!accessible()) {
                 throw new IOException("Storage unavailable");
             }
@@ -60,7 +72,7 @@ public class PdfStorage implements HealthIndicator {
     }
 
     private boolean accessible() {
-        return canAccess(staging) && canAccess(objects) && canAccess(quarantine);
+        return canAccess(staging) && canAccess(objects) && canAccess(quarantine) && canAccess(recovered);
     }
 
     private static boolean canAccess(Path path) {
@@ -70,14 +82,22 @@ public class PdfStorage implements HealthIndicator {
 
     @Override
     public Health health() {
-        return accessible() ? Health.up().build() : Health.down().build();
+        try {
+            return accessible() && Files.getFileStore(staging).getUsableSpace() - freeBytes >= maxBytes
+                    ? Health.up().build() : Health.down().build();
+        } catch (IOException e) {
+            return Health.down().build();
+        }
     }
 
-    public Staged stage() throws IOException {
-        if (Files.getFileStore(staging).getUsableSpace() < maxBytes) {
+    public synchronized Staged stage() throws IOException {
+        long available = Files.getFileStore(staging).getUsableSpace() - freeBytes;
+        if (available / maxBytes <= active.size()) {
             throw new IOException("Insufficient PDF storage");
         }
-        return new Staged(Files.createTempFile(staging, "pdf-", ".part"));
+        Path path = Files.createTempFile(staging, "pdf-", ".part");
+        active.add(path);
+        return new Staged(path);
     }
 
     public Path readable(UUID key, long expectedSize) throws IOException {
@@ -89,7 +109,7 @@ public class PdfStorage implements HealthIndicator {
         Path file = directory.resolve("content.pdf");
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)
                 || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) != expectedSize) {
-            throw new IOException("PDF object is missing or has an unexpected length");
+            throw new IntegrityFailure();
         }
         return file;
     }
@@ -108,13 +128,84 @@ public class PdfStorage implements HealthIndicator {
                 OutputStream output = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
             if (input.transferTo(new BoundedOutput(output, expectedSize)) != expectedSize
                     || !MessageDigest.isEqual(digest.digest(), expectedHash)) {
-                throw new IOException("PDF object failed integrity verification");
+                throw new IntegrityFailure();
             }
         }
         return file;
     }
 
     public record Stored(UUID key, long size, byte[] sha256) {
+    }
+
+    enum Location {
+        OBJECT, CANDIDATE
+    }
+
+    record OrphanCandidate(Path path, UUID key) {
+    }
+
+    void scan(Location location, String uuidPrefix, Instant olderThan, Consumer<OrphanCandidate> visitor)
+            throws IOException {
+        Path root = location == Location.OBJECT ? objects : quarantine;
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(root, uuidPrefix + "*")) {
+            for (Path entry : entries) {
+                UUID key;
+                try {
+                    String name = entry.getFileName().toString();
+                    key = UUID.fromString(name);
+                    if (!key.toString().equals(name)) {
+                        continue;
+                    }
+                } catch (IllegalArgumentException e) {
+                    continue;
+                }
+                if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS) && old(entry, olderThan)) {
+                    visitor.accept(new OrphanCandidate(entry, key));
+                }
+            }
+        }
+    }
+
+    boolean isolateOrphan(Path entry, Instant olderThan) throws IOException {
+        if (!old(entry, olderThan)) {
+            return false;
+        }
+        Path target = Files.createDirectory(recovered.resolve(UUID.randomUUID().toString()));
+        try {
+            Files.move(entry, target.resolve("entry"), StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            try {
+                Files.delete(target);
+            } catch (IOException cleanup) {
+                e.addSuppressed(cleanup);
+            }
+            throw e;
+        }
+        return true;
+    }
+
+    void isolateOldStaging(Instant olderThan) throws IOException {
+        try (var entries = Files.newDirectoryStream(staging, "pdf-*.part")) {
+            for (Path entry : entries) {
+                if (!active.contains(entry) && Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
+                    isolateOrphan(entry, olderThan);
+                }
+            }
+        }
+    }
+
+    private static boolean old(Path entry, Instant cutoff) throws IOException {
+        try {
+            return Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(cutoff);
+        } catch (java.nio.file.NoSuchFileException e) {
+            return false;
+        }
+    }
+
+    public static final class IntegrityFailure extends IOException {
+        private IntegrityFailure() {
+            super("PDF object is missing or has an unexpected length or checksum");
+        }
     }
 
     public final class Staged implements AutoCloseable {
@@ -169,20 +260,25 @@ public class PdfStorage implements HealthIndicator {
                 throw e;
             }
             published = true;
+            synchronizeDirectory(directory);
+            synchronizeDirectory(root);
             return new Stored(key, output.size, digest.digest());
         }
 
         @Override
         public void close() throws IOException {
-            if (published) {
-                return;
-            }
             try {
-                if (output != null) {
-                    output.close();
+                if (!published) {
+                    try {
+                        if (output != null) {
+                            output.close();
+                        }
+                    } finally {
+                        Files.deleteIfExists(path);
+                    }
                 }
             } finally {
-                Files.deleteIfExists(path);
+                active.remove(path);
             }
         }
     }
@@ -240,6 +336,15 @@ public class PdfStorage implements HealthIndicator {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    private static void synchronizeDirectory(Path directory) throws IOException {
+        // Production runs on Linux; Windows development file handles cannot open directories this way.
+        if (System.getProperty("os.name").equals("Linux")) {
+            try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ)) {
+                channel.force(true);
+            }
         }
     }
 }

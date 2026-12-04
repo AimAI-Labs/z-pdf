@@ -128,6 +128,9 @@ class SigningService {
             throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_LOCKED", "A signing request is already active.");
         }
         var version = document.version();
+        if (version.integrityIssue()) {
+            throw ApiProblem.unavailable();
+        }
         if (version.hasSignature() || version.format() == PdfInspection.Format.XFA
                 || version.format() == PdfInspection.Format.HYBRID_XFA) {
             throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY", "This version cannot be signed.");

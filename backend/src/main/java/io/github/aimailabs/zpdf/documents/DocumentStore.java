@@ -21,8 +21,14 @@ public class DocumentStore {
                 WHERE a.document_id = d.id AND a.subject_id = :actor AND a.permission = 'READ'))
             """;
 
+    private static final String VERSION = """
+            v.*, EXISTS (SELECT 1 FROM pdf_integrity_issue i WHERE i.file_key = v.file_key) AS integrity_issue
+            """;
+
     private static final String DOCUMENT_SELECT = """
-            SELECT d.name, d.created_at document_created_at, d.next_version_no, v.*,
+            SELECT d.name, d.created_at document_created_at, d.next_version_no,
+            """ + VERSION + """
+                ,
                 (d.owner_id = :actor OR EXISTS (SELECT 1 FROM document_access a
                     WHERE a.document_id = d.id AND a.subject_id = :actor AND a.permission = 'EDIT')) AS can_edit,
                 EXISTS (SELECT 1 FROM document_access a WHERE a.document_id = d.id
@@ -90,7 +96,7 @@ public class DocumentStore {
     }
 
     public Version version(UUID documentId, UUID versionId) {
-        return jdbc.sql("SELECT * FROM document_version WHERE document_id = ? AND id = ?")
+        return jdbc.sql("SELECT " + VERSION + " FROM document_version v WHERE v.document_id = ? AND v.id = ?")
                 .params(documentId, versionId)
                 .query(DocumentStore::mapVersion)
                 .optional()
@@ -98,8 +104,8 @@ public class DocumentStore {
     }
 
     public List<Version> versions(UUID documentId, Integer beforeVersion, int limit) {
-        var statement = jdbc.sql("""
-                SELECT * FROM document_version WHERE document_id = :documentId
+        var statement = jdbc.sql("SELECT " + VERSION + """
+                FROM document_version v WHERE v.document_id = :documentId
                 """ + (beforeVersion == null ? "" : " AND version_no < :beforeVersion")
                 + " ORDER BY version_no DESC LIMIT :limit")
                 .param("documentId", documentId)
@@ -166,7 +172,7 @@ public class DocumentStore {
                 row.getObject("parent_version_id", UUID.class), Kind.valueOf(row.getString("kind")),
                 row.getObject("file_key", UUID.class), row.getBytes("sha256"), row.getLong("byte_length"),
                 row.getInt("page_count"), PdfInspection.Format.valueOf(row.getString("format")),
-                row.getBoolean("has_signature"), time(row, "created_at"));
+                row.getBoolean("has_signature"), time(row, "created_at"), row.getBoolean("integrity_issue"));
     }
 
     private static Instant time(ResultSet row, String column) throws SQLException {
@@ -182,6 +188,6 @@ public class DocumentStore {
     }
 
     public record Version(UUID id, int number, UUID parentId, Kind kind, UUID fileKey, byte[] sha256, long size,
-            int pageCount, PdfInspection.Format format, boolean hasSignature, Instant createdAt) {
+            int pageCount, PdfInspection.Format format, boolean hasSignature, Instant createdAt, boolean integrityIssue) {
     }
 }
