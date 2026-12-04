@@ -12,6 +12,7 @@ import {
 import StatusBadge from "../../components/ui/StatusBadge.vue";
 import FieldEditor from "./FieldEditor.vue";
 import PdfPreview from "./PdfPreview.vue";
+import SigningPanel from "./SigningPanel.vue";
 import {
   api, documentPath, errorText, pagePath, RequestError, writeHeaders,
   type DocumentSummary, type FieldValue, type FieldView, type Health, type Page, type Session, type Version,
@@ -41,9 +42,11 @@ const detailError = ref("");
 const conflict = shallowRef<FieldView>();
 const conflictVersion = ref("");
 const confirmation = shallowRef<{ accept: () => void; cancel?: () => void }>();
+const signingAttempts = ref(new Map<string, { key: string; versionId: string }>());
 let returnFocus: HTMLElement | null = null;
 let listRequest: AbortController | undefined;
 let openRequest: AbortController | undefined;
+let signingRefresh = 0;
 const lifetime = new AbortController();
 
 const markers = computed(() => fields.value?.fields.flatMap((field) =>
@@ -215,6 +218,47 @@ function openSelected(documentId: string, selected?: Version) {
   if (busy.value) return;
   if (documentId === selectedDocument.value?.documentId && selected?.versionId === version.value?.versionId) return;
   askDiscard(() => { void openDocument(documentId, selected); });
+}
+
+function rememberSignAttempt(documentId: string, attempt?: { key: string; versionId: string }) {
+  if (attempt) signingAttempts.value.set(documentId, attempt);
+  else signingAttempts.value.delete(documentId);
+}
+
+async function refreshSigningState(documentId: string) {
+  const request = openRequest;
+  const versionId = version.value?.versionId;
+  if (!request || !versionId || selectedDocument.value?.documentId !== documentId) return;
+  const refresh = ++signingRefresh;
+  const signal = request.signal;
+  try {
+    const document = await api<DocumentSummary>(documentPath(documentId), { signal });
+    if (signal.aborted || refresh !== signingRefresh) return;
+    selectedDocument.value = document;
+    documents.value = documents.value.map((item) => item.documentId === documentId ? document : item);
+    if (!versions.value.some((item) => item.versionId === document.versionId)) {
+      versions.value = [document.currentVersion, ...versions.value];
+    }
+    if (dirty.value || conflictVersion.value) return;
+    const view = await api<FieldView>(documentPath(documentId, versionId) + "/fields", { signal });
+    if (!signal.aborted && refresh === signingRefresh && !dirty.value && !conflictVersion.value
+        && view.documentId === documentId && view.versionId === versionId) {
+      fields.value = view;
+    }
+  } catch (failure) {
+    if (!signal.aborted && refresh === signingRefresh) detailError.value = errorText(failure);
+  }
+}
+
+async function openSigningResult(resultVersionId: string) {
+  const documentId = selectedDocument.value?.documentId;
+  if (!documentId || busy.value) return;
+  if (!versions.value.some((item) => item.versionId === resultVersionId)) {
+    await refreshSigningState(documentId);
+  }
+  if (selectedDocument.value?.documentId !== documentId) return;
+  const result = versions.value.find((item) => item.versionId === resultVersionId);
+  if (result) openSelected(documentId, result);
 }
 
 function chooseVersion(event: Event) {
@@ -460,9 +504,13 @@ onBeforeUnmount(() => {
               <p v-else class="muted" role="status">{{ opening ? '正在读取字段…' : '字段信息不可用。' }}</p>
             </TabsContent>
             <TabsContent value="signing" class="detail-panel">
-              <p v-if="version.kind === 'SIGNED'">此版本已通过应用的签章验签流程。</p>
-              <p v-else-if="version.hasSignature">此文件包含数字签名。导入时的签名检测未验证签名有效性。</p>
-              <p v-else>当前未开放签章提交。</p>
+              <SigningPanel v-if="tab === 'signing'" :key="selectedDocument.documentId"
+                :document-id="selectedDocument.documentId" :version="version" :session="session"
+                :can-sign="selectedDocument.capabilities.canSign && selectedDocument.versionId === version.versionId"
+                :enabled="health?.features.signingEnabled === true" :blocked="busy || opening"
+                :unsaved="dirty || Boolean(conflictVersion)" :attempt="signingAttempts.get(selectedDocument.documentId)"
+                @attempt="rememberSignAttempt" @submitting="busy = $event"
+                @changed="refreshSigningState" @open-result="openSigningResult" />
             </TabsContent>
           </TabsRoot>
         </div>
