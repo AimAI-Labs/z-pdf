@@ -26,7 +26,8 @@ class WorkbenchReadiness implements HealthIndicator {
         }
         try {
             boolean ready = jdbc.sql("""
-                    SELECT EXISTS (SELECT 1 FROM flyway_schema_history WHERE version = ? AND success)
+                    SELECT current_setting('server_version_num')::int / 10000 = 18
+                        AND EXISTS (SELECT 1 FROM flyway_schema_history WHERE version = ? AND success)
                     """)
                     .param(REQUIRED_SCHEMA_VERSION).query(Boolean.class).single();
             return ready ? Health.up().build() : Health.down().build();

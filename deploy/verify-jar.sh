@@ -9,6 +9,9 @@ jar tf "$artifact" > "$entries"
 classes=BOOT-INF/classes
 vendor=$classes/static/vendor/pdfjs/6.5.438
 for entry in \
+    "BOOT-INF/lib/postgresql-42.7.15.jar" \
+    "BOOT-INF/lib/kernel-9.8.1.jar" \
+    "BOOT-INF/lib/forms-9.8.1.jar" \
     "$classes/static/index.html" \
     "$vendor/LICENSE" \
     "$vendor/build/pdf.mjs" \
