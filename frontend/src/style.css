@@ -35,11 +35,18 @@ body {
   --danger: #9f281d;
 }
 
-button, input, select, textarea {
+button,
+input,
+select,
+textarea {
   font: inherit;
 }
 
-button, .button, input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea {
+button,
+.button,
+input:not([type="checkbox"], [type="radio"], [type="file"]),
+select,
+textarea {
   border: 1px solid var(--border);
   border-radius: 5px;
   padding: 0.33rem 0.55rem;
@@ -47,7 +54,8 @@ button, .button, input:not([type="checkbox"], [type="radio"], [type="file"]), se
   color: var(--text-primary);
 }
 
-button, .button {
+button,
+.button {
   cursor: pointer;
   text-decoration: none;
 }

@@ -2,20 +2,44 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import {
-  AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogOverlay, AlertDialogPortal, AlertDialogRoot,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogOverlay,
+  AlertDialogPortal,
+  AlertDialogRoot,
   AlertDialogTitle,
 } from "reka-ui";
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "@animate-ui/vue/primitives/reka-ui/tabs";
 import {
-  PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger,
+  TabsContent,
+  TabsList,
+  TabsRoot,
+  TabsTrigger,
+} from "@animate-ui/vue/primitives/reka-ui/tabs";
+import {
+  PopoverContent,
+  PopoverPortal,
+  PopoverRoot,
+  PopoverTrigger,
 } from "@animate-ui/vue/primitives/reka-ui/popover";
 import StatusBadge from "../../components/ui/StatusBadge.vue";
 import FieldEditor from "./FieldEditor.vue";
 import PdfPreview from "./PdfPreview.vue";
 import SigningPanel from "./SigningPanel.vue";
 import {
-  api, documentPath, errorText, pagePath, RequestError, writeHeaders,
-  type DocumentSummary, type FieldValue, type FieldView, type Health, type Page, type Session, type Version,
+  api,
+  documentPath,
+  errorText,
+  pagePath,
+  RequestError,
+  writeHeaders,
+  type DocumentSummary,
+  type FieldValue,
+  type FieldView,
+  type Health,
+  type Page,
+  type Session,
+  type Version,
 } from "./api";
 
 const health = shallowRef<Health>();
@@ -49,18 +73,28 @@ let openRequest: AbortController | undefined;
 let signingRefresh = 0;
 const lifetime = new AbortController();
 
-const markers = computed(() => fields.value?.fields.flatMap((field) =>
-  field.widgets.filter((widget) => widget.pageIndex + 1 === page.value)
-    .map((widget) => ({ name: field.fullName, rect: widget.rect })),
-) ?? []);
+const markers = computed(
+  () =>
+    fields.value?.fields.flatMap((field) =>
+      field.widgets
+        .filter((widget) => widget.pageIndex + 1 === page.value)
+        .map((widget) => ({ name: field.fullName, rect: widget.rect })),
+    ) ?? [],
+);
 const dirty = computed(() => draft.value.size > 0);
-const contentUrl = computed(() => selectedDocument.value && version.value
-  ? `/api/v1${documentPath(selectedDocument.value.documentId, version.value.versionId)}/content`
-  : "");
-const comparison = computed(() => [...draft.value].map(([name, value]) => ({
-  name, proposed: value, old: fields.value?.fields.find((field) => field.fullName === name)?.value,
-  latest: conflict.value?.fields.find((field) => field.fullName === name)?.value,
-})));
+const contentUrl = computed(() =>
+  selectedDocument.value && version.value
+    ? `/api/v1${documentPath(selectedDocument.value.documentId, version.value.versionId)}/content`
+    : "",
+);
+const comparison = computed(() =>
+  [...draft.value].map(([name, value]) => ({
+    name,
+    proposed: value,
+    old: fields.value?.fields.find((field) => field.fullName === name)?.value,
+    latest: conflict.value?.fields.find((field) => field.fullName === name)?.value,
+  })),
+);
 
 function formatValue(value: FieldValue | null | undefined) {
   if (typeof value === "boolean") return value ? "已勾选" : "未勾选";
@@ -98,8 +132,13 @@ async function getSession(init: RequestInit = {}) {
 }
 
 async function initialize() {
-  void api<Health>("/system/health", { signal: lifetime.signal }).then((result) => { health.value = result; })
-    .catch(() => { /* The session request reports backend connection failures. */ });
+  void api<Health>("/system/health", { signal: lifetime.signal })
+    .then((result) => {
+      health.value = result;
+    })
+    .catch(() => {
+      /* The session request reports backend connection failures. */
+    });
   try {
     await getSession();
     await listDocuments();
@@ -141,7 +180,9 @@ async function login(event: SubmitEvent) {
 }
 
 function logout() {
-  askDiscard(() => { void endSession(); });
+  askDiscard(() => {
+    void endSession();
+  });
 }
 
 async function endSession() {
@@ -149,7 +190,10 @@ async function endSession() {
   busy.value = true;
   try {
     const response = await fetch("/api/v1/system/logout", {
-      method: "POST", headers: writeHeaders(session.value, false), credentials: "same-origin", signal: lifetime.signal,
+      method: "POST",
+      headers: writeHeaders(session.value, false),
+      credentials: "same-origin",
+      signal: lifetime.signal,
     });
     if (!response.ok) throw new Error("Session logout failed");
     window.removeEventListener("beforeunload", beforeUnload);
@@ -168,8 +212,10 @@ async function listDocuments(more = false) {
   listing.value = true;
   if (!more) documentCursor.value = null;
   try {
-    const result = await api<Page<DocumentSummary>>(pagePath("/documents", more ? documentCursor.value : null,
-      filter.value), { signal: request.signal });
+    const result = await api<Page<DocumentSummary>>(
+      pagePath("/documents", more ? documentCursor.value : null, filter.value),
+      { signal: request.signal },
+    );
     if (request.signal.aborted) return;
     documents.value = more ? [...documents.value, ...result.items] : result.items;
     documentCursor.value = result.nextCursor;
@@ -219,7 +265,10 @@ async function openDocument(documentId: string, chosenVersion?: Version) {
     }
     if (signal.aborted) return;
     if (fieldView.status === "fulfilled") {
-      if (fieldView.value.documentId === documentId && fieldView.value.versionId === selectedVersion.versionId) {
+      if (
+        fieldView.value.documentId === documentId &&
+        fieldView.value.versionId === selectedVersion.versionId
+      ) {
         fields.value = fieldView.value;
       }
     } else {
@@ -238,8 +287,10 @@ async function loadOlderVersions() {
   if (!documentId || !versionCursor.value || !request || opening.value) return;
   opening.value = true;
   try {
-    const result = await api<Page<Version>>(pagePath(documentPath(documentId) + "/versions", versionCursor.value),
-      { signal: request.signal });
+    const result = await api<Page<Version>>(
+      pagePath(documentPath(documentId) + "/versions", versionCursor.value),
+      { signal: request.signal },
+    );
     if (request.signal.aborted) return;
     versions.value = [...versions.value, ...result.items];
     versionCursor.value = result.nextCursor;
@@ -255,7 +306,8 @@ function askDiscard(accept: () => void, cancel?: () => void) {
     accept();
     return;
   }
-  returnFocus = window.document.activeElement instanceof HTMLElement ? window.document.activeElement : null;
+  returnFocus =
+    window.document.activeElement instanceof HTMLElement ? window.document.activeElement : null;
   confirmation.value = { accept, cancel };
 }
 
@@ -268,8 +320,14 @@ function closeDialog(accept: boolean) {
 
 function openSelected(documentId: string, selected?: Version) {
   if (busy.value) return;
-  if (documentId === selectedDocument.value?.documentId && selected?.versionId === version.value?.versionId) return;
-  askDiscard(() => { void openDocument(documentId, selected); });
+  if (
+    documentId === selectedDocument.value?.documentId &&
+    selected?.versionId === version.value?.versionId
+  )
+    return;
+  askDiscard(() => {
+    void openDocument(documentId, selected);
+  });
 }
 
 function rememberSignAttempt(documentId: string, attempt?: { key: string; versionId: string }) {
@@ -287,14 +345,22 @@ async function refreshSigningState(documentId: string) {
     const document = await api<DocumentSummary>(documentPath(documentId), { signal });
     if (signal.aborted || refresh !== signingRefresh) return;
     selectedDocument.value = document;
-    documents.value = documents.value.map((item) => item.documentId === documentId ? document : item);
+    documents.value = documents.value.map((item) =>
+      item.documentId === documentId ? document : item,
+    );
     if (!versions.value.some((item) => item.versionId === document.versionId)) {
       versions.value = [document.currentVersion, ...versions.value];
     }
     if (dirty.value || conflictVersion.value) return;
     const view = await api<FieldView>(documentPath(documentId, versionId) + "/fields", { signal });
-    if (!signal.aborted && refresh === signingRefresh && !dirty.value && !conflictVersion.value
-        && view.documentId === documentId && view.versionId === versionId) {
+    if (
+      !signal.aborted &&
+      refresh === signingRefresh &&
+      !dirty.value &&
+      !conflictVersion.value &&
+      view.documentId === documentId &&
+      view.versionId === versionId
+    ) {
       fields.value = view;
     }
   } catch (failure) {
@@ -348,7 +414,9 @@ function locate(name: string, targetPage: number) {
 function submitUpload(event: SubmitEvent) {
   const form = event.currentTarget as HTMLFormElement;
   const data = new FormData(form);
-  askDiscard(() => { void upload(form, data); });
+  askDiscard(() => {
+    void upload(form, data);
+  });
 }
 
 async function upload(form: HTMLFormElement, data: FormData) {
@@ -367,7 +435,10 @@ async function upload(form: HTMLFormElement, data: FormData) {
   error.value = "";
   try {
     const result = await api<DocumentSummary>("/documents", {
-      method: "POST", body: data, headers: writeHeaders(session.value, false), signal: lifetime.signal,
+      method: "POST",
+      body: data,
+      headers: writeHeaders(session.value, false),
+      signal: lifetime.signal,
     });
     form.reset();
     filter.value = "";
@@ -383,7 +454,15 @@ async function upload(form: HTMLFormElement, data: FormData) {
 async function save() {
   const documentId = selectedDocument.value?.documentId;
   const baseVersionId = version.value?.versionId;
-  if (!session.value || !documentId || !baseVersionId || !fields.value?.editable || !dirty.value || busy.value) return;
+  if (
+    !session.value ||
+    !documentId ||
+    !baseVersionId ||
+    !fields.value?.editable ||
+    !dirty.value ||
+    busy.value
+  )
+    return;
   if (draft.value.size > 100) {
     detailError.value = "单次保存最多可修改 100 个字段。";
     return;
@@ -399,7 +478,10 @@ async function save() {
     const saved = await api<Version>(documentPath(documentId) + "/versions", {
       method: "POST",
       headers: writeHeaders(session.value),
-      body: JSON.stringify({ baseVersionId, changes: [...draft.value].map(([fullName, value]) => ({ fullName, value })) }),
+      body: JSON.stringify({
+        baseVersionId,
+        changes: [...draft.value].map(([fullName, value]) => ({ fullName, value })),
+      }),
       signal: lifetime.signal,
     });
     await Promise.all([listDocuments(), openDocument(documentId, saved)]);
@@ -408,12 +490,15 @@ async function save() {
     if (lifetime.signal.aborted) return;
     reportFailure(failure);
     if (failure instanceof RequestError) {
-      for (const item of failure.problem.errors ?? []) fieldErrors.value.set(item.fullName, item.code);
+      for (const item of failure.problem.errors ?? [])
+        fieldErrors.value.set(item.fullName, item.code);
       if (failure.problem.code === "VERSION_CONFLICT" && failure.problem.currentVersionId) {
         conflictVersion.value = failure.problem.currentVersionId;
         try {
-          conflict.value = await api<FieldView>(documentPath(documentId, conflictVersion.value) + "/fields",
-            { signal: lifetime.signal });
+          conflict.value = await api<FieldView>(
+            documentPath(documentId, conflictVersion.value) + "/fields",
+            { signal: lifetime.signal },
+          );
         } catch {
           // Preserve the draft and allow opening the current version even if comparison is unavailable.
         }
@@ -434,11 +519,18 @@ watch(dirty, (value) => {
   else window.removeEventListener("beforeunload", beforeUnload);
 });
 
-onMounted(() => { void initialize(); });
+onMounted(() => {
+  void initialize();
+});
 onBeforeRouteLeave(() => {
   if (busy.value) return false;
   if (!dirty.value) return true;
-  return new Promise<boolean>((resolve) => { askDiscard(() => resolve(true), () => resolve(false)); });
+  return new Promise<boolean>((resolve) => {
+    askDiscard(
+      () => resolve(true),
+      () => resolve(false),
+    );
+  });
 });
 onBeforeUnmount(() => {
   lifetime.abort();
@@ -453,7 +545,9 @@ onBeforeUnmount(() => {
     <header class="workbench-header">
       <h1>PDF 报表工作台</h1>
       <div class="account">
-        <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn">只读模式</StatusBadge>
+        <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn"
+          >只读模式</StatusBadge
+        >
         <span v-if="session">{{ session.username }}</span>
         <button v-if="session" type="button" :disabled="busy" @click="logout">退出</button>
       </div>
@@ -469,10 +563,24 @@ onBeforeUnmount(() => {
       <h2>登录暂不可用</h2>
       <p class="muted">工作台尚未配置身份提供方。</p>
     </div>
-    <form v-else-if="!session && health?.identityMode === 'LOCAL'" class="session-form" @submit.prevent="login">
+    <form
+      v-else-if="!session && health?.identityMode === 'LOCAL'"
+      class="session-form"
+      @submit.prevent="login"
+    >
       <h2>登录工作台</h2>
-      <label>用户名 <input name="username" autocomplete="username" maxlength="100" required /></label>
-      <label>密码 <input name="password" type="password" autocomplete="current-password" maxlength="1024" required /></label>
+      <label
+        >用户名 <input name="username" autocomplete="username" maxlength="100" required
+      /></label>
+      <label
+        >密码
+        <input
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          maxlength="1024"
+          required
+      /></label>
       <button type="submit" class="primary" :disabled="busy">登录</button>
     </form>
     <p v-else-if="!session && !error" role="status">正在检查登录状态…</p>
@@ -485,7 +593,8 @@ onBeforeUnmount(() => {
             <PopoverTrigger type="button" aria-label="筛选文档">筛选</PopoverTrigger>
             <PopoverPortal>
               <PopoverContent class="workbench-popover" :side-offset="6">
-                <label>签名状态
+                <label
+                  >签名状态
                   <select v-model="filter" @change="listDocuments()">
                     <option value="">全部文档</option>
                     <option value="WITHOUT_SIGNATURE">未检测到签名</option>
@@ -498,11 +607,20 @@ onBeforeUnmount(() => {
         </div>
         <form v-if="health?.features.writeEnabled" class="upload" @submit.prevent="submitUpload">
           <label for="report-file">导入 PDF</label>
-          <input id="report-file" name="file" type="file" accept="application/pdf,.pdf" required :disabled="busy" />
+          <input
+            id="report-file"
+            name="file"
+            type="file"
+            accept="application/pdf,.pdf"
+            required
+            :disabled="busy"
+          />
           <details class="template-candidate">
             <summary>指定模板候选</summary>
             <label>模板编号 <input name="templateKey" maxlength="80" :disabled="busy" /></label>
-            <label>模板版次 <input name="templateRevision" maxlength="80" :disabled="busy" /></label>
+            <label
+              >模板版次 <input name="templateRevision" maxlength="80" :disabled="busy"
+            /></label>
           </details>
           <button type="submit" :disabled="busy">导入</button>
         </form>
@@ -510,15 +628,29 @@ onBeforeUnmount(() => {
         <p v-else-if="!documents.length" class="muted">暂无文档。</p>
         <ul v-else class="document-list">
           <li v-for="item in documents" :key="item.documentId">
-            <button type="button" :class="{ current: selectedDocument?.documentId === item.documentId }"
-              :aria-current="selectedDocument?.documentId === item.documentId ? 'true' : undefined" :disabled="busy"
-              @click="openSelected(item.documentId)">
+            <button
+              type="button"
+              :class="{ current: selectedDocument?.documentId === item.documentId }"
+              :aria-current="selectedDocument?.documentId === item.documentId ? 'true' : undefined"
+              :disabled="busy"
+              @click="openSelected(item.documentId)"
+            >
               <span>{{ item.name }}</span>
-              <small>版本 {{ item.currentVersion.versionNo }} · {{ item.currentVersion.pageCount }} 页</small>
+              <small
+                >版本 {{ item.currentVersion.versionNo }} ·
+                {{ item.currentVersion.pageCount }} 页</small
+              >
             </button>
           </li>
         </ul>
-        <button v-if="documentCursor" type="button" :disabled="listing" @click="listDocuments(true)">更多文档</button>
+        <button
+          v-if="documentCursor"
+          type="button"
+          :disabled="listing"
+          @click="listDocuments(true)"
+        >
+          更多文档
+        </button>
       </aside>
 
       <div class="document-workspace">
@@ -529,57 +661,129 @@ onBeforeUnmount(() => {
             <StatusBadge v-else-if="version.hasSignature" tone="warn">检测到签名</StatusBadge>
           </div>
           <div class="version-toolbar">
-            <label>版本
-              <select :value="version.versionId" :disabled="busy || !versions.length" @change="chooseVersion">
-                <option v-if="!versions.some((item) => item.versionId === version?.versionId)" :value="version.versionId">
+            <label
+              >版本
+              <select
+                :value="version.versionId"
+                :disabled="busy || !versions.length"
+                @change="chooseVersion"
+              >
+                <option
+                  v-if="!versions.some((item) => item.versionId === version?.versionId)"
+                  :value="version.versionId"
+                >
                   版本 {{ version.versionNo }}
                 </option>
                 <option v-for="item in versions" :key="item.versionId" :value="item.versionId">
-                  版本 {{ item.versionNo }}{{ selectedDocument.versionId === item.versionId ? '（当前）' : '（历史）' }}
+                  版本 {{ item.versionNo
+                  }}{{ selectedDocument.versionId === item.versionId ? "（当前）" : "（历史）" }}
                 </option>
               </select>
             </label>
-            <button v-if="versionCursor" type="button" :disabled="opening || busy" @click="loadOlderVersions">更早版本</button>
+            <button
+              v-if="versionCursor"
+              type="button"
+              :disabled="opening || busy"
+              @click="loadOlderVersions"
+            >
+              更早版本
+            </button>
             <a class="button" :href="contentUrl + '?download=true'">下载此版本</a>
-            <small v-if="version.templateKey" class="muted">模板 {{ version.templateKey }} · {{ version.templateRevision }}</small>
+            <small v-if="version.templateKey" class="muted"
+              >模板 {{ version.templateKey }} · {{ version.templateRevision }}</small
+            >
           </div>
         </div>
         <p v-if="detailError" class="notice error" role="alert">{{ detailError }}</p>
-        <section v-if="conflictVersion && selectedDocument" class="notice conflict" aria-label="保存冲突">
+        <section
+          v-if="conflictVersion && selectedDocument"
+          class="notice conflict"
+          aria-label="保存冲突"
+        >
           <table v-if="conflict">
-            <thead><tr><th scope="col">字段</th><th scope="col">原值</th><th scope="col">当前值</th><th scope="col">你的草稿</th></tr></thead>
+            <thead>
+              <tr>
+                <th scope="col">字段</th>
+                <th scope="col">原值</th>
+                <th scope="col">当前值</th>
+                <th scope="col">你的草稿</th>
+              </tr>
+            </thead>
             <tbody>
               <tr v-for="item in comparison" :key="item.name">
-                <th scope="row">{{ item.name }}</th><td>{{ formatValue(item.old) }}</td>
-                <td>{{ formatValue(item.latest) }}</td><td>{{ formatValue(item.proposed) }}</td>
+                <th scope="row">{{ item.name }}</th>
+                <td>{{ formatValue(item.old) }}</td>
+                <td>{{ formatValue(item.latest) }}</td>
+                <td>{{ formatValue(item.proposed) }}</td>
               </tr>
             </tbody>
           </table>
-          <button type="button" :disabled="busy" @click="openSelected(selectedDocument.documentId)">打开当前版本</button>
+          <button type="button" :disabled="busy" @click="openSelected(selectedDocument.documentId)">
+            打开当前版本
+          </button>
         </section>
 
         <div v-if="version && selectedDocument" class="reading-layout">
-          <PdfPreview :key="contentUrl" :source="contentUrl" :page-number="page" :page-count="version.pageCount"
-            :markers="markers" :active-field="active" @page="page = $event" @field="selectField" />
-          <TabsRoot :model-value="tab" class="details" @update:model-value="(value) => { tab = String(value); }">
+          <PdfPreview
+            :key="contentUrl"
+            :source="contentUrl"
+            :page-number="page"
+            :page-count="version.pageCount"
+            :markers="markers"
+            :active-field="active"
+            @page="page = $event"
+            @field="selectField"
+          />
+          <TabsRoot
+            :model-value="tab"
+            class="details"
+            @update:model-value="
+              (value) => {
+                tab = String(value);
+              }
+            "
+          >
             <TabsList class="tabs" aria-label="文档详情">
               <TabsTrigger value="fields">字段</TabsTrigger>
               <TabsTrigger value="signing">签章</TabsTrigger>
             </TabsList>
             <TabsContent value="fields" class="detail-panel">
-              <FieldEditor v-if="fields" :view="fields" :draft="draft" :active="active" :errors="fieldErrors" :busy="busy"
-                @change="recordChange" @locate="locate" @save="save" />
-              <p v-else class="muted" role="status">{{ opening ? '正在读取字段…' : '字段信息不可用。' }}</p>
+              <FieldEditor
+                v-if="fields"
+                :view="fields"
+                :draft="draft"
+                :active="active"
+                :errors="fieldErrors"
+                :busy="busy"
+                @change="recordChange"
+                @locate="locate"
+                @save="save"
+              />
+              <p v-else class="muted" role="status">
+                {{ opening ? "正在读取字段…" : "字段信息不可用。" }}
+              </p>
             </TabsContent>
             <TabsContent value="signing" class="detail-panel">
-              <SigningPanel v-if="tab === 'signing'" :key="selectedDocument.documentId"
-                :document-id="selectedDocument.documentId" :version="version" :session="session"
-                :can-sign="selectedDocument.capabilities.canSign && selectedDocument.versionId === version.versionId"
+              <SigningPanel
+                v-if="tab === 'signing'"
+                :key="selectedDocument.documentId"
+                :document-id="selectedDocument.documentId"
+                :version="version"
+                :session="session"
+                :can-sign="
+                  selectedDocument.capabilities.canSign &&
+                  selectedDocument.versionId === version.versionId
+                "
                 :can-review="selectedDocument.capabilities.canVerify"
-                :enabled="health?.features.signingEnabled === true" :blocked="busy || opening"
-                :unsaved="dirty || Boolean(conflictVersion)" :attempt="signingAttempts.get(selectedDocument.documentId)"
-                @attempt="rememberSignAttempt" @submitting="busy = $event"
-                @changed="refreshSigningState" @open-result="openSigningResult" />
+                :enabled="health?.features.signingEnabled === true"
+                :blocked="busy || opening"
+                :unsaved="dirty || Boolean(conflictVersion)"
+                :attempt="signingAttempts.get(selectedDocument.documentId)"
+                @attempt="rememberSignAttempt"
+                @submitting="busy = $event"
+                @changed="refreshSigningState"
+                @open-result="openSigningResult"
+              />
             </TabsContent>
           </TabsRoot>
         </div>
@@ -588,11 +792,26 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <AlertDialogRoot :open="Boolean(confirmation)" @update:open="(open) => { if (!open) closeDialog(false); }">
+    <AlertDialogRoot
+      :open="Boolean(confirmation)"
+      @update:open="
+        (open) => {
+          if (!open) closeDialog(false);
+        }
+      "
+    >
       <AlertDialogPortal>
         <AlertDialogOverlay class="workbench-overlay" />
-        <AlertDialogContent class="workbench-dialog"
-          @close-auto-focus="(event) => { event.preventDefault(); returnFocus?.focus(); returnFocus = null; }">
+        <AlertDialogContent
+          class="workbench-dialog"
+          @close-auto-focus="
+            (event) => {
+              event.preventDefault();
+              returnFocus?.focus();
+              returnFocus = null;
+            }
+          "
+        >
           <AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle>
           <AlertDialogDescription>切换后，当前版本的草稿会清空。</AlertDialogDescription>
           <div class="dialog-actions">
@@ -606,60 +825,248 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.workbench { color: var(--text-primary); }
-.workbench-header, .section-heading, .account, .version-toolbar {
-  display: flex; gap: 0.7rem; flex-wrap: wrap; align-items: center; justify-content: space-between;
+.workbench {
+  color: var(--text-primary);
 }
-.workbench-header { margin-bottom: 1rem; }
-.workbench-header h1 { margin: 0; font-size: 1.45rem; font-weight: 700; }
-.section-heading h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
-.workspace { display: grid; grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr); gap: 0.85rem; align-items: start; }
-.documents, .document-workspace, .session-form { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
-.documents { padding: 0.8rem; min-width: 0; }
-.upload { display: grid; gap: 0.4rem; padding-block: 0.65rem; margin-top: 0.55rem; border-top: 1px solid var(--border); }
-.upload input { width: 100%; font-size: 0.82rem; }
-.upload button { justify-self: start; }
-.template-candidate { font-size: 0.85rem; }
-.template-candidate label { display: block; margin-block: 0.3rem; }
-.template-candidate input { display: block; }
-.document-list { list-style: none; margin: 0.6rem 0; padding: 0; max-height: 55vh; overflow: auto; }
-.document-list button { display: grid; width: 100%; text-align: start; border-color: transparent; overflow-wrap: anywhere; }
-.document-list button.current { border-color: var(--accent); background: var(--surface-subtle); }
-.document-list small, .muted { color: var(--text-secondary); }
-.document-workspace { overflow: hidden; }
-.document-header { padding: 0.8rem; border-bottom: 1px solid var(--border); }
-.version-toolbar { margin-top: 0.6rem; justify-content: flex-start; }
-.version-toolbar label { display: flex; align-items: center; gap: 0.3rem; }
-.reading-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem); }
-.details { border-left: 1px solid var(--border); min-width: 0; }
-.tabs { display: flex; border-bottom: 1px solid var(--border); }
-.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; }
-.tabs button[data-state="active"] { border-bottom-color: var(--accent); color: var(--accent); }
-.detail-panel { padding: 0.7rem; max-height: min(70vh, 56rem); overflow: auto; }
-.detail-panel p { margin: 0.25rem 0; }
-.empty { margin: 0; padding: 2.5rem 1rem; text-align: center; color: var(--text-secondary); }
-.notice { margin: 0.6rem; padding: 0.65rem 0.8rem; border: 1px solid var(--border); border-radius: 6px; overflow-wrap: anywhere; }
-.error { color: var(--danger); background: #fff7f6; }
-.success { color: #166534; background: #f0fdf4; }
-.conflict { overflow: auto; }
-.conflict table { width: 100%; border-collapse: collapse; font-size: 0.875rem; margin-bottom: 0.5rem; }
-.conflict th, .conflict td { text-align: start; padding: 0.25rem 0.4rem; border-bottom: 1px solid var(--border); vertical-align: top; }
-.session-form { max-width: 25rem; padding: 1rem; display: grid; gap: 0.7rem; }
-.session-form h2 { font-size: 1rem; margin: 0; }
-.session-form input { display: block; width: 100%; }
-.session-form button { justify-self: start; }
-.workbench-popover { z-index: 10; padding: 0.7rem; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 3px 12px #0f172a20; }
-.workbench-popover label { display: grid; gap: 0.35rem; }
-.workbench-overlay { position: fixed; inset: 0; z-index: 20; background: rgb(15 23 42 / 55%); }
-.workbench-dialog { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21; width: min(26rem, calc(100% - 2rem)); background: var(--surface); border-radius: 10px; padding: 1.1rem; }
-.workbench-dialog h2 { margin-top: 0; font-size: 1.1rem; }
-.dialog-actions { display: flex; justify-content: end; gap: 0.5rem; }
+.workbench-header,
+.section-heading,
+.account,
+.version-toolbar {
+  display: flex;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.workbench-header {
+  margin-bottom: 1rem;
+}
+.workbench-header h1 {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+.section-heading h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
+  gap: 0.85rem;
+  align-items: start;
+}
+.documents,
+.document-workspace,
+.session-form {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.documents {
+  padding: 0.8rem;
+  min-width: 0;
+}
+.upload {
+  display: grid;
+  gap: 0.4rem;
+  padding-block: 0.65rem;
+  margin-top: 0.55rem;
+  border-top: 1px solid var(--border);
+}
+.upload input {
+  width: 100%;
+  font-size: 0.82rem;
+}
+.upload button {
+  justify-self: start;
+}
+.template-candidate {
+  font-size: 0.85rem;
+}
+.template-candidate label {
+  display: block;
+  margin-block: 0.3rem;
+}
+.template-candidate input {
+  display: block;
+}
+.document-list {
+  list-style: none;
+  margin: 0.6rem 0;
+  padding: 0;
+  max-height: 55vh;
+  overflow: auto;
+}
+.document-list button {
+  display: grid;
+  width: 100%;
+  text-align: start;
+  border-color: transparent;
+  overflow-wrap: anywhere;
+}
+.document-list button.current {
+  border-color: var(--accent);
+  background: var(--surface-subtle);
+}
+.document-list small,
+.muted {
+  color: var(--text-secondary);
+}
+.document-workspace {
+  overflow: hidden;
+}
+.document-header {
+  padding: 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+.version-toolbar {
+  margin-top: 0.6rem;
+  justify-content: flex-start;
+}
+.version-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.reading-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
+}
+.details {
+  border-left: 1px solid var(--border);
+  min-width: 0;
+}
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+.tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+}
+.tabs button[data-state="active"] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+.detail-panel {
+  padding: 0.7rem;
+  max-height: min(70vh, 56rem);
+  overflow: auto;
+}
+.detail-panel p {
+  margin: 0.25rem 0;
+}
+.empty {
+  margin: 0;
+  padding: 2.5rem 1rem;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.notice {
+  margin: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.error {
+  color: var(--danger);
+  background: #fff7f6;
+}
+.success {
+  color: #166534;
+  background: #f0fdf4;
+}
+.conflict {
+  overflow: auto;
+}
+.conflict table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  margin-bottom: 0.5rem;
+}
+.conflict th,
+.conflict td {
+  text-align: start;
+  padding: 0.25rem 0.4rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.session-form {
+  max-width: 25rem;
+  padding: 1rem;
+  display: grid;
+  gap: 0.7rem;
+}
+.session-form h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+.session-form input {
+  display: block;
+  width: 100%;
+}
+.session-form button {
+  justify-self: start;
+}
+.workbench-popover {
+  z-index: 10;
+  padding: 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 3px 12px #0f172a20;
+}
+.workbench-popover label {
+  display: grid;
+  gap: 0.35rem;
+}
+.workbench-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgb(15 23 42 / 55%);
+}
+.workbench-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 21;
+  width: min(26rem, calc(100% - 2rem));
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 1.1rem;
+}
+.workbench-dialog h2 {
+  margin-top: 0;
+  font-size: 1.1rem;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: end;
+  gap: 0.5rem;
+}
 @media (max-width: 1060px) {
-  .reading-layout { grid-template-columns: minmax(0, 1fr); }
-  .details { border-left: 0; border-top: 1px solid var(--border); }
+  .reading-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .details {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
 }
 @media (max-width: 640px) {
-  .workspace { grid-template-columns: minmax(0, 1fr); }
-  .document-list { max-height: 12rem; }
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .document-list {
+    max-height: 12rem;
+  }
 }
 </style>

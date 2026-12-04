@@ -82,12 +82,17 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json, application/problem+json");
   headers.set("X-Requested-With", "XMLHttpRequest");
-  const response = await fetch(`/api/v1${path}`, { ...init, headers, credentials: "same-origin", cache: "no-store" });
+  const response = await fetch(`/api/v1${path}`, {
+    ...init,
+    headers,
+    credentials: "same-origin",
+    cache: "no-store",
+  });
   if (!response.ok) {
-    const problem = await response.json().catch(() => ({})) as Problem;
+    const problem = (await response.json().catch(() => ({}))) as Problem;
     throw new RequestError(response.status, problem);
   }
-  return await response.json() as T;
+  return (await response.json()) as T;
 }
 
 export function documentPath(id: string, versionId?: string) {

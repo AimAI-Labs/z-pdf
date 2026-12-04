@@ -58,17 +58,19 @@ let modulePromise: Promise<PdfModule> | undefined;
 export function loadPdfModule() {
   if (!modulePromise) {
     const url = `${directory}build/pdf.mjs`;
-    modulePromise = (import(/* @vite-ignore */ url) as Promise<PdfModule>).then((pdf) => {
-      if (pdf.version !== version) {
-        throw new Error("PDF.js 版本与工作台不一致。");
-      }
-      pdf.GlobalWorkerOptions.workerSrc = `${directory}build/pdf.worker.mjs`;
-      pdf.GlobalWorkerOptions.rendererSrc = `${directory}build/pdf.renderer.mjs`;
-      return pdf;
-    }).catch((error: unknown) => {
-      modulePromise = undefined;
-      throw error;
-    });
+    modulePromise = (import(/* @vite-ignore */ url) as Promise<PdfModule>)
+      .then((pdf) => {
+        if (pdf.version !== version) {
+          throw new Error("PDF.js 版本与工作台不一致。");
+        }
+        pdf.GlobalWorkerOptions.workerSrc = `${directory}build/pdf.worker.mjs`;
+        pdf.GlobalWorkerOptions.rendererSrc = `${directory}build/pdf.renderer.mjs`;
+        return pdf;
+      })
+      .catch((error: unknown) => {
+        modulePromise = undefined;
+        throw error;
+      });
   }
   return modulePromise;
 }

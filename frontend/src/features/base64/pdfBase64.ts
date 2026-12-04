@@ -5,10 +5,7 @@ export const maxInputLength =
 
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const byteArray = Uint8Array as Uint8ArrayConstructor & {
-  fromBase64?: (
-    value: string,
-    options: { lastChunkHandling: "strict" },
-  ) => Uint8Array<ArrayBuffer>;
+  fromBase64?: (value: string, options: { lastChunkHandling: "strict" }) => Uint8Array<ArrayBuffer>;
 };
 
 function requirePdfHeader(bytes: Uint8Array) {

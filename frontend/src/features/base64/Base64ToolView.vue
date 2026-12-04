@@ -187,7 +187,9 @@ onUnmounted(() => {
         <input v-model="dataUrl" type="checkbox" :disabled="reading" />
         输出 PDF Data URL
       </label>
-      <button type="button" :disabled="!hasFile || reading" @click="encodeFile">编码为 Base64</button>
+      <button type="button" :disabled="!hasFile || reading" @click="encodeFile">
+        编码为 Base64
+      </button>
     </div>
 
     <label for="base64-text">Base64 文本</label>

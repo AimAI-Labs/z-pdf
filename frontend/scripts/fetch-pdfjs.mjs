@@ -1,14 +1,27 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, cpSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync,
-  renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
 const frontendDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const manifest = JSON.parse(readFileSync(resolve(frontendDir, "vendor/pdfjs.release.json"), "utf8"));
+const manifest = JSON.parse(
+  readFileSync(resolve(frontendDir, "vendor/pdfjs.release.json"), "utf8"),
+);
 const target = resolve(frontendDir, manifest.targetDir);
 const marker = ".verified-display-sha256";
 const material = [
@@ -22,8 +35,11 @@ const material = [
   "web/wasm",
 ];
 
-if (existsSync(resolve(target, marker)) && material.every((entry) => existsSync(resolve(target, entry)))
-    && readFileSync(resolve(target, marker), "utf8").trim() === manifest.sha256) {
+if (
+  existsSync(resolve(target, marker)) &&
+  material.every((entry) => existsSync(resolve(target, entry))) &&
+  readFileSync(resolve(target, marker), "utf8").trim() === manifest.sha256
+) {
   console.log(`[pdfjs] 已就绪 ${manifest.version}`);
   process.exit(0);
 }
@@ -39,7 +55,8 @@ try {
     const url = new URL(process.env.PDFJS_DOWNLOAD_URL || manifest.url);
     if (url.protocol !== "https:") throw new Error("PDF.js 制品下载须使用 HTTPS");
     const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(60_000) });
-    if (!response.ok || !response.body) throw new Error(`PDF.js 下载失败（HTTP ${response.status}）`);
+    if (!response.ok || !response.body)
+      throw new Error(`PDF.js 下载失败（HTTP ${response.status}）`);
     await pipeline(Readable.fromWeb(response.body), createWriteStream(archive, { flags: "wx" }));
   }
 
@@ -50,10 +67,15 @@ try {
   const unpacked = resolve(work, "unpacked");
   mkdirSync(unpacked);
   if (process.platform === "win32") {
-    execFileSync("pwsh", [
-      "-NoProfile", "-Command",
-      `Expand-Archive -LiteralPath '${archive.replaceAll("'", "''")}' -DestinationPath '${unpacked.replaceAll("'", "''")}'`,
-    ], { stdio: "inherit" });
+    execFileSync(
+      "pwsh",
+      [
+        "-NoProfile",
+        "-Command",
+        `Expand-Archive -LiteralPath '${archive.replaceAll("'", "''")}' -DestinationPath '${unpacked.replaceAll("'", "''")}'`,
+      ],
+      { stdio: "inherit" },
+    );
   } else {
     execFileSync("unzip", ["-q", archive, "-d", unpacked], { stdio: "inherit" });
   }
@@ -62,7 +84,11 @@ try {
   for (const entry of material) {
     const destination = resolve(prepared, entry);
     mkdirSync(dirname(destination), { recursive: true });
-    cpSync(resolve(unpacked, entry), destination, { recursive: true, errorOnExist: true, force: false });
+    cpSync(resolve(unpacked, entry), destination, {
+      recursive: true,
+      errorOnExist: true,
+      force: false,
+    });
   }
   writeFileSync(resolve(prepared, marker), `${manifest.sha256}\n`);
   mkdirSync(dirname(target), { recursive: true });
