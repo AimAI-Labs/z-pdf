@@ -28,3 +28,7 @@ deploy/app.env
 
 # docs
 /docs
+
+# skills
+.agents/
+.claude/
