@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { type FieldValue, type FieldView, problemText } from "./api";
+import { type Field, type FieldValue, type FieldView, problemText } from "./api";
 
 const props = defineProps<{
   view: FieldView;
@@ -28,6 +28,11 @@ const reasons: Record<string, string> = {
 };
 
 const canSave = computed(() => props.view.editable && props.draft.size > 0 && !props.busy);
+
+function stringValue(field: Field) {
+  const value = props.draft.get(field.fullName) ?? field.value;
+  return typeof value === "string" ? value : "";
+}
 </script>
 
 <template>
@@ -78,7 +83,7 @@ const canSave = computed(() => props.view.editable && props.draft.size > 0 && !p
           <textarea
             v-else-if="field.kind === 'TEXT' && field.multiline"
             :id="`pdf-input-${index}`"
-            :value="draft.get(field.fullName) ?? field.value ?? ''"
+            :value="stringValue(field)"
             :required="field.required && draft.has(field.fullName)"
             :maxlength="field.maxLength ?? undefined"
             rows="3"
@@ -89,7 +94,7 @@ const canSave = computed(() => props.view.editable && props.draft.size > 0 && !p
             v-else-if="field.kind === 'TEXT'"
             :id="`pdf-input-${index}`"
             type="text"
-            :value="draft.get(field.fullName) ?? field.value ?? ''"
+            :value="stringValue(field)"
             :required="field.required && draft.has(field.fullName)"
             :maxlength="field.maxLength ?? undefined"
             :aria-describedby="errors.has(field.fullName) ? `pdf-error-${index}` : undefined"
@@ -123,7 +128,7 @@ const canSave = computed(() => props.view.editable && props.draft.size > 0 && !p
           <select
             v-else-if="field.kind === 'SELECT'"
             :id="`pdf-input-${index}`"
-            :value="draft.get(field.fullName) ?? field.value ?? ''"
+            :value="stringValue(field)"
             @change="emit('change', field.fullName, ($event.target as HTMLSelectElement).value)"
           >
             <option v-if="!draft.has(field.fullName) && field.value === null" value="" disabled>

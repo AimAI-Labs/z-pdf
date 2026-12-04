@@ -123,10 +123,10 @@ public class RegisteredTemplates {
                 throw ApiProblem.badRequest("Template field changes must have distinct names.");
             }
             var field = index.get(change.fullName());
-            if (field == null || field.readOnly() || change.value() == null || !change.value().isTextual()) {
+            if (field == null || field.readOnly() || change.value() == null || !change.value().isString()) {
                 throw fieldError(change.fullName(), "UNKNOWN_OR_READ_ONLY_FIELD");
             }
-            String value = change.value().asText();
+            String value = change.value().asString();
             if (value.length() > MAX_FIELD_LENGTH || (field.required() && value.isBlank())
                     || value.codePoints().anyMatch(Character::isISOControl)) {
                 throw fieldError(change.fullName(), "INVALID_TEXT");

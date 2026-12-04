@@ -86,7 +86,7 @@ public class PdfFields {
                         }
                         boolean enabled = value.asBoolean();
                         expected.put(name, enabled);
-                        edits.add(() -> writeButtons(binding, enabled ? binding.buttons().getFirst().on() : PdfName.Off));
+                        edits.add(() -> writeButtons(binding, enabled ? binding.buttons().getFirst().on() : PdfName.OFF));
                     }
                     case RADIO -> {
                         Option option = select(binding.field(), value);
@@ -96,10 +96,10 @@ public class PdfFields {
                         edits.add(() -> writeButtons(binding, state));
                     }
                     case TEXT -> {
-                        if (!value.isTextual()) {
+                        if (!value.isString()) {
                             throw fieldError(name, "EXPECTED_TEXT");
                         }
-                        String text = value.asText().replace("\r\n", "\n").replace('\r', '\n');
+                        String text = value.asString().replace("\r\n", "\n").replace('\r', '\n');
                         if (text.codePointCount(0, text.length()) > binding.field().maxLength()
                                 || (binding.field().required() && text.isEmpty())
                                 || text.codePoints().anyMatch(point -> Character.isISOControl(point)
@@ -147,7 +147,7 @@ public class PdfFields {
                 if (!saved.buttons().isEmpty() && saved.pdfField().getValue() instanceof PdfName state
                         && saved.buttons().stream().anyMatch(button -> {
                             var actual = button.annotation().getPdfObject().getAsName(PdfName.AS);
-                            return !(button.on().equals(state) ? state : PdfName.Off).equals(actual);
+                            return !(button.on().equals(state) ? state : PdfName.OFF).equals(actual);
                         })) {
                     throw fieldError(entry.getKey(), "APPEARANCE_UNAVAILABLE");
                 }
@@ -182,10 +182,10 @@ public class PdfFields {
     }
 
     private static Option select(Field field, JsonNode value) {
-        if (!value.isTextual()) {
+        if (!value.isString()) {
             throw fieldError(field.fullName(), "EXPECTED_OPTION");
         }
-        return field.options().stream().filter(option -> option.value().equals(value.asText())).findFirst()
+        return field.options().stream().filter(option -> option.value().equals(value.asString())).findFirst()
                 .orElseThrow(() -> fieldError(field.fullName(), "UNKNOWN_OPTION"));
     }
 
@@ -193,7 +193,7 @@ public class PdfFields {
         binding.pdfField().put(PdfName.V, state);
         for (Button button : binding.buttons()) {
             var widget = button.annotation();
-            widget.getPdfObject().put(PdfName.AS, button.on().equals(state) ? state : PdfName.Off);
+            widget.getPdfObject().put(PdfName.AS, button.on().equals(state) ? state : PdfName.OFF);
             widget.setModified();
         }
     }
@@ -262,7 +262,7 @@ public class PdfFields {
                     value = buttons.stream().filter(button -> button.on().equals(state)).map(Button::export)
                             .findFirst().orElse(null);
                 } else {
-                    value = state != null && !PdfName.Off.equals(state);
+                    value = state != null && !PdfName.OFF.equals(state);
                 }
             }
 
@@ -370,10 +370,10 @@ public class PdfFields {
             var widget = widgets.get(index);
             var dictionary = widget.getPdfObject().getAsDictionary(PdfName.AP);
             var normal = dictionary == null ? null : dictionary.getAsDictionary(PdfName.N);
-            if (normal == null || normal.size() != 2 || !(normal.get(PdfName.Off) instanceof PdfStream)) {
+            if (normal == null || normal.size() != 2 || !(normal.get(PdfName.OFF) instanceof PdfStream)) {
                 return List.of();
             }
-            PdfName on = normal.keySet().stream().filter(key -> !key.equals(PdfName.Off)).findFirst().orElseThrow();
+            PdfName on = normal.keySet().stream().filter(key -> !key.equals(PdfName.OFF)).findFirst().orElseThrow();
             if (!(normal.get(on) instanceof PdfStream)) {
                 return List.of();
             }
