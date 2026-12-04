@@ -67,6 +67,32 @@ function formatValue(value: FieldValue | null | undefined) {
   return value || (value === "" ? "空白" : "—");
 }
 
+function reportFailure(failure: unknown, target = detailError) {
+  if (failure instanceof RequestError && failure.status === 401 && session.value) {
+    listRequest?.abort();
+    openRequest?.abort();
+    session.value = undefined;
+    selectedDocument.value = undefined;
+    version.value = undefined;
+    fields.value = undefined;
+    documents.value = [];
+    versions.value = [];
+    draft.value.clear();
+    fieldErrors.value.clear();
+    conflict.value = undefined;
+    conflictVersion.value = "";
+    documentCursor.value = null;
+    versionCursor.value = null;
+    signingAttempts.value.clear();
+    listing.value = false;
+    opening.value = false;
+    status.value = "";
+    error.value = "会话已失效，请重新登录。";
+    return;
+  }
+  target.value = errorText(failure);
+}
+
 async function getSession(init: RequestInit = {}) {
   session.value = await api<Session>("/system/session", { ...init, signal: lifetime.signal });
 }
@@ -148,7 +174,7 @@ async function listDocuments(more = false) {
     documents.value = more ? [...documents.value, ...result.items] : result.items;
     documentCursor.value = result.nextCursor;
   } catch (failure) {
-    if (!request.signal.aborted) error.value = errorText(failure);
+    if (!request.signal.aborted) reportFailure(failure, error);
   } finally {
     if (!request.signal.aborted) listing.value = false;
   }
@@ -189,17 +215,18 @@ async function openDocument(documentId: string, chosenVersion?: Version) {
       versions.value = history.value.items;
       versionCursor.value = history.value.nextCursor;
     } else {
-      detailError.value = errorText(history.reason);
+      reportFailure(history.reason);
     }
+    if (signal.aborted) return;
     if (fieldView.status === "fulfilled") {
       if (fieldView.value.documentId === documentId && fieldView.value.versionId === selectedVersion.versionId) {
         fields.value = fieldView.value;
       }
     } else {
-      detailError.value = errorText(fieldView.reason);
+      reportFailure(fieldView.reason);
     }
   } catch (failure) {
-    if (!signal.aborted) detailError.value = errorText(failure);
+    if (!signal.aborted) reportFailure(failure);
   } finally {
     if (!signal.aborted) opening.value = false;
   }
@@ -217,7 +244,7 @@ async function loadOlderVersions() {
     versions.value = [...versions.value, ...result.items];
     versionCursor.value = result.nextCursor;
   } catch (failure) {
-    if (!request.signal.aborted) detailError.value = errorText(failure);
+    if (!request.signal.aborted) reportFailure(failure);
   } finally {
     if (!request.signal.aborted) opening.value = false;
   }
@@ -271,7 +298,7 @@ async function refreshSigningState(documentId: string) {
       fields.value = view;
     }
   } catch (failure) {
-    if (!signal.aborted && refresh === signingRefresh) detailError.value = errorText(failure);
+    if (!signal.aborted && refresh === signingRefresh) reportFailure(failure);
   }
 }
 
@@ -347,7 +374,7 @@ async function upload(form: HTMLFormElement, data: FormData) {
     await Promise.all([listDocuments(), openDocument(result.documentId, result.currentVersion)]);
     status.value = "PDF 已导入。";
   } catch (failure) {
-    if (!lifetime.signal.aborted) error.value = errorText(failure);
+    if (!lifetime.signal.aborted) reportFailure(failure, error);
   } finally {
     busy.value = false;
   }
@@ -379,7 +406,7 @@ async function save() {
     status.value = `已保存版本 ${saved.versionNo}。`;
   } catch (failure) {
     if (lifetime.signal.aborted) return;
-    detailError.value = errorText(failure);
+    reportFailure(failure);
     if (failure instanceof RequestError) {
       for (const item of failure.problem.errors ?? []) fieldErrors.value.set(item.fullName, item.code);
       if (failure.problem.code === "VERSION_CONFLICT" && failure.problem.currentVersionId) {
