@@ -3,6 +3,7 @@ node_modules/
 frontend/dist/
 frontend/.vite/
 frontend/public/vendor/pdfjs/
+frontend/.pdfjs-tmp-*/
 *.local
 .DS_Store
 

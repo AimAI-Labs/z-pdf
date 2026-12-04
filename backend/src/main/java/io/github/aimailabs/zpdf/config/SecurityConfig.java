@@ -62,6 +62,12 @@ public class SecurityConfig {
 						).permitAll()
 						.anyRequest().authenticated()
 				)
+				.headers(headers -> headers.contentSecurityPolicy(policy -> policy.policyDirectives("""
+						default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self';
+						style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none';
+						img-src 'self' data: blob:; font-src 'self' data: blob:;
+						base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+						""".replace('\n', ' '))))
 				.exceptionHandling(errors -> errors.authenticationEntryPoint(unauthenticated)
 						.accessDeniedHandler((request, response, error) -> {
 							var authentication = SecurityContextHolder.getContext().getAuthentication();
