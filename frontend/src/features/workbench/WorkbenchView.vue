@@ -437,6 +437,11 @@ onBeforeUnmount(() => {
         <form v-if="health?.features.writeEnabled" class="upload" @submit.prevent="submitUpload">
           <label for="report-file">导入 PDF</label>
           <input id="report-file" name="file" type="file" accept="application/pdf,.pdf" required :disabled="busy" />
+          <details class="template-candidate">
+            <summary>指定模板候选</summary>
+            <label>模板编号 <input name="templateKey" maxlength="80" :disabled="busy" /></label>
+            <label>模板版次 <input name="templateRevision" maxlength="80" :disabled="busy" /></label>
+          </details>
           <button type="submit" :disabled="busy">导入</button>
         </form>
         <p v-if="listing && !documents.length" role="status" class="muted">正在加载文档…</p>
@@ -474,6 +479,7 @@ onBeforeUnmount(() => {
             </label>
             <button v-if="versionCursor" type="button" :disabled="opening || busy" @click="loadOlderVersions">更早版本</button>
             <a class="button" :href="contentUrl + '?download=true'">下载此版本</a>
+            <small v-if="version.templateKey" class="muted">模板 {{ version.templateKey }} · {{ version.templateRevision }}</small>
           </div>
         </div>
         <p v-if="detailError" class="notice error" role="alert">{{ detailError }}</p>
@@ -550,6 +556,9 @@ onBeforeUnmount(() => {
 .upload { display: grid; gap: 0.4rem; padding-block: 0.65rem; margin-top: 0.55rem; border-top: 1px solid var(--border); }
 .upload input { width: 100%; font-size: 0.82rem; }
 .upload button { justify-self: start; }
+.template-candidate { font-size: 0.85rem; }
+.template-candidate label { display: block; margin-block: 0.3rem; }
+.template-candidate input { display: block; }
 .document-list { list-style: none; margin: 0.6rem 0; padding: 0; max-height: 55vh; overflow: auto; }
 .document-list button { display: grid; width: 100%; text-align: start; border-color: transparent; overflow-wrap: anywhere; }
 .document-list button.current { border-color: var(--accent); background: var(--surface-subtle); }

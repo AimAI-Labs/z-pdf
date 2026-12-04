@@ -49,10 +49,11 @@ public class DocumentController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<Documents.DocumentView> upload(@RequestParam MultipartFile file, Principal principal,
+            @RequestParam(required = false) String templateKey, @RequestParam(required = false) String templateRevision,
             HttpServletRequest request) throws IOException {
         acquire(uploads);
         try (var input = file.getInputStream()) {
-            var created = documents.upload(principal.getName(), file.getOriginalFilename(), input,
+            var created = documents.upload(principal.getName(), file.getOriginalFilename(), input, templateKey, templateRevision,
                     ApiRequest.traceId(request));
             return ResponseEntity.created(URI.create("/api/v1/documents/" + created.documentId())).body(created);
         } finally {

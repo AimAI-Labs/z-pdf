@@ -226,7 +226,7 @@ class SigningWorker {
             }
             UUID versionId = UUID.randomUUID();
             documents.insertVersion(current.id(), versionId, current.version().id(), current.nextVersionNo(),
-                    DocumentStore.Kind.SIGNED, stored, metadata, request.actor());
+                    DocumentStore.Kind.SIGNED, stored, metadata, current.version().template(), request.actor());
             var updated = requests.update(request, State.SUCCEEDED, request.providerReference(), null, null,
                     versionId, null, null);
             if (updated.isEmpty()) {

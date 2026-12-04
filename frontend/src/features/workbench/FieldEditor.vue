@@ -20,6 +20,7 @@ const reasons: Record<string, string> = {
   SIGNATURE_PRESENT: "文件包含数字签名，字段为只读。",
   XFA_VIEW_ONLY: "XFA 表单为只读，部分文件可能无法预览。",
   PREVIEW_ONLY: "文件没有可编辑的 AcroForm 字段。",
+  TEMPLATE_READ_ONLY: "此模板仅提供字段读取。",
   FORBIDDEN: "你只有查看权限。",
   WRITE_DISABLED: "文档写入已关闭。",
   DOCUMENT_LOCKED: "有未关闭的签章请求，暂不能编辑。",

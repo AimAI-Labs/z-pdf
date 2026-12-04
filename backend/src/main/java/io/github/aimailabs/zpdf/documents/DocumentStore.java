@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import io.github.aimailabs.zpdf.api.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
+import io.github.aimailabs.zpdf.pdf.RegisteredTemplates;
 import io.github.aimailabs.zpdf.storage.PdfStorage;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -22,7 +23,10 @@ public class DocumentStore {
             """;
 
     private static final String VERSION = """
-            v.*, EXISTS (SELECT 1 FROM pdf_integrity_issue i WHERE i.file_key = v.file_key) AS integrity_issue
+            v.*, EXISTS (SELECT 1 FROM pdf_integrity_issue i WHERE i.file_key = v.file_key) AS integrity_issue,
+            (SELECT t.mapping ->> 'generatorKey' FROM template_revision t
+                WHERE t.template_key = v.template_key AND t.revision = v.template_revision
+                    AND t.status = 'APPROVED') AS template_generator
             """;
 
     private static final String DOCUMENT_SELECT = """
@@ -126,12 +130,12 @@ public class DocumentStore {
     }
 
     public void insertVersion(UUID documentId, UUID versionId, UUID parent, int number, Kind kind,
-            PdfStorage.Stored stored, PdfInspection.Metadata pdf, String actor) {
+            PdfStorage.Stored stored, PdfInspection.Metadata pdf, RegisteredTemplates.Reference template, String actor) {
         jdbc.sql("""
                 INSERT INTO document_version (id, document_id, version_no, parent_version_id, kind, file_key,
-                    sha256, byte_length, page_count, format, has_signature, created_by)
+                    sha256, byte_length, page_count, format, has_signature, template_key, template_revision, created_by)
                 VALUES (:id, :document, :number, :parent, :kind, :key,
-                    :sha256, :bytes, :pages, :format, :signed, :actor)
+                    :sha256, :bytes, :pages, :format, :signed, :templateKey, :templateRevision, :actor)
                 """)
                 .param("id", versionId)
                 .param("document", documentId)
@@ -144,6 +148,8 @@ public class DocumentStore {
                 .param("pages", pdf.pageCount())
                 .param("format", pdf.format().name())
                 .param("signed", pdf.hasSignature())
+                .param("templateKey", template == null ? null : template.key())
+                .param("templateRevision", template == null ? null : template.revision())
                 .param("actor", actor)
                 .update();
     }
@@ -168,11 +174,14 @@ public class DocumentStore {
     }
 
     private static Version mapVersion(ResultSet row, int index) throws SQLException {
+        var key = row.getString("template_key");
+        var template = key == null ? null : new RegisteredTemplates.Reference(key, row.getString("template_revision"),
+                row.getString("template_generator"));
         return new Version(row.getObject("id", UUID.class), row.getInt("version_no"),
                 row.getObject("parent_version_id", UUID.class), Kind.valueOf(row.getString("kind")),
                 row.getObject("file_key", UUID.class), row.getBytes("sha256"), row.getLong("byte_length"),
                 row.getInt("page_count"), PdfInspection.Format.valueOf(row.getString("format")),
-                row.getBoolean("has_signature"), time(row, "created_at"), row.getBoolean("integrity_issue"));
+                row.getBoolean("has_signature"), time(row, "created_at"), row.getBoolean("integrity_issue"), template);
     }
 
     private static Instant time(ResultSet row, String column) throws SQLException {
@@ -188,6 +197,7 @@ public class DocumentStore {
     }
 
     public record Version(UUID id, int number, UUID parentId, Kind kind, UUID fileKey, byte[] sha256, long size,
-            int pageCount, PdfInspection.Format format, boolean hasSignature, Instant createdAt, boolean integrityIssue) {
+            int pageCount, PdfInspection.Format format, boolean hasSignature, Instant createdAt, boolean integrityIssue,
+            RegisteredTemplates.Reference template) {
     }
 }

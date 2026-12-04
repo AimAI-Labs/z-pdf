@@ -8,6 +8,8 @@ export interface Version {
   pageCount: number;
   byteLength: number;
   createdAt: string;
+  templateKey: string | null;
+  templateRevision: string | null;
 }
 
 export interface DocumentSummary {
@@ -129,6 +131,7 @@ const messages: Record<string, string> = {
   UNKNOWN_OR_READ_ONLY_FIELD: "字段不存在或为只读。",
   APPEARANCE_UNAVAILABLE: "无法生成可重开的字段外观。",
   SAVED_VALUE_MISMATCH: "重开 PDF 后的值与提交值不符。",
+  TEMPLATE_EXTRACTION_FAILED: "已登记模板的字段提取失败。仍可查看 PDF。",
 };
 
 export function problemText(code: string) {

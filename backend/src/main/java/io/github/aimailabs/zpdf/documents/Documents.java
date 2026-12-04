@@ -14,6 +14,7 @@ import io.github.aimailabs.zpdf.audit.AuditLog;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
+import io.github.aimailabs.zpdf.pdf.RegisteredTemplates;
 import io.github.aimailabs.zpdf.signing.SigningConfiguration;
 import io.github.aimailabs.zpdf.storage.PdfStorage;
 import org.springframework.http.HttpStatus;
@@ -30,9 +31,11 @@ public class Documents {
     private final TransactionTemplate transactions;
     private final WorkbenchProperties properties;
     private final SigningConfiguration signing;
+    private final RegisteredTemplates templates;
 
     public Documents(DocumentStore store, PdfStorage storage, PdfInspection pdf, PdfFields pdfFields, AuditLog audit,
-            TransactionTemplate transactions, WorkbenchProperties properties, SigningConfiguration signing) {
+            TransactionTemplate transactions, WorkbenchProperties properties, SigningConfiguration signing,
+            RegisteredTemplates templates) {
         this.store = store;
         this.storage = storage;
         this.pdf = pdf;
@@ -41,9 +44,11 @@ public class Documents {
         this.transactions = transactions;
         this.properties = properties;
         this.signing = signing;
+        this.templates = templates;
     }
 
-    public DocumentView upload(String actor, String name, InputStream input, UUID traceId) throws IOException {
+    public DocumentView upload(String actor, String name, InputStream input, String templateKey,
+            String templateRevision, UUID traceId) throws IOException {
         requireWrites();
         try (PdfStorage.Staged staged = storage.stage()) {
             try (var output = staged.open()) {
@@ -52,12 +57,14 @@ public class Documents {
                 }
             }
             PdfInspection.Metadata metadata = pdf.inspect(staged.path());
+            var template = metadata.format() == PdfInspection.Format.PLAIN
+                    ? templates.match(present(templateKey), present(templateRevision), staged.path()) : null;
             PdfStorage.Stored stored = staged.publish();
             UUID id = UUID.randomUUID();
             UUID versionId = UUID.randomUUID();
             return transactions.execute(status -> {
                 store.create(id, versionId, displayName(name), actor);
-                store.insertVersion(id, versionId, null, 1, DocumentStore.Kind.ORIGINAL, stored, metadata, actor);
+                store.insertVersion(id, versionId, null, 1, DocumentStore.Kind.ORIGINAL, stored, metadata, template, actor);
                 audit.record(id, versionId, actor, AuditLog.Action.IMPORT, AuditLog.Result.SUCCEEDED, traceId);
                 return get(id, actor);
             });
@@ -118,11 +125,13 @@ public class Documents {
             throw ApiProblem.unavailable();
         }
         String reason = readOnlyReason(current, version);
-        if (version.format() != PdfInspection.Format.ACROFORM) {
+        if (version.format() != PdfInspection.Format.ACROFORM && version.template() == null) {
             return new PdfFields.View(documentId, versionId, false, reason, List.of(), List.of());
         }
         Path path = storage.checked(version.fileKey(), version.size(), version.sha256());
-        var fields = pdfFields.read(path, reason == null);
+        var fields = version.format() == PdfInspection.Format.ACROFORM
+                ? pdfFields.read(path, reason == null)
+                : templates.fields(version.template(), path, reason == null);
         if (reason == null && fields.stream().allMatch(PdfFields.Field::readOnly)) {
             reason = "NO_SUPPORTED_FIELDS";
         }
@@ -140,22 +149,30 @@ public class Documents {
         var base = current.version();
         Path path = storage.checked(base.fileKey(), base.size(), base.sha256());
         try (var staged = storage.stage()) {
-            java.util.Map<String, Object> expected;
+            boolean acroForm = base.format() == PdfInspection.Format.ACROFORM;
+            Runnable confirm;
             try (var output = staged.open()) {
-                expected = pdfFields.save(path, output, request.changes());
+                if (acroForm) {
+                    var expected = pdfFields.save(path, output, request.changes());
+                    confirm = () -> pdfFields.confirm(staged.path(), expected);
+                } else {
+                    var expected = templates.generate(base.template(), path, output, request.changes());
+                    confirm = () -> templates.confirm(base.template(), staged.path(), expected);
+                }
             }
             var metadata = pdf.inspect(staged.path());
-            if (metadata.hasSignature() || metadata.format() != base.format() || metadata.pageCount() != base.pageCount()) {
+            if (metadata.hasSignature() || metadata.format() != base.format()
+                    || (acroForm && metadata.pageCount() != base.pageCount())) {
                 throw PdfInspection.invalid();
             }
-            pdfFields.confirm(staged.path(), expected);
+            confirm.run();
             var stored = staged.publish();
             return transactions.execute(status -> {
                 var locked = store.current(documentId, actor, true);
                 checkSave(locked, request.baseVersionId());
                 UUID versionId = UUID.randomUUID();
                 store.insertVersion(documentId, versionId, base.id(), locked.nextVersionNo(),
-                        DocumentStore.Kind.EDITED, stored, metadata, actor);
+                        DocumentStore.Kind.EDITED, stored, metadata, base.template(), actor);
                 store.advance(locked, versionId);
                 audit.record(documentId, versionId, actor, AuditLog.Action.EDIT, AuditLog.Result.SUCCEEDED, traceId);
                 return view(store.version(documentId, versionId));
@@ -184,7 +201,8 @@ public class Documents {
         if (current.version().integrityIssue()) {
             throw ApiProblem.unavailable();
         }
-        if (current.version().hasSignature() || current.version().format() != PdfInspection.Format.ACROFORM) {
+        if (current.version().hasSignature()
+                || (current.version().format() != PdfInspection.Format.ACROFORM && !templates.canGenerate(current.version().template()))) {
             throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY", "This version cannot be edited.");
         }
     }
@@ -202,22 +220,29 @@ public class Documents {
         if (version.format() == PdfInspection.Format.XFA || version.format() == PdfInspection.Format.HYBRID_XFA) {
             return "XFA_VIEW_ONLY";
         }
-        if (version.format() == PdfInspection.Format.PLAIN) {
-            return "PREVIEW_ONLY";
-        }
         if (!current.canEdit()) {
             return "FORBIDDEN";
         }
         if (!properties.features().writeEnabled()) {
             return "WRITE_DISABLED";
         }
-        return current.locked() ? "DOCUMENT_LOCKED" : null;
+        if (current.locked()) {
+            return "DOCUMENT_LOCKED";
+        }
+        if (version.format() == PdfInspection.Format.PLAIN && !templates.canGenerate(version.template())) {
+            return version.template() == null ? "PREVIEW_ONLY" : "TEMPLATE_READ_ONLY";
+        }
+        return null;
     }
 
     private static void checkLimit(int limit) {
         if (limit < 1 || limit > 100) {
             throw ApiProblem.badRequest("The page size must be between 1 and 100.");
         }
+    }
+
+    private static String present(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 
     private static String displayName(String name) {
@@ -259,8 +284,10 @@ public class Documents {
     }
 
     private static VersionView view(DocumentStore.Version version) {
+        var template = version.template();
         return new VersionView(version.id(), version.number(), version.parentId(), version.kind(), version.format(),
-                version.hasSignature(), version.pageCount(), version.size(), version.createdAt());
+                version.hasSignature(), version.pageCount(), version.size(), version.createdAt(),
+                template == null ? null : template.key(), template == null ? null : template.revision());
     }
 
     private DocumentView view(DocumentStore.Current document) {
@@ -288,7 +315,8 @@ public class Documents {
     }
 
     public record VersionView(UUID versionId, int versionNo, UUID parentVersionId, DocumentStore.Kind kind,
-            PdfInspection.Format format, boolean hasSignature, int pageCount, long byteLength, Instant createdAt) {
+            PdfInspection.Format format, boolean hasSignature, int pageCount, long byteLength, Instant createdAt,
+            String templateKey, String templateRevision) {
     }
 
     public record Save(UUID baseVersionId, List<PdfFields.Change> changes) {
