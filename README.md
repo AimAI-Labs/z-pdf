@@ -22,6 +22,8 @@ mise exec -- pnpm prepare:pdfjs
 
 导入者拥有文档查看和编辑权限。其他账号由授权流程为 `document_access` 配置 `READ`、`EDIT`、`SIGN` 或 `VERIFY`。生产身份标识使用单一经批准 OIDC issuer 的 `sub`。运行角色只能读取 ACL 与模板登记，角色权限示例见 [db-grants.sql](deploy/db-grants.sql)。
 
+首次迁移由 DBA 先执行 schema 授权并运行 Flyway，迁移后再授予运行角色所需的表权限。生产就绪探针同时检查数据库、已迁移 schema、当前存储和组织登录配置。 [迁移前授权](deploy/db-bootstrap.sql) · [迁移后授权](deploy/db-grants.sql)
+
 AcroForm 的中文外观需要通过 `APP_PDF_FONT_PATH` 指向经批准可嵌入的 TTF 或 OTF。供应字体需覆盖实际要填的字符。
 
 普通 PDF 导入时可提供候选模板编号和版次。现有批准流程向 `template_revision` 登记 `mapping`，至少包含一个可验证的内容锚点：
@@ -38,6 +40,8 @@ AcroForm 的中文外观需要通过 `APP_PDF_FONT_PATH` 指向经批准可嵌�
 ## 签章
 
 签章默认关闭。实际平台和指定验签端通过联调后，由部署配置启用对应 `SigningGateway` 和 `SigningVerifier`。未知、隔离和待查请求保留冻结状态，运营按同一请求号跟进。
+
+持有文档 `VERIFY` 权限的人员可在签章面板记录复核工单，并为待处理、结果未知或验签中的原请求重新安排核对。隔离状态可记录证据，仍保持冻结。
 
 隔离开发环境可配置 `APP_SIGNING_ENABLED=true` 和 `APP_SIGNING_PROVIDER=mock`，通过 `APP_SIGNING_MOCK_OUTCOME` 选择 `TIMEOUT`、`NOT_EXECUTED`、`PENDING_THEN_NOT_EXECUTED` 或 `UNVERIFIED_RESULT`。模拟适配器在生产 profile 下不可用，且不发布验签通过版本。
 

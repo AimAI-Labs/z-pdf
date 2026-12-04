@@ -41,14 +41,14 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
       probes:
         enabled: true
       group:
         readiness:
-          include: readinessState,db,pdfStorage
+          include: readinessState,db,pdfStorage,workbenchReadiness
 
 app:
   storage:

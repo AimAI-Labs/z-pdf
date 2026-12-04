@@ -22,6 +22,8 @@ import com.itextpdf.kernel.pdf.ReaderProperties;
 import com.itextpdf.kernel.pdf.StampingProperties;
 import io.github.aimailabs.zpdf.api.ApiProblem;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -32,8 +34,9 @@ public class PdfInspection {
     private final int maxPages;
     private final Semaphore slots;
     private final long parseTimeNanos;
+    private final Timer processingTime;
 
-    public PdfInspection(WorkbenchProperties properties) {
+    public PdfInspection(WorkbenchProperties properties, MeterRegistry meters) {
         maxPages = properties.limits().maxPages();
         int concurrency = properties.limits().maxConcurrentParse();
         if (maxPages < 1 || concurrency < 1) {
@@ -44,6 +47,8 @@ public class PdfInspection {
         if (parseTimeNanos < 1) {
             throw new IllegalStateException("The PDF processing time limit must be positive");
         }
+        meters.gauge("zpdf.pdf.processing.active", slots, semaphore -> concurrency - semaphore.availablePermits());
+        processingTime = meters.timer("zpdf.pdf.processing");
     }
 
     public enum Format {
@@ -118,7 +123,8 @@ public class PdfInspection {
 
     public <T> T read(Path path, Function<PdfDocument, T> action) {
         acquire();
-        long deadline = System.nanoTime() + parseTimeNanos;
+        long started = System.nanoTime();
+        long deadline = started + parseTimeNanos;
         try (PdfReader reader = reader(path); PdfDocument document = new PdfDocument(reader)) {
             checkDocument(reader, document, deadline);
             T result = action.apply(document);
@@ -135,12 +141,14 @@ public class PdfInspection {
             throw invalid();
         } finally {
             slots.release();
+            processingTime.record(System.nanoTime() - started, java.util.concurrent.TimeUnit.NANOSECONDS);
         }
     }
 
     public void edit(Path path, OutputStream output, Consumer<PdfDocument> action) throws IOException {
         acquire();
-        long deadline = System.nanoTime() + parseTimeNanos;
+        long started = System.nanoTime();
+        long deadline = started + parseTimeNanos;
         try (PdfReader reader = reader(path)) {
             var writer = new PdfWriter(output);
             try (PdfDocument document = new PdfDocument(reader, writer, new StampingProperties().useAppendMode())) {
@@ -164,6 +172,7 @@ public class PdfInspection {
             throw invalid();
         } finally {
             slots.release();
+            processingTime.record(System.nanoTime() - started, java.util.concurrent.TimeUnit.NANOSECONDS);
         }
     }
 

@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
@@ -36,7 +37,8 @@ public class PdfStorage implements HealthIndicator {
     private final long freeBytes;
     private final Set<Path> active = ConcurrentHashMap.newKeySet();
 
-    public PdfStorage(WorkbenchProperties properties, @Value("${app.storage.min-free-bytes}") long freeBytes)
+    public PdfStorage(WorkbenchProperties properties, @Value("${app.storage.min-free-bytes}") long freeBytes,
+            MeterRegistry meters)
             throws IOException {
         String directory = properties.storage().dir();
         if (directory == null || directory.isBlank()) {
@@ -60,6 +62,7 @@ public class PdfStorage implements HealthIndicator {
         } catch (IOException | IllegalArgumentException e) {
             throw new IOException("PDF storage must use writable directories on one file system");
         }
+        meters.gauge("zpdf.pdf.storage.usable.bytes", this, PdfStorage::usableSpace);
     }
 
     private static Path createChild(Path root, String name) throws IOException {
@@ -82,11 +85,14 @@ public class PdfStorage implements HealthIndicator {
 
     @Override
     public Health health() {
+        return accessible() && usableSpace() - freeBytes >= maxBytes ? Health.up().build() : Health.down().build();
+    }
+
+    private double usableSpace() {
         try {
-            return accessible() && Files.getFileStore(staging).getUsableSpace() - freeBytes >= maxBytes
-                    ? Health.up().build() : Health.down().build();
+            return Files.getFileStore(staging).getUsableSpace();
         } catch (IOException e) {
-            return Health.down().build();
+            return Double.NaN;
         }
     }
 

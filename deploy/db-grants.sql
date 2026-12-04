@@ -1,10 +1,8 @@
--- psql -v runtime_role=zpdf_app -v migration_role=zpdf_migrator
+-- psql -v runtime_role=zpdf_app
 -- Run as the DBA in the approved application database after its migration succeeds.
 \set ON_ERROR_STOP on
 
-REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-GRANT USAGE, CREATE ON SCHEMA public TO :"migration_role";
-GRANT USAGE ON SCHEMA public TO :"runtime_role";
+GRANT SELECT ON flyway_schema_history TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE ON document TO :"runtime_role";
 GRANT SELECT, INSERT ON document_version TO :"runtime_role";
 GRANT SELECT ON document_access, template_revision TO :"runtime_role";
