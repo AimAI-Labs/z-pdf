@@ -119,7 +119,7 @@ function logout() {
 }
 
 async function endSession() {
-  if (!session.value || busy.value || signingSubmitting.value) return;
+  if (!session.value || busy.value) return;
   busy.value = true;
   try {
     const response = await fetch("/api/v1/system/logout", {
@@ -428,7 +428,7 @@ onBeforeUnmount(() => {
       <div class="account">
         <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn">只读模式</StatusBadge>
         <span v-if="session">{{ session.username }}</span>
-        <button v-if="session" type="button" :disabled="busy || signingSubmitting" @click="logout">退出</button>
+        <button v-if="session" type="button" :disabled="busy" @click="logout">退出</button>
       </div>
     </header>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>

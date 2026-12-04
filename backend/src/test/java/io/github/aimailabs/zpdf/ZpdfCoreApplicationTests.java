@@ -7,17 +7,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.github.aimailabs.zpdf.config.SecurityConfig;
 import io.github.aimailabs.zpdf.config.SystemController;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
+import io.github.aimailabs.zpdf.signing.SigningConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @WebMvcTest(SystemController.class)
 @Import(SecurityConfig.class)
 @EnableConfigurationProperties(WorkbenchProperties.class)
 class ZpdfCoreApplicationTests {
+
+	@MockitoBean
+	private SigningConfiguration signing;
 
 	@Autowired
 	private MockMvc mockMvc;

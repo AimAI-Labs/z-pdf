@@ -1,48 +1,55 @@
-# ZPDF 工作台（zpdf-core）
+# ZPDF 工作台
 
-单仓库、单 JAR、复用现有 PostgreSQL 18 的 PDF 报表工作台脚手架工程，遵循 [docs/00-开发总纲.md](docs/00-开发总纲.md) 与 [docs/技术基线-v0.12.md](docs/技术基线-v0.12.md)。
-
-## 目录结构
-
-```text
-z-pdf/
-├── mise.toml                 # 固定 Node 24.18.1 / pnpm 12.26.0 / Temurin JDK 25.0.5.1 / mvnd 1.0.6
-├── package.json              # 根工作区脚本
-├── pnpm-workspace.yaml       # pnpm monorepo 与 Vite+ catalog
-├── frontend/                 # Vue 3.5.47 + TS 5.9.3 + Vite+ 1.9.0 + Reka UI + Animate UI
-│   ├── vendor/pdfjs.release.json
-│   └── scripts/fetch-pdfjs.mjs
-├── backend/                  # Spring Boot 4.2.0 + Java 25 + mvnd 1.0.6 + iText 9.8.1 + pgJDBC 42.7.15
-├── fixtures/pdfs/            # 脱敏或合成样本占位（禁止提交真实业务 PDF）
-├── deploy/                   # 外置环境变量样例与 systemd unit
-└── docs/                     # 开发交付手册与技术基线
-```
+PDF 报表工作台以单 JAR 提供同源页面、API 和 PDF.js 预览，复用现有 PG18 专库。系统支持 PDF 导入、授权读取、历史版本、AcroForm 回填和本地 Base64 转换。开发基线见 [开发总纲](docs/00-开发总纲.md) 与 [技术基线](docs/技术基线-v0.12.md)。
 
 ## 本地开发
 
-```powershell
-# 1. 初始化工具链（联网环境）
+1. 审核 `mise.toml` 和 `mise.lock` 中的制品来源。锁文件覆盖 Linux x64 与 Windows x64。
+2. 用已有 PG18 的具名隔离库，设置 `SPRING_DATASOURCE_URL/USERNAME/PASSWORD` 和 `SPRING_FLYWAY_URL/USER/PASSWORD`。确认运行角色与迁移角色为不同账户，指向同一专库。
+3. 设置 `APP_STORAGE_DIR` 为独立开发目录。开发账号由 `APP_DEV_USERNAME` 与 `APP_DEV_PASSWORD` 提供。两项需要成对设置，生产 profile 使用经批准的 OIDC 身份提供方。
+4. 在仓库根目录准备依赖与 PDF.js。内网可设置 `PDFJS_ARCHIVE_PATH` 或 `PDFJS_DOWNLOAD_URL` 使用批准的制品，同样执行归档 SHA-256 检查。
+
+```sh
 mise trust
-mise install
-
-# 2. 安装前端依赖并准备离线 PDF.js v6.5.438（可设 PDFJS_ARCHIVE_PATH / PDFJS_DOWNLOAD_URL 走私有制品库）
-pnpm install --frozen-lockfile --strict-peer-dependencies
-pnpm prepare:pdfjs
-
-# 3. 启动后端（注入隔离 PG18 测试库环境变量）
-cd backend
-mvnd spring-boot:run
-
-# 4. 另开终端启动前端（/api 自动代理至 http://127.0.0.1:8080）
-pnpm dev:frontend
+mise install --locked --jobs 1
+mise exec -- pnpm install --frozen-lockfile --strict-peer-dependencies
+mise exec -- pnpm prepare:pdfjs
 ```
 
-## 单 JAR 发布构建
+在 `backend/` 运行 `mise exec -- mvnd spring-boot:run`，另开终端回到仓库根运行 `mise exec -- pnpm dev:frontend`。系统健康入口为 `/actuator/health/readiness`。本地 Base64 工具可直接用浏览器处理 8 MiB 以下的 PDF。
 
-```powershell
-pnpm prepare:pdfjs
-pnpm build:frontend
-cd backend
-mvnd -Pdist clean verify
-# 产物位于 backend/target/zpdf-core.jar（内含 BOOT-INF/classes/static/ 与离线 PDF.js 6.5.438）
+## 文档权限与模板
+
+导入者拥有文档查看和编辑权限。其他账号由授权流程为 `document_access` 配置 `READ`、`EDIT`、`SIGN` 或 `VERIFY`。生产身份标识使用单一经批准 OIDC issuer 的 `sub`。运行角色只能读取 ACL 与模板登记，角色权限示例见 [db-grants.sql](deploy/db-grants.sql)。
+
+AcroForm 的中文外观需要通过 `APP_PDF_FONT_PATH` 指向经批准可嵌入的 TTF 或 OTF。供应字体需覆盖实际要填的字符。
+
+普通 PDF 导入时可提供候选模板编号和版次。现有批准流程向 `template_revision` 登记 `mapping`，至少包含一个可验证的内容锚点：
+
+```json
+{
+  "anchors": [{ "pageIndex": 0, "rect": [50, 740, 240, 762], "expected": "合成报表 R1" }],
+  "fields": [{ "name": "report.period", "pageIndex": 0, "rect": [50, 705, 260, 728] }]
+}
 ```
+
+坐标是 PDF 用户空间的 `[xMin, yMin, xMax, yMax]`，页索引从零开始。只绑定内容锚点唯一匹配的获批版次。生成需另行绑定已部署的 `TemplateGenerator`，映射中的 `generatorKey` 和可编辑字段必须获批。模板版次获批后保留原映射。
+
+## 签章
+
+签章默认关闭。实际平台和指定验签端通过联调后，由部署配置启用对应 `SigningGateway` 和 `SigningVerifier`。未知、隔离和待查请求保留冻结状态，运营按同一请求号跟进。
+
+隔离开发环境可配置 `APP_SIGNING_ENABLED=true` 和 `APP_SIGNING_PROVIDER=mock`，通过 `APP_SIGNING_MOCK_OUTCOME` 选择 `TIMEOUT`、`NOT_EXECUTED`、`PENDING_THEN_NOT_EXECUTED` 或 `UNVERIFIED_RESULT`。模拟适配器在生产 profile 下不可用，且不发布验签通过版本。
+
+## 单 JAR 发布
+
+```sh
+mise exec -- pnpm prepare:pdfjs
+mise exec -- pnpm build:frontend
+cd backend
+mise exec -- mvnd -Pdist clean verify
+cd ..
+mise exec -- deploy/verify-jar.sh
+```
+
+产物为 `backend/target/zpdf-core.jar`。获批部署使用 [环境变量样例](deploy/app.env.example) 和 [systemd 配置](deploy/zpdf-core.service)。备份以 PG 专库和文件目录的同一恢复点为单位。 [备份与恢复手册](deploy/backup-restore.md)

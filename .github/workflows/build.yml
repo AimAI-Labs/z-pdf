@@ -1,0 +1,57 @@
+name: Build workbench
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      NODE_OPTIONS: --max-old-space-size=768
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.11.3
+          install: false
+      - name: Install locked toolchain
+        run: mise install --locked --jobs 1
+      - name: Install locked frontend dependencies
+        run: mise exec -- pnpm install --frozen-lockfile --strict-peer-dependencies
+      - name: Check and test frontend
+        run: |
+          mise exec -- pnpm check:frontend
+          mise exec -- pnpm test:frontend
+      - name: Test backend
+        working-directory: backend
+        run: mise exec -- mvnd -Dmvnd.threads=1 test
+      - name: Prepare locked PDF.js display assets
+        run: mise exec -- pnpm prepare:pdfjs
+      - name: Build the frontend
+        run: mise exec -- pnpm build:frontend
+      - name: Build the single JAR
+        working-directory: backend
+        run: mise exec -- mvnd -Dmvnd.threads=1 -Pdist -DskipTests clean verify
+      - name: Check JAR layout and record digest
+        if: runner.os == 'Linux'
+        shell: bash
+        run: mise exec -- deploy/verify-jar.sh > backend/target/zpdf-core.jar.sha256
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
+        with:
+          name: zpdf-core-${{ github.sha }}
+          path: |
+            backend/target/zpdf-core.jar
+            backend/target/zpdf-core.jar.sha256
+          if-no-files-found: error
+          compression-level: 0

@@ -28,6 +28,7 @@ spring:
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${SERVER_PORT:8080}
+  shutdown: graceful
   tomcat:
     connection-timeout: 15s
     max-connections: 64
