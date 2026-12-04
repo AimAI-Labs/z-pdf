@@ -97,7 +97,7 @@ class SigningRequests {
                 .param("fingerprint", fingerprint)
                 .param("provider", providerKey)
                 .param("page", placement == null ? null : placement.pageIndex())
-                .param("rect", placement == null ? null : new SqlArrayValue("float8", placement.rect().toArray(Double[]::new)))
+                .param("rect", placement == null ? null : new SqlArrayValue("float8", placement.rect().toArray()))
                 .param("trace", traceId)
                 .query(SigningRequests::map).single();
     }
