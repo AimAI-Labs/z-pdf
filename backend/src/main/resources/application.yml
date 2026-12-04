@@ -15,7 +15,8 @@ spring:
   servlet:
     multipart:
       max-file-size: 25MB
-      max-request-size: 25MB
+      max-request-size: 26MB
+      file-size-threshold: 0B
   mvc:
     problemdetails:
       enabled: true
@@ -33,6 +34,9 @@ management:
     health:
       probes:
         enabled: true
+      group:
+        readiness:
+          include: readinessState,db,pdfStorage
 
 app:
   storage:
