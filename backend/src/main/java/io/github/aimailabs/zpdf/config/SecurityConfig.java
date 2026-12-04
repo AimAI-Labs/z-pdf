@@ -1,6 +1,7 @@
 package io.github.aimailabs.zpdf.config;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.Map;
 
 import io.github.aimailabs.zpdf.api.ApiErrors;
@@ -8,6 +9,7 @@ import io.github.aimailabs.zpdf.api.ApiProblem;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -21,6 +23,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
@@ -35,9 +38,10 @@ import tools.jackson.databind.ObjectMapper;
 public class SecurityConfig {
 
 	@Bean
-	public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper json) throws Exception {
+	public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper json, IdentityMode mode,
+			ObjectProvider<ClientRegistrationRepository> registrations) throws Exception {
 		AuthenticationEntryPoint unauthenticated = (request, response, error) -> {
-			if (!"XMLHttpRequest".equals(request.getHeader("X-Requested-With"))) {
+			if (mode == IdentityMode.LOCAL && !"XMLHttpRequest".equals(request.getHeader("X-Requested-With"))) {
 				response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"ZPDF\"");
 			}
 			writeProblem(json, request, response, new ApiProblem(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED",
@@ -51,6 +55,8 @@ public class SecurityConfig {
 								"/favicon.*",
 								"/assets/**",
 								"/vendor/**",
+								"/oauth2/authorization/workbench",
+								"/login/oauth2/code/workbench",
 								"/actuator/health/**",
 								"/api/v1/system/health"
 						).permitAll()
@@ -66,27 +72,57 @@ public class SecurityConfig {
 								writeProblem(json, request, response, ApiProblem.forbidden());
 							}
 						}))
-				.httpBasic(basic -> basic.authenticationEntryPoint(unauthenticated)
-						.securityContextRepository(new HttpSessionSecurityContextRepository()));
+				.logout(logout -> logout.logoutUrl("/api/v1/system/logout")
+						.logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)));
+		if (mode == IdentityMode.OIDC) {
+			var registration = registrations.getObject().findByRegistrationId("workbench");
+			http.oauth2Login(login -> login.clientRegistrationRepository(id -> "workbench".equals(id) ? registration : null)
+					.defaultSuccessUrl("/", true).failureUrl("/?login=failed"));
+		} else if (mode == IdentityMode.LOCAL) {
+			http.httpBasic(basic -> basic.authenticationEntryPoint(unauthenticated)
+					.securityContextRepository(new HttpSessionSecurityContextRepository()));
+		}
 		return http.build();
 	}
 
 	@Bean
-	UserDetailsService localAccounts(Environment environment, @Value("${APP_DEV_USERNAME:}") String username,
-			@Value("${APP_DEV_PASSWORD:}") String password) {
-		if (environment.acceptsProfiles(Profiles.of("prod"))) {
-			return new InMemoryUserDetailsManager();
+	IdentityMode identityMode(Environment environment, ObjectProvider<ClientRegistrationRepository> registrations,
+			@Value("${APP_DEV_USERNAME:}") String username, @Value("${APP_DEV_PASSWORD:}") String password) {
+		var repository = registrations.getIfAvailable();
+		var registration = repository == null ? null : repository.findByRegistrationId("workbench");
+		if (registration != null) {
+			String issuer = registration.getProviderDetails().getIssuerUri();
+			String nameAttribute = registration.getProviderDetails().getUserInfoEndpoint().getUserNameAttributeName();
+			if (!registration.getScopes().contains("openid") || issuer == null
+					|| !"https".equalsIgnoreCase(URI.create(issuer).getScheme())
+					|| (nameAttribute != null && !nameAttribute.equals("sub"))) {
+				throw new IllegalStateException("Workbench requires HTTPS OpenID Connect and subject-based identity");
+			}
+			return IdentityMode.OIDC;
 		}
-		if (username.isBlank() && password.isBlank()) {
-			return new InMemoryUserDetailsManager();
+		if (environment.acceptsProfiles(Profiles.of("prod")) || (username.isBlank() && password.isBlank())) {
+			return IdentityMode.UNCONFIGURED;
 		}
 		if (username.isBlank() || password.isBlank()) {
 			throw new IllegalStateException("Both development account variables are required");
+		}
+		return IdentityMode.LOCAL;
+	}
+
+	@Bean
+	UserDetailsService localAccounts(IdentityMode mode, @Value("${APP_DEV_USERNAME:}") String username,
+			@Value("${APP_DEV_PASSWORD:}") String password) {
+		if (mode != IdentityMode.LOCAL) {
+			return new InMemoryUserDetailsManager();
 		}
 		return new InMemoryUserDetailsManager(User.withUsername(username)
 				.password(PasswordEncoderFactories.createDelegatingPasswordEncoder().encode(password))
 				.roles("USER")
 				.build());
+	}
+
+	enum IdentityMode {
+		OIDC, LOCAL, UNCONFIGURED
 	}
 
 	private static void writeProblem(ObjectMapper json, HttpServletRequest request, HttpServletResponse response,

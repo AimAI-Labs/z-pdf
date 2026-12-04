@@ -78,8 +78,12 @@ async function initialize() {
     await getSession();
     await listDocuments();
   } catch (failure) {
-    if (!lifetime.signal.aborted && !(failure instanceof RequestError && failure.status === 401)) {
-      error.value = errorText(failure);
+    if (!lifetime.signal.aborted) {
+      if (!(failure instanceof RequestError && failure.status === 401)) {
+        error.value = errorText(failure);
+      } else if (new URLSearchParams(window.location.search).get("login") === "failed") {
+        error.value = "组织账号登录失败，请重试。";
+      }
     }
   }
 }
@@ -105,6 +109,27 @@ async function login(event: SubmitEvent) {
     await listDocuments();
   } catch (failure) {
     if (!lifetime.signal.aborted) error.value = errorText(failure);
+  } finally {
+    busy.value = false;
+  }
+}
+
+function logout() {
+  askDiscard(() => { void endSession(); });
+}
+
+async function endSession() {
+  if (!session.value || busy.value || signingSubmitting.value) return;
+  busy.value = true;
+  try {
+    const response = await fetch("/api/v1/system/logout", {
+      method: "POST", headers: writeHeaders(session.value, false), credentials: "same-origin", signal: lifetime.signal,
+    });
+    if (!response.ok) throw new Error("Session logout failed");
+    window.removeEventListener("beforeunload", beforeUnload);
+    window.location.assign("/");
+  } catch {
+    if (!lifetime.signal.aborted) error.value = "退出失败，请重试。";
   } finally {
     busy.value = false;
   }
@@ -403,19 +428,29 @@ onBeforeUnmount(() => {
       <div class="account">
         <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn">只读模式</StatusBadge>
         <span v-if="session">{{ session.username }}</span>
+        <button v-if="session" type="button" :disabled="busy || signingSubmitting" @click="logout">退出</button>
       </div>
     </header>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
     <p v-if="status" class="notice success" role="status">{{ status }}</p>
 
-    <form v-if="!session" class="session-form" @submit.prevent="login">
+    <div v-if="!session && health?.identityMode === 'OIDC'" class="session-form">
+      <h2>登录工作台</h2>
+      <a class="button" href="/oauth2/authorization/workbench">使用组织账号登录</a>
+    </div>
+    <div v-else-if="!session && health?.identityMode === 'UNCONFIGURED'" class="session-form">
+      <h2>登录暂不可用</h2>
+      <p class="muted">工作台尚未配置身份提供方。</p>
+    </div>
+    <form v-else-if="!session && health?.identityMode === 'LOCAL'" class="session-form" @submit.prevent="login">
       <h2>登录工作台</h2>
       <label>用户名 <input name="username" autocomplete="username" maxlength="100" required /></label>
       <label>密码 <input name="password" type="password" autocomplete="current-password" maxlength="1024" required /></label>
       <button type="submit" class="primary" :disabled="busy">登录</button>
     </form>
+    <p v-else-if="!session && !error" role="status">正在检查登录状态…</p>
 
-    <div v-else class="workspace">
+    <div v-if="session" class="workspace">
       <aside class="documents" aria-label="文档列表">
         <div class="section-heading">
           <h2>文档</h2>

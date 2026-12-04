@@ -30,6 +30,7 @@ export interface Session {
 
 export interface Health {
   features: { writeEnabled: boolean; signingEnabled: boolean };
+  identityMode: "OIDC" | "LOCAL" | "UNCONFIGURED";
 }
 
 export interface Page<T> {

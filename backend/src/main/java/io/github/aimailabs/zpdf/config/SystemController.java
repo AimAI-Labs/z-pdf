@@ -19,10 +19,13 @@ public class SystemController {
 
 	private final WorkbenchProperties properties;
 	private final SigningConfiguration signing;
+	private final SecurityConfig.IdentityMode identityMode;
 
-	public SystemController(WorkbenchProperties properties, SigningConfiguration signing) {
+	public SystemController(WorkbenchProperties properties, SigningConfiguration signing,
+			SecurityConfig.IdentityMode identityMode) {
 		this.properties = properties;
 		this.signing = signing;
+		this.identityMode = identityMode;
 	}
 
 	@GetMapping("/session")
@@ -36,6 +39,7 @@ public class SystemController {
 				"status", "UP",
 				"service", "zpdf-core",
 				"timestamp", Instant.now().toString(),
+				"identityMode", identityMode.name(),
 				"features", Map.of(
 						"writeEnabled", properties.features().writeEnabled(),
 						"signingEnabled", signing.activeGateway() != null
