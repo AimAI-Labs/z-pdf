@@ -55,7 +55,7 @@ import { RouterLink, RouterView } from "vue-router";
 }
 
 .main-container {
-  width: min(1120px, 100%);
+  width: min(94rem, 100%);
   margin: 0 auto;
   padding: 1.5rem;
   box-sizing: border-box;

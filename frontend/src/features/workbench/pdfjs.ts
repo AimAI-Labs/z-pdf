@@ -1,0 +1,93 @@
+export interface Viewport {
+  width: number;
+  height: number;
+  scale: number;
+  userUnit: number;
+  convertToViewportRectangle(rect: readonly number[]): number[];
+  convertToPdfPoint(x: number, y: number): number[];
+}
+
+interface RenderTask {
+  promise: Promise<void>;
+  cancel(): void;
+}
+
+export interface PdfPage {
+  getViewport(settings: { scale: number }): Viewport;
+  render(settings: {
+    canvas: HTMLCanvasElement;
+    viewport: Viewport;
+    annotationMode: number;
+    transform: number[];
+  }): RenderTask;
+  streamTextContent(): ReadableStream;
+  cleanup(): boolean;
+}
+
+export interface PdfDocument {
+  numPages: number;
+  getPage(pageNumber: number): Promise<PdfPage>;
+}
+
+export interface LoadingTask {
+  promise: Promise<PdfDocument>;
+  destroy(): Promise<void>;
+}
+
+interface TextLayer {
+  render(): Promise<void>;
+  cancel(): void;
+}
+
+interface PdfModule {
+  version: string;
+  GlobalWorkerOptions: { workerSrc: string; rendererSrc: string };
+  AnnotationMode: { ENABLE: number };
+  TextLayer: new (settings: {
+    textContentSource: ReadableStream;
+    container: HTMLElement;
+    viewport: Viewport;
+  }) => TextLayer;
+  getDocument(settings: Record<string, unknown>): LoadingTask;
+}
+
+const version = "6.5.438";
+const directory = `/vendor/pdfjs/${version}/`;
+let modulePromise: Promise<PdfModule> | undefined;
+
+export function loadPdfModule() {
+  if (!modulePromise) {
+    const url = `${directory}build/pdf.mjs`;
+    modulePromise = (import(/* @vite-ignore */ url) as Promise<PdfModule>).then((pdf) => {
+      if (pdf.version !== version) {
+        throw new Error("PDF.js 版本与工作台不一致。");
+      }
+      pdf.GlobalWorkerOptions.workerSrc = `${directory}build/pdf.worker.mjs`;
+      pdf.GlobalWorkerOptions.rendererSrc = `${directory}build/pdf.renderer.mjs`;
+      return pdf;
+    }).catch((error: unknown) => {
+      modulePromise = undefined;
+      throw error;
+    });
+  }
+  return modulePromise;
+}
+
+export function loadDocument(pdf: PdfModule, source: string) {
+  return pdf.getDocument({
+    url: source,
+    withCredentials: true,
+    cMapUrl: `${directory}web/cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${directory}web/standard_fonts/`,
+    iccUrl: `${directory}web/iccs/`,
+    wasmUrl: `${directory}web/wasm/`,
+    disableStream: true,
+    disableAutoFetch: true,
+    enableXfa: false,
+    enableWebGPU: false,
+    canvasMaxAreaInBytes: 24 * 1024 * 1024,
+    maxImageSize: 30_000_000,
+    verbosity: 0,
+  });
+}
