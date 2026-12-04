@@ -81,7 +81,11 @@ public class PdfStorage implements HealthIndicator {
     }
 
     public Path readable(UUID key, long expectedSize) throws IOException {
-        Path directory = objects.resolve(key.toString());
+        return readable(objects, key, expectedSize);
+    }
+
+    private static Path readable(Path root, UUID key, long expectedSize) throws IOException {
+        Path directory = root.resolve(key.toString());
         Path file = directory.resolve("content.pdf");
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)
                 || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) != expectedSize) {
@@ -91,7 +95,14 @@ public class PdfStorage implements HealthIndicator {
     }
 
     public Path checked(UUID key, long expectedSize, byte[] expectedHash) throws IOException {
-        Path file = readable(key, expectedSize);
+        return checkedFile(readable(key, expectedSize), expectedSize, expectedHash);
+    }
+
+    public Path quarantined(Stored stored) throws IOException {
+        return checkedFile(readable(quarantine, stored.key(), stored.size()), stored.size(), stored.sha256());
+    }
+
+    private static Path checkedFile(Path file, long expectedSize, byte[] expectedHash) throws IOException {
         MessageDigest digest = sha256();
         try (InputStream input = Files.newInputStream(file);
                 OutputStream output = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
@@ -130,6 +141,14 @@ public class PdfStorage implements HealthIndicator {
 
         // The producer closes its output before validation and publication.
         public Stored publish() throws IOException {
+            return publishTo(objects);
+        }
+
+        public Stored isolate() throws IOException {
+            return publishTo(quarantine);
+        }
+
+        private Stored publishTo(Path root) throws IOException {
             if (published || output == null || !output.closed || output.size == 0 || Files.size(path) != output.size) {
                 throw new IOException("Staged PDF is incomplete");
             }
@@ -138,7 +157,7 @@ public class PdfStorage implements HealthIndicator {
             }
 
             UUID key = UUID.randomUUID();
-            Path directory = Files.createDirectory(objects.resolve(key.toString()));
+            Path directory = Files.createDirectory(root.resolve(key.toString()));
             try {
                 Files.move(path, directory.resolve("content.pdf"), StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException e) {

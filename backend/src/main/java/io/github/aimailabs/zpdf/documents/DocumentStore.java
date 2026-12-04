@@ -58,6 +58,22 @@ public class DocumentStore {
                 .orElseThrow(ApiProblem::notFound);
     }
 
+    public void lockForSigningWorker(UUID documentId) {
+        jdbc.sql("SELECT id FROM document WHERE id = ? FOR UPDATE")
+                .param(documentId)
+                .query(UUID.class)
+                .single();
+    }
+
+    public Current lockedSigningDocument(UUID documentId) {
+        lockForSigningWorker(documentId);
+        String owner = jdbc.sql("SELECT owner_id FROM document WHERE id = ?")
+                .param(documentId)
+                .query(String.class)
+                .single();
+        return current(documentId, owner, false);
+    }
+
     public List<Current> list(String actor, Instant beforeTime, UUID beforeId, Boolean hasSignature, int limit) {
         String cursor = beforeTime == null ? "" : " AND (d.created_at, d.id) < (:beforeTime, :beforeId)";
         String status = hasSignature == null ? "" : " AND v.has_signature = :hasSignature";

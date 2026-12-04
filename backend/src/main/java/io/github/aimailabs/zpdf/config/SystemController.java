@@ -4,6 +4,7 @@ import java.security.Principal;
 import java.time.Instant;
 import java.util.Map;
 
+import io.github.aimailabs.zpdf.signing.SigningConfiguration;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -17,9 +18,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class SystemController {
 
 	private final WorkbenchProperties properties;
+	private final SigningConfiguration signing;
 
-	public SystemController(WorkbenchProperties properties) {
+	public SystemController(WorkbenchProperties properties, SigningConfiguration signing) {
 		this.properties = properties;
+		this.signing = signing;
 	}
 
 	@GetMapping("/session")
@@ -35,7 +38,7 @@ public class SystemController {
 				"timestamp", Instant.now().toString(),
 				"features", Map.of(
 						"writeEnabled", properties.features().writeEnabled(),
-						"signingEnabled", properties.features().signingEnabled()
+						"signingEnabled", signing.activeGateway() != null
 				)
 		);
 	}

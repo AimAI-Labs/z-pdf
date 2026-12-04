@@ -44,6 +44,8 @@ app:
   features:
     signing-enabled: ${APP_SIGNING_ENABLED:false}
     write-enabled: ${APP_WRITE_ENABLED:true}
+  signing:
+    provider: ${APP_SIGNING_PROVIDER:}
   limits:
     max-upload-bytes: 26214400
     max-pages: 150

@@ -14,6 +14,7 @@ import io.github.aimailabs.zpdf.audit.AuditLog;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
+import io.github.aimailabs.zpdf.signing.SigningConfiguration;
 import io.github.aimailabs.zpdf.storage.PdfStorage;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,9 +29,10 @@ public class Documents {
     private final AuditLog audit;
     private final TransactionTemplate transactions;
     private final WorkbenchProperties properties;
+    private final SigningConfiguration signing;
 
     public Documents(DocumentStore store, PdfStorage storage, PdfInspection pdf, PdfFields pdfFields, AuditLog audit,
-            TransactionTemplate transactions, WorkbenchProperties properties) {
+            TransactionTemplate transactions, WorkbenchProperties properties, SigningConfiguration signing) {
         this.store = store;
         this.storage = storage;
         this.pdf = pdf;
@@ -38,6 +40,7 @@ public class Documents {
         this.audit = audit;
         this.transactions = transactions;
         this.properties = properties;
+        this.signing = signing;
     }
 
     public DocumentView upload(String actor, String name, InputStream input, UUID traceId) throws IOException {
@@ -250,9 +253,12 @@ public class Documents {
 
     private DocumentView view(DocumentStore.Current document) {
         var version = view(document.version());
+        boolean canSign = document.canSign() && !document.locked() && !version.hasSignature()
+                && (version.format() == PdfInspection.Format.ACROFORM || version.format() == PdfInspection.Format.PLAIN)
+                && signing.activeGateway() != null;
         return new DocumentView(document.id(), version.versionId(), document.name(), document.createdAt(),
                 version.format(), version, new Capabilities(true, readOnlyReason(document, document.version()) == null,
-                        false, document.canVerify()));
+                        canSign, document.canVerify()));
     }
 
     private record TimeCursor(Instant time, UUID id) {
