@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: zpdf-core
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:}
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+  flyway:
+    enabled: ${SPRING_FLYWAY_ENABLED:true}
+    url: ${SPRING_FLYWAY_URL:${SPRING_DATASOURCE_URL:}}
+    user: ${SPRING_FLYWAY_USER:${SPRING_DATASOURCE_USERNAME:}}
+    password: ${SPRING_FLYWAY_PASSWORD:${SPRING_DATASOURCE_PASSWORD:}}
+    clean-disabled: true
+    baseline-on-migrate: false
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 25MB
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+app:
+  storage:
+    dir: ${APP_STORAGE_DIR:}
+  features:
+    signing-enabled: ${APP_SIGNING_ENABLED:false}
+    write-enabled: ${APP_WRITE_ENABLED:true}
+  limits:
+    max-upload-bytes: 26214400
+    max-pages: 150
+    max-concurrent-parse: 2

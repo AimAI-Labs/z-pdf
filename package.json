@@ -1,0 +1,13 @@
+{
+  "name": "z-pdf",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "dev:frontend": "pnpm -C frontend dev",
+    "build:frontend": "pnpm -C frontend build",
+    "typecheck:frontend": "pnpm -C frontend typecheck",
+    "test:frontend": "pnpm -C frontend test",
+    "check:frontend": "pnpm -C frontend check",
+    "prepare:pdfjs": "node frontend/scripts/fetch-pdfjs.mjs"
+  }
+}

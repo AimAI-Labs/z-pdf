@@ -1,0 +1,21 @@
+[Unit]
+Description=ZPDF Workbench Core Service (Single JAR)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=zpdf
+Group=zpdf
+WorkingDirectory=/opt/zpdf-core
+EnvironmentFile=/etc/zpdf-core/app.env
+ExecStart=/usr/bin/java -XX:+UseG1GC -XX:MaxRAMPercentage=75.0 -jar /opt/zpdf-core/zpdf-core.jar
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/zpdf-core/pdfs
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,30 @@
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/public/vendor/pdfjs/
+*.local
+.DS_Store
+
+# Backend / Maven
+backend/target/
+backend/src/main/resources/static/assets/
+backend/src/main/resources/static/vendor/
+backend/src/main/resources/static/index.html
+
+# Local runtime & secrets
+.env
+.env.*
+mise.local.toml
+deploy/app.env
+*.pdf
+!fixtures/pdfs/.gitkeep
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+
+# docs
+/docs
