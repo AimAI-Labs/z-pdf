@@ -74,7 +74,7 @@ public class RegisteredTemplates {
             for (var candidate : candidates) {
                 try {
                     var mapping = parse(candidate.mapping());
-                    if (matches(document, mapping)) {
+                    if (matches(document, mapping) && mapping.fields().stream().allMatch(field -> fits(document, field))) {
                         if (matched != null) {
                             return null;
                         }
@@ -252,6 +252,16 @@ public class RegisteredTemplates {
 
     private static String normalize(String value) {
         return WHITESPACE.matcher(value).replaceAll(" ").strip();
+    }
+
+    private static boolean fits(PdfDocument document, Region region) {
+        if (region.pageIndex() >= document.getNumberOfPages()) {
+            return false;
+        }
+        var crop = document.getPage(region.pageIndex() + 1).getCropBox();
+        var rect = region.rect();
+        return rect.get(0) >= crop.getLeft() && rect.get(1) >= crop.getBottom()
+                && rect.get(2) <= crop.getRight() && rect.get(3) <= crop.getTop();
     }
 
     private static ApiProblem extractionFailed() {
