@@ -934,7 +934,9 @@ async function copyText(value: string, successMessage: string) {
             </li>
           </ol>
 
-          <Popover :open="popoverOpen && Boolean(popoverItem?.event.rawContent) && Boolean(popoverAnchor)">
+          <Popover
+            :open="popoverOpen && Boolean(popoverItem?.event.rawContent) && Boolean(popoverAnchor)"
+          >
             <PopoverAnchor v-if="popoverAnchor" :reference="popoverAnchor" />
             <PopoverContent
               side="left"

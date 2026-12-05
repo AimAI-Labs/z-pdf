@@ -742,7 +742,9 @@ function startSidebarResize(event: PointerEvent) {
 
 function moveSidebarResize(event: PointerEvent) {
   if (!sidebarDrag || event.pointerId !== sidebarDrag.pointerId) return;
-  sidebarWidth.value = clampSidebarWidth(sidebarDrag.startWidth + (sidebarDrag.startX - event.clientX));
+  sidebarWidth.value = clampSidebarWidth(
+    sidebarDrag.startWidth + (sidebarDrag.startX - event.clientX),
+  );
 }
 
 function endSidebarResize(event: PointerEvent) {
@@ -1051,96 +1053,96 @@ onBeforeUnmount(() => {
             activation-mode="manual"
             :unmount-on-hide="false"
             class="flex min-h-0 min-w-0 flex-1 flex-col"
-          @update:model-value="
-            (value) => {
-              tab = String(value);
-            }
-          "
-        >
-          <div class="shrink-0 border-b border-foreground/[0.06] bg-card px-3.5 py-2.5">
-            <TabsList aria-label="文档详情">
-              <TabsTrigger value="fields" class="gap-1 px-2 text-[12px]">
-                <SlidersHorizontal class="size-3.5" />
-                字段
-              </TabsTrigger>
-              <TabsTrigger value="signing" class="gap-1 px-2 text-[12px]">
-                <Stamp class="size-3.5" />
-                签章与验签
-              </TabsTrigger>
-              <TabsTrigger value="stream" class="gap-1 px-2 text-[12px]">
-                <Code2 class="size-3.5" />
-                数据流
-              </TabsTrigger>
-            </TabsList>
-          </div>
-          <TabsContent value="fields" class="detail-panel p-4">
-            <XfaInspector
-              v-if="isXfaDocument"
-              :xfa="currentXfa"
-              :loading="xfaLoading"
-              :error="xfaError"
-              :filename="currentSnapshot.filename"
-              :active="tab === 'fields'"
-              :locating-path="locatingXfaPath"
-              :located-field="locatedXfa"
-              @retry="retryXfa"
-              @locate="locateXfa"
-            />
-            <FieldEditor
-              v-else
-              :view="inspected"
-              :draft="draft"
-              :active="active"
-              :errors="fieldErrors"
-              :busy="busy || inspecting"
-              @change="recordChange"
-              @locate="locate"
-              @save="applyEdits"
-            />
-          </TabsContent>
-          <TabsContent value="signing" class="detail-panel p-4">
-            <SigningPanel
-              :snapshot-key="currentSnapshot.key"
-              :bytes="currentSnapshot.bytes"
-              :filename="currentSnapshot.filename"
-              :inspected="inspected"
-              :signed-by-workbench="currentSnapshot.kind === 'SIGNED'"
-              :enabled="health?.features.signingEnabled === true"
-              :blocked="busy || inspecting"
-              :unsaved="dirty"
-              :placement="supportsPlacement ? signaturePlacement : undefined"
-              @submitting="busy = $event"
-              @signed="handleSigned"
-            />
-          </TabsContent>
-          <TabsContent
-            value="stream"
-            class="min-h-0 flex-1 flex-col p-4 data-[state=active]:flex max-[960px]:h-[max(26rem,70dvh)] max-[960px]:flex-none"
+            @update:model-value="
+              (value) => {
+                tab = String(value);
+              }
+            "
           >
-            <InfoNotice
-              v-if="dynamicXfa"
-              tone="info"
-              title="动态 XFA 页面"
-              description="页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。"
-            />
-            <StreamInspector
-              v-else
-              :stream="currentStream"
-              :loading="streamLoading"
-              :error="streamError"
-              :page-number="page"
-              :selected-key="activeStreamItem?.key ?? null"
-              :hovered-key="hoveredStreamItem?.key ?? null"
-              :reveal-token="streamRevealToken"
-              :keyword="streamKeyword"
-              :active="tab === 'stream'"
-              @update:keyword="streamKeyword = $event"
-              @retry="retryStream"
-              @select="handleSelectStreamEvent"
-              @hover="handleHoverStreamEvent"
-              @jump-page="page = $event"
-            />
-          </TabsContent>
+            <div class="shrink-0 border-b border-foreground/[0.06] bg-card px-3.5 py-2.5">
+              <TabsList aria-label="文档详情">
+                <TabsTrigger value="fields" class="gap-1 px-2 text-[12px]">
+                  <SlidersHorizontal class="size-3.5" />
+                  字段
+                </TabsTrigger>
+                <TabsTrigger value="signing" class="gap-1 px-2 text-[12px]">
+                  <Stamp class="size-3.5" />
+                  签章与验签
+                </TabsTrigger>
+                <TabsTrigger value="stream" class="gap-1 px-2 text-[12px]">
+                  <Code2 class="size-3.5" />
+                  数据流
+                </TabsTrigger>
+              </TabsList>
+            </div>
+            <TabsContent value="fields" class="detail-panel p-4">
+              <XfaInspector
+                v-if="isXfaDocument"
+                :xfa="currentXfa"
+                :loading="xfaLoading"
+                :error="xfaError"
+                :filename="currentSnapshot.filename"
+                :active="tab === 'fields'"
+                :locating-path="locatingXfaPath"
+                :located-field="locatedXfa"
+                @retry="retryXfa"
+                @locate="locateXfa"
+              />
+              <FieldEditor
+                v-else
+                :view="inspected"
+                :draft="draft"
+                :active="active"
+                :errors="fieldErrors"
+                :busy="busy || inspecting"
+                @change="recordChange"
+                @locate="locate"
+                @save="applyEdits"
+              />
+            </TabsContent>
+            <TabsContent value="signing" class="detail-panel p-4">
+              <SigningPanel
+                :snapshot-key="currentSnapshot.key"
+                :bytes="currentSnapshot.bytes"
+                :filename="currentSnapshot.filename"
+                :inspected="inspected"
+                :signed-by-workbench="currentSnapshot.kind === 'SIGNED'"
+                :enabled="health?.features.signingEnabled === true"
+                :blocked="busy || inspecting"
+                :unsaved="dirty"
+                :placement="supportsPlacement ? signaturePlacement : undefined"
+                @submitting="busy = $event"
+                @signed="handleSigned"
+              />
+            </TabsContent>
+            <TabsContent
+              value="stream"
+              class="min-h-0 flex-1 flex-col p-4 data-[state=active]:flex max-[960px]:h-[max(26rem,70dvh)] max-[960px]:flex-none"
+            >
+              <InfoNotice
+                v-if="dynamicXfa"
+                tone="info"
+                title="动态 XFA 页面"
+                description="页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。"
+              />
+              <StreamInspector
+                v-else
+                :stream="currentStream"
+                :loading="streamLoading"
+                :error="streamError"
+                :page-number="page"
+                :selected-key="activeStreamItem?.key ?? null"
+                :hovered-key="hoveredStreamItem?.key ?? null"
+                :reveal-token="streamRevealToken"
+                :keyword="streamKeyword"
+                :active="tab === 'stream'"
+                @update:keyword="streamKeyword = $event"
+                @retry="retryStream"
+                @select="handleSelectStreamEvent"
+                @hover="handleHoverStreamEvent"
+                @jump-page="page = $event"
+              />
+            </TabsContent>
           </Tabs>
           <div
             v-else
@@ -1319,10 +1321,11 @@ onBeforeUnmount(() => {
    进而连带 TabsList 宽度、flex-1 trigger 宽度与 TabsIndicator 测量值重排。 */
 .reading-layout {
   display: grid;
-  grid-template-columns: minmax(
-    0,
-    1fr
-  ) clamp(320px, var(--sidebar-width, 416px), max(320px, calc(100vw - 360px)));
+  grid-template-columns: minmax(0, 1fr) clamp(
+      320px,
+      var(--sidebar-width, 416px),
+      max(320px, calc(100vw - 360px))
+    );
   height: 100%;
   min-height: 0;
 }

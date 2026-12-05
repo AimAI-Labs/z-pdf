@@ -309,7 +309,12 @@ watch(
                 typeof meta?.info?.PDFFormatVersion === "string"
                   ? meta.info.PDFFormatVersion.trim()
                   : "";
-              if (import.meta.env.DEV && !loaded.isPureXfa && !fallback && meta?.info?.IsXFAPresent) {
+              if (
+                import.meta.env.DEV &&
+                !loaded.isPureXfa &&
+                !fallback &&
+                meta?.info?.IsXFAPresent
+              ) {
                 console.info("[PdfPreview] XFA document rendered as built-in pages", {
                   isAcroFormPresent: Boolean(meta.info.IsAcroFormPresent),
                   isPureXfa: loaded.isPureXfa,
