@@ -1,0 +1,660 @@
+<script setup lang="ts">
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Code2,
+  Copy,
+  Crosshair,
+  Image as ImageIcon,
+  Layers,
+  RefreshCw,
+  Search,
+  Type,
+  X,
+} from "@lucide/vue";
+import { computed, ref, watch } from "vue";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toast } from "@/components/ui/toast";
+import type { PdfStreamResult, StreamEvent, StreamHighlight } from "./api";
+import {
+  findKeywordMatches,
+  findSplitKeywordPages,
+  formatBaselinePosition,
+  hasEdgeWhitespace,
+  splitHighlightSegments,
+  streamEventKey,
+  type KeywordMatch,
+} from "./streamSearch";
+
+type EventFilter = "ALL" | "TEXT" | "IMAGE";
+type EventScope = "PAGE" | "MATCHES";
+
+const props = defineProps<{
+  stream?: PdfStreamResult;
+  loading: boolean;
+  error: string;
+  pageNumber: number;
+  selectedKey: string | null;
+  keyword: string;
+}>();
+
+const emit = defineEmits<{
+  retry: [];
+  select: [payload: StreamHighlight & { eventIndex: number }];
+  "jump-page": [pageNumber: number];
+  "update:keyword": [value: string];
+}>();
+
+const subTab = ref("events");
+const typeFilter = ref<EventFilter>("ALL");
+const scope = ref<EventScope>("PAGE");
+const activeMatchCursor = ref(0);
+
+const pages = computed(() => props.stream?.pages ?? []);
+const currentPage = computed(() =>
+  pages.value.find((item) => item.pageNumber === props.pageNumber),
+);
+const matches = computed(() => findKeywordMatches(pages.value, props.keyword));
+const splitPages = computed(() => findSplitKeywordPages(pages.value, props.keyword));
+
+const matchedPageCount = computed(
+  () => new Set(matches.value.map((match) => match.pageNumber)).size,
+);
+const focusedMatch = computed<KeywordMatch | undefined>(() => {
+  if (matches.value.length === 0) return undefined;
+  const bounded = Math.min(activeMatchCursor.value, matches.value.length - 1);
+  return matches.value[bounded];
+});
+
+watch(
+  () => [props.keyword, props.stream?.sha256] as const,
+  () => {
+    activeMatchCursor.value = 0;
+    if (!props.keyword && scope.value === "MATCHES") {
+      scope.value = "PAGE";
+    }
+  },
+);
+
+watch(
+  () => matches.value.length,
+  (count) => {
+    if (count === 0) {
+      activeMatchCursor.value = 0;
+      if (scope.value === "MATCHES") scope.value = "PAGE";
+    } else if (activeMatchCursor.value >= count) {
+      activeMatchCursor.value = 0;
+    }
+  },
+);
+
+interface DisplayEventItem {
+  key: string;
+  pageNumber: number;
+  event: StreamEvent;
+  matched: boolean;
+}
+
+const displayedEvents = computed<DisplayEventItem[]>(() => {
+  if (scope.value === "MATCHES" && props.keyword && matches.value.length > 0) {
+    return matches.value
+      .filter(() => typeFilter.value !== "IMAGE")
+      .map((match) => ({
+        key: match.key,
+        pageNumber: match.pageNumber,
+        event: match.event,
+        matched: true,
+      }));
+  }
+
+  const page = currentPage.value;
+  if (!page) return [];
+  const list: DisplayEventItem[] = [];
+  for (const event of page.events) {
+    if (typeFilter.value !== "ALL" && event.type !== typeFilter.value) continue;
+    list.push({
+      key: streamEventKey(page.pageNumber, event.index),
+      pageNumber: page.pageNumber,
+      event,
+      matched:
+        Boolean(props.keyword) && event.type === "TEXT" && event.text.includes(props.keyword),
+    });
+  }
+  return list;
+});
+
+const currentPageCounts = computed(() => {
+  const events = currentPage.value?.events ?? [];
+  let text = 0;
+  let image = 0;
+  for (const event of events) {
+    if (event.type === "TEXT") text += 1;
+    else image += 1;
+  }
+  return { total: events.length, text, image };
+});
+
+function formatNumber(value: number) {
+  return Number.isFinite(value) ? value.toFixed(2) : "0.00";
+}
+
+function formatByteLength(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  return `${(bytes / 1024).toFixed(1)} KiB`;
+}
+
+function rectMetrics(rect: readonly [number, number, number, number]) {
+  const [x1, y1, x2, y2] = rect;
+  return {
+    x: x1,
+    y: y1,
+    width: Math.max(0, x2 - x1),
+    height: Math.max(0, y2 - y1),
+  };
+}
+
+function selectEvent(pageNumber: number, event: StreamEvent) {
+  emit("select", {
+    pageNumber,
+    eventIndex: event.index,
+    rect: event.rect,
+    kind: event.type,
+  });
+}
+
+function jumpToMatch(index: number) {
+  const count = matches.value.length;
+  if (count === 0) return;
+  const normalized = ((index % count) + count) % count;
+  activeMatchCursor.value = normalized;
+  const target = matches.value[normalized];
+  if (!target) return;
+  selectEvent(target.pageNumber, target.event);
+}
+
+function onSearchKeydown(event: KeyboardEvent) {
+  if (event.key !== "Enter") return;
+  if (event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (matches.value.length === 0) return;
+  if (event.shiftKey) jumpToMatch(activeMatchCursor.value - 1);
+  else jumpToMatch(activeMatchCursor.value + 1);
+}
+
+async function copyText(value: string, successMessage: string) {
+  if (!navigator.clipboard?.writeText) {
+    toast.error("当前浏览器环境不支持一键复制。");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(value);
+    toast.success(successMessage);
+  } catch {
+    toast.error("复制失败，请手动选中复制。");
+  }
+}
+</script>
+
+<template>
+  <div class="min-w-0 space-y-3">
+    <p
+      v-if="loading"
+      class="rounded-md border border-border bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground"
+      role="status"
+    >
+      正在解析整份 PDF 数据流…
+    </p>
+
+    <div
+      v-else-if="error"
+      class="space-y-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-3 text-xs text-destructive"
+      role="alert"
+    >
+      <p>{{ error }}</p>
+      <Button type="button" variant="outline" size="xs" @click="emit('retry')">
+        <RefreshCw class="size-3" />
+        重试解析
+      </Button>
+    </div>
+
+    <template v-else-if="stream">
+      <div
+        v-if="stream.eventsTruncated"
+        class="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-xs text-amber-900"
+        role="status"
+      >
+        <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700" />
+        <span>
+          渲染事件超过单文档上限，仅展示前 {{ stream.totalEvents.toLocaleString() }} 条事件。
+        </span>
+      </div>
+
+      <section
+        class="space-y-2 rounded-lg border border-border bg-muted/25 p-2.5"
+        aria-label="关键字定位排查"
+      >
+        <label
+          for="stream-keyword-input"
+          class="flex items-center justify-between text-xs font-medium text-foreground"
+        >
+          <span>跨页关键字检索（严格区分大小写与空格）</span>
+          <span v-if="keyword" class="font-normal text-muted-foreground">
+            {{ matches.length }} 处命中
+          </span>
+        </label>
+
+        <div class="relative flex items-center">
+          <Search
+            class="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            id="stream-keyword-input"
+            type="text"
+            :value="keyword"
+            placeholder="输入关键字模拟 text.contains(keywords)…"
+            class="h-8 w-full rounded-md border border-input bg-card pr-7 pl-8 text-xs text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
+            @input="emit('update:keyword', ($event.target as HTMLInputElement).value)"
+            @keydown="onSearchKeydown"
+          />
+          <button
+            v-if="keyword"
+            type="button"
+            aria-label="清空关键字"
+            class="absolute right-1.5 inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            @click="emit('update:keyword', '')"
+          >
+            <X class="size-3.5" />
+          </button>
+        </div>
+
+        <template v-if="keyword">
+          <div v-if="focusedMatch" class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+              <span class="text-muted-foreground" role="status">
+                共命中 {{ matches.length }} 处（{{ matchedPageCount }} 页）· 当前第
+                {{ activeMatchCursor + 1 }}/{{ matches.length }} 处
+              </span>
+              <div class="flex items-center gap-1">
+                <Button type="button" variant="secondary" size="xs" @click="jumpToMatch(0)">
+                  <Crosshair class="size-3" />
+                  定位首个
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  aria-label="上一处命中"
+                  :disabled="matches.length <= 1"
+                  @click="jumpToMatch(activeMatchCursor - 1)"
+                >
+                  <ChevronLeft class="size-3" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  aria-label="下一处命中"
+                  :disabled="matches.length <= 1"
+                  @click="jumpToMatch(activeMatchCursor + 1)"
+                >
+                  <ChevronRight class="size-3" />
+                </Button>
+              </div>
+            </div>
+
+            <div class="rounded-md border border-amber-200/90 bg-amber-50/70 p-2 text-[11px]">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium text-amber-950">
+                  基线坐标（第 {{ focusedMatch.pageNumber }} 页 · #{{ focusedMatch.eventIndex }}）
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  class="h-5 px-1.5 text-[11px]"
+                  @click="copyText(formatBaselinePosition(focusedMatch), '已复制关键字坐标。')"
+                >
+                  <Copy class="size-3" />
+                  复制坐标
+                </Button>
+              </div>
+              <dl class="mt-1.5 grid grid-cols-5 gap-1 font-mono text-[11px] text-amber-950">
+                <div class="rounded bg-card/90 px-1.5 py-1">
+                  <dt class="text-[10px] text-muted-foreground">x</dt>
+                  <dd>{{ formatNumber(focusedMatch.event.baseline.x) }}</dd>
+                </div>
+                <div class="rounded bg-card/90 px-1.5 py-1">
+                  <dt class="text-[10px] text-muted-foreground">y</dt>
+                  <dd>{{ formatNumber(focusedMatch.event.baseline.y) }}</dd>
+                </div>
+                <div class="rounded bg-card/90 px-1.5 py-1">
+                  <dt class="text-[10px] text-muted-foreground">w</dt>
+                  <dd>{{ formatNumber(focusedMatch.event.baseline.width) }}</dd>
+                </div>
+                <div class="rounded bg-card/90 px-1.5 py-1">
+                  <dt class="text-[10px] text-muted-foreground">h</dt>
+                  <dd>{{ formatNumber(focusedMatch.event.baseline.height) }}</dd>
+                </div>
+                <div class="rounded bg-card/90 px-1.5 py-1">
+                  <dt class="text-[10px] text-muted-foreground">page</dt>
+                  <dd>{{ focusedMatch.pageNumber }}</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          <div
+            v-else-if="splitPages.length > 0"
+            class="space-y-1.5 rounded-md border border-amber-200 bg-amber-50/75 px-2.5 py-2 text-xs text-amber-950"
+            role="status"
+          >
+            <p class="font-medium">单条 RENDER_TEXT 片段未完整命中，但拼接后存在该关键字：</p>
+            <p class="text-[11px] text-amber-900">
+              说明关键字在以下页面的 PDF 内容流中被拆分，导致 <code>text.contains()</code>
+              无法直接匹配。
+            </p>
+            <div class="flex flex-wrap gap-1 pt-0.5">
+              <Button
+                v-for="splitPage in splitPages"
+                :key="splitPage"
+                type="button"
+                variant="outline"
+                size="xs"
+                @click="emit('jump-page', splitPage)"
+              >
+                查看第 {{ splitPage }} 页切片
+              </Button>
+            </div>
+          </div>
+
+          <p v-else class="text-xs text-muted-foreground" role="status">
+            未在已解析的文本渲染流中找到 “{{ keyword }}”。
+          </p>
+        </template>
+      </section>
+
+      <Tabs
+        :model-value="subTab"
+        class="space-y-2.5"
+        @update:model-value="
+          (value) => {
+            subTab = String(value);
+          }
+        "
+      >
+        <TabsList aria-label="数据流视图">
+          <TabsTrigger value="events" class="px-2 text-xs">
+            <Layers class="size-3.5" />
+            渲染事件流
+          </TabsTrigger>
+          <TabsTrigger value="raw" class="px-2 text-xs">
+            <Code2 class="size-3.5" />
+            原始 Content Stream
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="events" class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div class="inline-flex items-center gap-1" role="group" aria-label="事件类型筛选">
+              <Button
+                type="button"
+                size="xs"
+                :variant="typeFilter === 'ALL' ? 'default' : 'outline'"
+                @click="typeFilter = 'ALL'"
+              >
+                全部
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                :variant="typeFilter === 'TEXT' ? 'default' : 'outline'"
+                @click="typeFilter = 'TEXT'"
+              >
+                <Type class="size-3" />
+                文本
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                :variant="typeFilter === 'IMAGE' ? 'default' : 'outline'"
+                @click="typeFilter = 'IMAGE'"
+              >
+                <ImageIcon class="size-3" />
+                图片
+              </Button>
+            </div>
+
+            <div
+              v-if="keyword && matches.length > 0"
+              class="inline-flex items-center gap-1"
+              role="group"
+              aria-label="显示范围"
+            >
+              <Button
+                type="button"
+                size="xs"
+                :variant="scope === 'PAGE' ? 'secondary' : 'ghost'"
+                @click="scope = 'PAGE'"
+              >
+                第 {{ pageNumber }} 页
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                :variant="scope === 'MATCHES' ? 'secondary' : 'ghost'"
+                @click="scope = 'MATCHES'"
+              >
+                全部命中 ({{ matches.length }})
+              </Button>
+            </div>
+          </div>
+
+          <p class="text-[11px] text-muted-foreground">
+            <template v-if="scope === 'MATCHES' && keyword && matches.length > 0">
+              跨页命中 {{ displayedEvents.length }} 条 · 点击卡片可跳转并高亮预览
+            </template>
+            <template v-else>
+              第 {{ pageNumber }} 页 · 共 {{ currentPageCounts.total }} 条（文本
+              {{ currentPageCounts.text }} / 图片 {{ currentPageCounts.image }}）· 当前显示
+              {{ displayedEvents.length }} 条
+            </template>
+          </p>
+
+          <p
+            v-if="displayedEvents.length === 0"
+            class="rounded-md border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground"
+          >
+            当前筛选条件下没有渲染事件。
+          </p>
+
+          <ol v-else class="m-0 list-none space-y-1.5 p-0">
+            <li
+              v-for="(item, listIndex) in displayedEvents"
+              :key="item.key"
+              :class="{ 'deferred-event-item': listIndex >= 12 }"
+            >
+              <button
+                type="button"
+                class="w-full rounded-md border px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                :class="
+                  item.key === selectedKey
+                    ? item.event.type === 'IMAGE'
+                      ? 'border-cyan-500 bg-cyan-50/70'
+                      : 'border-amber-500 bg-amber-50/75'
+                    : item.matched
+                      ? 'border-amber-300/80 bg-amber-50/35 hover:bg-amber-50/60'
+                      : 'border-border/80 bg-card hover:bg-muted/40'
+                "
+                @click="selectEvent(item.pageNumber, item.event)"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-mono text-muted-foreground">#{{ item.event.index }}</span>
+                    <span
+                      class="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
+                    >
+                      P{{ item.pageNumber }}
+                    </span>
+                    <span
+                      class="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                      :class="
+                        item.event.type === 'TEXT'
+                          ? 'bg-amber-100/80 text-amber-900'
+                          : 'bg-cyan-100/80 text-cyan-900'
+                      "
+                    >
+                      {{ item.event.type }}
+                    </span>
+                  </div>
+
+                  <span
+                    v-if="
+                      item.event.type === 'TEXT' && (item.event.fontName || item.event.fontSize)
+                    "
+                    class="max-w-[10rem] truncate text-[10px] text-muted-foreground"
+                    :title="item.event.fontName ?? undefined"
+                  >
+                    {{ item.event.fontName ?? "未知字体" }}
+                    <template v-if="item.event.fontSize !== null">
+                      · {{ item.event.fontSize.toFixed(1) }}pt
+                    </template>
+                  </span>
+                  <span
+                    v-else-if="item.event.type === 'IMAGE'"
+                    class="text-[10px] text-muted-foreground"
+                  >
+                    {{ item.event.inline ? "内联图片" : (item.event.resourceName ?? "图片资源") }}
+                  </span>
+                </div>
+
+                <template v-if="item.event.type === 'TEXT'">
+                  <div
+                    class="mt-1.5 rounded bg-muted/55 px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap text-foreground"
+                  >
+                    <template v-if="item.event.text.length === 0">
+                      <span class="italic text-muted-foreground">（空字符串）</span>
+                    </template>
+                    <template v-else>
+                      <template
+                        v-for="(seg, segIdx) in splitHighlightSegments(item.event.text, keyword)"
+                        :key="segIdx"
+                      >
+                        <mark
+                          v-if="seg.matched"
+                          class="rounded-xs bg-amber-300/85 px-0.5 text-foreground"
+                          >{{ seg.text }}</mark
+                        >
+                        <span v-else>{{ seg.text }}</span>
+                      </template>
+                    </template>
+                  </div>
+                  <div
+                    class="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-muted-foreground"
+                  >
+                    <span>
+                      x={{ formatNumber(item.event.baseline.x) }}, y={{
+                        formatNumber(item.event.baseline.y)
+                      }}, w={{ formatNumber(item.event.baseline.width) }}, h={{
+                        formatNumber(item.event.baseline.height)
+                      }}
+                    </span>
+                    <span
+                      v-if="hasEdgeWhitespace(item.event.text)"
+                      class="rounded bg-muted px-1 py-0.5 font-sans text-[10px] text-amber-800"
+                    >
+                      含首尾/纯空白
+                    </span>
+                  </div>
+                </template>
+
+                <template v-else>
+                  <div
+                    class="mt-1.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[11px] text-foreground"
+                  >
+                    <span>
+                      x={{ formatNumber(rectMetrics(item.event.rect).x) }}, y={{
+                        formatNumber(rectMetrics(item.event.rect).y)
+                      }}, w={{ formatNumber(rectMetrics(item.event.rect).width) }}, h={{
+                        formatNumber(rectMetrics(item.event.rect).height)
+                      }}
+                    </span>
+                    <span
+                      v-if="item.event.pixelWidth !== null && item.event.pixelHeight !== null"
+                      class="text-[10px] text-muted-foreground"
+                    >
+                      {{ item.event.pixelWidth }} × {{ item.event.pixelHeight }} px
+                    </span>
+                  </div>
+                </template>
+              </button>
+            </li>
+          </ol>
+        </TabsContent>
+
+        <TabsContent value="raw" class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="text-muted-foreground">
+              第 {{ pageNumber }} 页原始流
+              <template v-if="currentPage?.contentStreamByteLength !== null && currentPage">
+                （{{ formatByteLength(currentPage.contentStreamByteLength) }}）
+              </template>
+            </span>
+            <Button
+              v-if="currentPage?.contentStream"
+              type="button"
+              variant="outline"
+              size="xs"
+              @click="copyText(currentPage.contentStream, `已复制第 ${pageNumber} 页原始流源码。`)"
+            >
+              <Copy class="size-3" />
+              复制源码
+            </Button>
+          </div>
+
+          <div
+            v-if="currentPage?.contentStreamTruncated"
+            class="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-xs text-amber-900"
+            role="status"
+          >
+            <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700" />
+            <span v-if="currentPage.contentStreamByteLength === null">
+              已达到整份 PDF 原始流 512 KiB 展示上限，已跳过第
+              {{ pageNumber }} 页源码展开以保护内存。
+            </span>
+            <span v-else>
+              第 {{ pageNumber }} 页原始流共
+              {{
+                formatByteLength(currentPage.contentStreamByteLength)
+              }}，已按安全上限截断展示前部指令。
+            </span>
+          </div>
+
+          <pre
+            v-if="currentPage?.contentStream"
+            class="max-h-[46vh] overflow-auto rounded-md border border-border bg-muted/40 p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground"
+          ><code>{{ currentPage.contentStream }}</code></pre>
+          <p
+            v-else
+            class="rounded-md border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground"
+          >
+            {{
+              currentPage?.contentStreamTruncated
+                ? "本页源码未展开。"
+                : "当前页没有原始 Content Stream 内容。"
+            }}
+          </p>
+        </TabsContent>
+      </Tabs>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.deferred-event-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 96px;
+}
+</style>

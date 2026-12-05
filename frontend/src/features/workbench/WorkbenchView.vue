@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   ArrowLeftRight,
+  Code2,
   Download,
   FileSearch,
   FileText,
@@ -36,18 +37,23 @@ import { useFileDrop } from "@/lib/fileDrop";
 import FieldEditor from "./FieldEditor.vue";
 import PdfPreview from "./PdfPreview.vue";
 import SigningPanel from "./SigningPanel.vue";
+import StreamInspector from "./StreamInspector.vue";
 import {
   api,
   editPdf,
   errorText,
   inspectPdf,
+  inspectPdfStream,
   RequestError,
   type BinaryPdfResult,
   type FieldValue,
   type Health,
   type InspectResult,
+  type PdfStreamResult,
   type SignaturePlacement,
+  type StreamHighlight,
 } from "./api";
+import { streamEventKey } from "./streamSearch";
 
 type SnapshotKind = "LOCAL_PREVIEW" | "ORIGINAL" | "EDITED" | "SIGNED";
 
@@ -78,6 +84,11 @@ const base64Open = ref(false);
 const busy = ref(false);
 const inspecting = ref(false);
 const signaturePlacement = shallowRef<SignaturePlacement>();
+const streamCache = shallowRef<{ snapshotKey: string; data: PdfStreamResult }>();
+const streamLoading = ref(false);
+const streamError = ref("");
+const streamKeyword = ref("");
+const activeStreamItem = shallowRef<StreamHighlight & { key: string }>();
 const confirmation = shallowRef<{
   title: string;
   description: string;
@@ -86,6 +97,8 @@ const confirmation = shallowRef<{
 }>();
 let returnFocus: HTMLElement | null = null;
 let inspectRequest: AbortController | undefined;
+let streamRequest: AbortController | undefined;
+let streamRequestKey: string | undefined;
 let snapshotSeq = 0;
 const lifetime = new AbortController();
 
@@ -109,6 +122,15 @@ const supportsPlacement = computed(() => inspected.value?.capabilities.canPlaceS
 const displayedPlacement = computed(() => {
   if (base64Open.value || tab.value !== "signing") return undefined;
   return supportsPlacement.value ? signaturePlacement.value : undefined;
+});
+const currentStream = computed(() => {
+  const key = currentSnapshot.value?.key;
+  const cached = streamCache.value;
+  return key && cached?.snapshotKey === key ? cached.data : undefined;
+});
+const displayedStreamHighlight = computed(() => {
+  if (base64Open.value || tab.value !== "stream") return undefined;
+  return activeStreamItem.value;
 });
 
 function formatBytes(bytes: number) {
@@ -148,11 +170,70 @@ function closeDialog(accept: boolean) {
   else action?.cancel?.();
 }
 
+function cancelStreamRequest() {
+  streamRequest?.abort();
+  streamRequest = undefined;
+  streamRequestKey = undefined;
+  streamLoading.value = false;
+}
+
 function resetEditingState() {
   draft.value.clear();
   fieldErrors.value.clear();
   signaturePlacement.value = undefined;
   active.value = null;
+  activeStreamItem.value = undefined;
+  streamError.value = "";
+  cancelStreamRequest();
+  if (streamCache.value?.snapshotKey !== currentSnapshot.value?.key) {
+    streamCache.value = undefined;
+    streamKeyword.value = "";
+  }
+}
+
+async function loadStream(snapshot: PdfSnapshot, force = false) {
+  if (!snapshot.inspected) return;
+  if (!force && streamCache.value?.snapshotKey === snapshot.key) return;
+  if (!force && streamLoading.value && streamRequestKey === snapshot.key) return;
+
+  cancelStreamRequest();
+  const request = new AbortController();
+  streamRequest = request;
+  streamRequestKey = snapshot.key;
+  streamLoading.value = true;
+  streamError.value = "";
+
+  try {
+    const data = await inspectPdfStream(snapshot.bytes, snapshot.filename, request.signal);
+    if (request.signal.aborted || currentSnapshot.value?.key !== snapshot.key) return;
+    streamCache.value = { snapshotKey: snapshot.key, data };
+  } catch (failure) {
+    if (request.signal.aborted || currentSnapshot.value?.key !== snapshot.key) return;
+    streamError.value = errorText(failure);
+  } finally {
+    if (streamRequest === request) {
+      streamRequest = undefined;
+      streamRequestKey = undefined;
+      streamLoading.value = false;
+    }
+  }
+}
+
+function handleSelectStreamEvent(payload: StreamHighlight & { eventIndex: number }) {
+  activeStreamItem.value = {
+    key: streamEventKey(payload.pageNumber, payload.eventIndex),
+    pageNumber: payload.pageNumber,
+    rect: payload.rect,
+    kind: payload.kind,
+  };
+  page.value = payload.pageNumber;
+}
+
+function retryStream() {
+  const snapshot = currentSnapshot.value;
+  if (snapshot?.inspected) {
+    void loadStream(snapshot, true);
+  }
 }
 
 async function initialize() {
@@ -258,6 +339,7 @@ function handleLocalPreviewLoaded(payload: { bytes: Uint8Array; filename: string
   };
   resetEditingState();
   page.value = 1;
+  tab.value = "fields";
 }
 
 function handlePreviewLoaded(snapshotKey: string, numPages: number) {
@@ -449,6 +531,14 @@ watch(
   { immediate: true },
 );
 
+watch([tab, () => currentSnapshot.value?.key, base64Open], ([activeTab, , drawerOpen]) => {
+  if (activeTab !== "stream" || drawerOpen) return;
+  const snapshot = currentSnapshot.value;
+  if (snapshot?.inspected) {
+    void loadStream(snapshot);
+  }
+});
+
 watch(dirty, (value) => {
   if (value) window.addEventListener("beforeunload", beforeUnload);
   else window.removeEventListener("beforeunload", beforeUnload);
@@ -472,6 +562,7 @@ onBeforeRouteLeave(() => {
 onBeforeUnmount(() => {
   lifetime.abort();
   inspectRequest?.abort();
+  cancelStreamRequest();
   window.removeEventListener("beforeunload", beforeUnload);
 });
 </script>
@@ -632,6 +723,7 @@ onBeforeUnmount(() => {
           :placement-enabled="
             !base64Open && tab === 'signing' && supportsPlacement && !busy && !inspecting && !dirty
           "
+          :stream-highlight="displayedStreamHighlight"
           @loaded="handlePreviewLoaded(currentSnapshot.key, $event)"
           @placement="signaturePlacement = $event"
           @page="page = $event"
@@ -673,13 +765,17 @@ onBeforeUnmount(() => {
         >
           <div class="border-b border-border p-2.5">
             <TabsList aria-label="文档详情">
-              <TabsTrigger value="fields">
+              <TabsTrigger value="fields" class="gap-1 px-2 text-xs">
                 <SlidersHorizontal class="size-3.5" />
                 字段
               </TabsTrigger>
-              <TabsTrigger value="signing">
+              <TabsTrigger value="signing" class="gap-1 px-2 text-xs">
                 <Stamp class="size-3.5" />
                 签章与验签
+              </TabsTrigger>
+              <TabsTrigger value="stream" class="gap-1 px-2 text-xs">
+                <Code2 class="size-3.5" />
+                数据流
               </TabsTrigger>
             </TabsList>
           </div>
@@ -709,6 +805,20 @@ onBeforeUnmount(() => {
               :placement="supportsPlacement ? signaturePlacement : undefined"
               @submitting="busy = $event"
               @signed="handleSigned"
+            />
+          </TabsContent>
+          <TabsContent value="stream" class="detail-panel p-3.5">
+            <StreamInspector
+              :stream="currentStream"
+              :loading="streamLoading"
+              :error="streamError"
+              :page-number="page"
+              :selected-key="activeStreamItem?.key ?? null"
+              :keyword="streamKeyword"
+              @update:keyword="streamKeyword = $event"
+              @retry="retryStream"
+              @select="handleSelectStreamEvent"
+              @jump-page="page = $event"
             />
           </TabsContent>
         </Tabs>

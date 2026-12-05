@@ -13,6 +13,60 @@ export interface SignaturePlacement {
   rect: readonly [number, number, number, number];
 }
 
+export interface StreamHighlight {
+  pageNumber: number;
+  rect: readonly [number, number, number, number];
+  kind: "TEXT" | "IMAGE";
+}
+
+export interface StreamBaseline {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface StreamTextEvent {
+  index: number;
+  type: "TEXT";
+  text: string;
+  baseline: StreamBaseline;
+  rect: readonly [number, number, number, number];
+  fontName: string | null;
+  fontSize: number | null;
+}
+
+export interface StreamImageEvent {
+  index: number;
+  type: "IMAGE";
+  resourceName: string | null;
+  inline: boolean;
+  baseline: null;
+  rect: readonly [number, number, number, number];
+  pixelWidth: number | null;
+  pixelHeight: number | null;
+}
+
+export type StreamEvent = StreamTextEvent | StreamImageEvent;
+
+export interface StreamPage {
+  pageNumber: number;
+  width: number;
+  height: number;
+  events: StreamEvent[];
+  contentStream: string;
+  contentStreamByteLength: number | null;
+  contentStreamTruncated: boolean;
+}
+
+export interface PdfStreamResult {
+  sha256: string;
+  pageCount: number;
+  totalEvents: number;
+  eventsTruncated: boolean;
+  pages: StreamPage[];
+}
+
 export type FieldValue = string | boolean;
 
 export interface Field {
@@ -154,6 +208,16 @@ export async function inspectPdf(
   const form = new FormData();
   form.append("file", pdfBlob(bytes), filename);
   return api<InspectResult>("/pdf/inspect", { method: "POST", body: form, signal });
+}
+
+export async function inspectPdfStream(
+  bytes: Uint8Array,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<PdfStreamResult> {
+  const form = new FormData();
+  form.append("file", pdfBlob(bytes), filename);
+  return api<PdfStreamResult>("/pdf/stream", { method: "POST", body: form, signal });
 }
 
 export async function editPdf(

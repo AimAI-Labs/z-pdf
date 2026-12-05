@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
-import type { SignaturePlacement } from "./api";
+import type { SignaturePlacement, StreamHighlight } from "./api";
 import {
   loadDocument,
   loadPdfModule,
@@ -34,6 +34,7 @@ const props = defineProps<{
   activeField?: string | null;
   placement?: SignaturePlacement;
   placementEnabled?: boolean;
+  streamHighlight?: StreamHighlight;
 }>();
 const emit = defineEmits<{
   page: [number];
@@ -248,14 +249,23 @@ const pickedCorner = computed(() => {
   const corner = firstCorner.value;
   return view && corner ? rectangleStyle(view, [...corner, ...corner]) : undefined;
 });
+const streamBox = computed(() => {
+  const view = viewport.value;
+  const highlight = props.streamHighlight;
+  if (!view || !highlight || highlight.pageNumber !== props.pageNumber) return undefined;
+  return {
+    kind: highlight.kind,
+    style: rectangleStyle(view, highlight.rect, 2),
+  };
+});
 
-function rectangleStyle(view: Viewport, rect: readonly number[]) {
+function rectangleStyle(view: Viewport, rect: readonly number[], minSize = 0) {
   const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = view.convertToViewportRectangle(rect);
   return {
     left: `${Math.min(x1, x2)}px`,
     top: `${Math.min(y1, y2)}px`,
-    width: `${Math.abs(x2 - x1)}px`,
-    height: `${Math.abs(y2 - y1)}px`,
+    width: `${Math.max(minSize, Math.abs(x2 - x1))}px`,
+    height: `${Math.max(minSize, Math.abs(y2 - y1))}px`,
   };
 }
 
@@ -529,6 +539,13 @@ function updateZoom(value: unknown) {
           ></button>
         </div>
         <template v-if="pageReady && !renderError">
+          <span
+            v-if="streamBox"
+            class="stream-highlight"
+            :class="streamBox.kind === 'IMAGE' ? 'stream-highlight-image' : 'stream-highlight-text'"
+            :style="streamBox.style"
+            aria-hidden="true"
+          ></span>
           <span v-if="stamp" class="signature-placement" :style="stamp" aria-hidden="true"></span>
           <span
             v-if="pickedCorner"
@@ -633,13 +650,23 @@ function updateZoom(value: unknown) {
   background: rgb(37 99 235 / 15%);
 }
 .signature-placement,
+.stream-highlight,
 .placement-corner,
 .placement-surface {
   position: absolute;
 }
 .signature-placement,
+.stream-highlight,
 .placement-corner {
   pointer-events: none;
+}
+.stream-highlight-text {
+  border: 2px solid #d97706;
+  background: rgb(245 158 11 / 20%);
+}
+.stream-highlight-image {
+  border: 2px solid #0891b2;
+  background: rgb(6 182 212 / 16%);
 }
 .signature-placement {
   border: 2px solid #a32222;
