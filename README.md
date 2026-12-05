@@ -18,11 +18,41 @@ mise exec -- pnpm prepare:pdfjs
 
 在 `backend/` 运行 `mise exec -- mvnd spring-boot:run`，另开终端回到仓库根运行 `mise exec -- pnpm dev:frontend`。系统健康入口为 `/actuator/health/readiness`。本地 Base64 工具可直接用浏览器处理 8 MiB 以下的 PDF。
 
+## 数据库初始化（PostgreSQL 18）
+
+表结构由 Flyway（`V1`–`V6`）在后端首次启动时自动创建，初始化分三步执行（将 `CHANGE_ME_*_PASSWORD` 替换为实际密码，并与 `application-local.yml` 或 `app.env` 保持一致）：
+
+1. **建角色与建库**（以超级用户连接 `postgres` 库，对应 [db-create.sql](deploy/db-create.sql)）：
+
+```sql
+CREATE ROLE zpdf_app LOGIN PASSWORD 'CHANGE_ME_APP_PASSWORD';
+CREATE ROLE zpdf_migrator LOGIN PASSWORD 'CHANGE_ME_MIGRATOR_PASSWORD';
+
+CREATE DATABASE zpdf
+    OWNER zpdf_migrator
+    ENCODING 'UTF8';
+
+REVOKE CONNECT ON DATABASE zpdf FROM PUBLIC;
+GRANT CONNECT ON DATABASE zpdf TO zpdf_migrator, zpdf_app;
+```
+
+2. **迁移前 Schema 授权**（连接 `zpdf` 库，对应 [db-bootstrap.sql](deploy/db-bootstrap.sql)）：
+
+```sh
+psql -U postgres -d zpdf -v runtime_role=zpdf_app -v migration_role=zpdf_migrator -f deploy/db-bootstrap.sql
+```
+
+3. **运行 Flyway 后授予表 DML 权限**（启动一次后端完成 `V1`–`V6` 迁移后，连接 `zpdf` 库，对应 [db-grants.sql](deploy/db-grants.sql)）：
+
+```sh
+psql -U postgres -d zpdf -v runtime_role=zpdf_app -f deploy/db-grants.sql
+```
+
 ## 文档权限与模板
 
 导入者拥有文档查看和编辑权限。其他账号由授权流程为 `document_access` 配置 `READ`、`EDIT`、`SIGN` 或 `VERIFY`。生产身份标识使用单一经批准 OIDC issuer 的 `sub`。运行角色只能读取 ACL 与模板登记，角色权限示例见 [db-grants.sql](deploy/db-grants.sql)。
 
-首次迁移由 DBA 先执行 schema 授权并运行 Flyway，迁移后再授予运行角色所需的表权限。生产就绪探针同时检查数据库、已迁移 schema、当前存储和组织登录配置。 [迁移前授权](deploy/db-bootstrap.sql) · [迁移后授权](deploy/db-grants.sql)
+首次迁移由 DBA 先建库与角色、执行 schema 授权并运行 Flyway，迁移后再授予运行角色所需的表权限。生产就绪探针同时检查数据库、已迁移 schema、当前存储和组织登录配置。 [建库与角色](deploy/db-create.sql) · [迁移前授权](deploy/db-bootstrap.sql) · [迁移后授权](deploy/db-grants.sql)
 
 AcroForm 的中文外观需要通过 `APP_PDF_FONT_PATH` 指向经批准可嵌入的 TTF 或 OTF。供应字体需覆盖实际要填的字符。
 
