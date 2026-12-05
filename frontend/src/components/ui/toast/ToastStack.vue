@@ -16,7 +16,7 @@ const { toasts } = useToastManager();
 
 const toastVariants = cva(
   [
-    "apple-frosted-white apple-overlay-shadow group pointer-events-auto relative flex w-full items-start gap-2.5 overflow-hidden rounded-[14px] border px-4 py-3 pr-9 text-card-foreground",
+    "apple-overlay-shadow group pointer-events-auto relative flex w-full items-start gap-2.5 overflow-hidden rounded-[14px] border px-4 py-3 pr-9",
     "transition-[transform,opacity] duration-150",
     "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 data-[state=open]:zoom-in-95 data-[state=open]:duration-200",
     "data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-right-full data-[state=closed]:duration-150",
@@ -27,11 +27,11 @@ const toastVariants = cva(
   {
     variants: {
       tone: {
-        default: "border-black/[0.08]",
-        info: "border-primary/20",
-        success: "border-emerald-600/20",
-        warning: "border-amber-600/25",
-        error: "border-destructive/25",
+        default: "apple-frosted-white border-black/[0.08] text-card-foreground",
+        info: "border-primary/25 bg-blue-100 text-blue-900",
+        success: "border-emerald-600/25 bg-emerald-100 text-emerald-900",
+        warning: "border-amber-600/30 bg-amber-100 text-amber-900",
+        error: "border-destructive/30 bg-red-100 text-red-900",
       },
     },
     defaultVariants: {
@@ -63,37 +63,33 @@ function resolveTone(status: string | undefined): ToastTone {
   >
     <CircleCheck
       v-if="item.status === 'success'"
-      class="mt-0.5 size-4 shrink-0 text-emerald-600"
+      class="mt-0.5 size-4 shrink-0"
       aria-hidden="true"
     />
     <CircleAlert
       v-else-if="item.status === 'error'"
-      class="mt-0.5 size-4 shrink-0 text-destructive"
+      class="mt-0.5 size-4 shrink-0"
       aria-hidden="true"
     />
     <TriangleAlert
       v-else-if="item.status === 'warning'"
-      class="mt-0.5 size-4 shrink-0 text-amber-600"
+      class="mt-0.5 size-4 shrink-0"
       aria-hidden="true"
     />
-    <Info v-else class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+    <Info v-else class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 
     <div class="grid min-w-0 flex-1 gap-0.5">
-      <ToastTitle v-if="item.title" class="text-[13px] font-semibold leading-snug text-foreground">
+      <ToastTitle v-if="item.title" class="text-[13px] font-semibold leading-snug">
         {{ item.title }}
       </ToastTitle>
-      <ToastDescription
-        v-if="item.description"
-        class="text-[13px] leading-snug break-words"
-        :class="item.title ? 'text-muted-foreground' : 'text-foreground'"
-      >
+      <ToastDescription v-if="item.description" class="text-[13px] leading-snug break-words">
         {{ item.description }}
       </ToastDescription>
     </div>
 
     <ToastClose
       aria-label="关闭通知"
-      class="absolute top-2.5 right-2.5 inline-flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-black/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+      class="absolute top-2.5 right-2.5 inline-flex size-6 items-center justify-center rounded-full transition-colors duration-150 hover:bg-black/[0.06] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
     >
       <X class="size-3.5" />
     </ToastClose>
