@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type { SignaturePlacement, StreamEvent, StreamHighlight } from "./api";
 import { loadPdfModule, type PdfDocument, type Viewport } from "./pdfjs";
+import { formatSignatureRegion } from "./signatureRegion";
 import { hitTestStreamEvent } from "./streamSearch";
 
 export interface PageMarker {
@@ -236,11 +237,21 @@ const overlays = computed(() => {
   }));
 });
 
-const stamp = computed(() =>
-  viewport.value && props.placement?.pageIndex === props.pageNumber - 1
-    ? rectangleStyle(viewport.value, props.placement.rect)
-    : undefined,
-);
+const stamp = computed(() => {
+  const view = viewport.value;
+  const placement = props.placement;
+  if (!view || placement?.pageIndex !== props.pageNumber - 1) return undefined;
+
+  const style = rectangleStyle(view, placement.rect);
+  return {
+    style,
+    readout: formatSignatureRegion(placement.rect),
+    readoutStyle: {
+      left: `min(${style.left}, max(0px, 100% - 15rem))`,
+      top: `max(0px, ${style.top} - 2.25rem)`,
+    },
+  };
+});
 
 const pickedCorner = computed(() => {
   const view = viewport.value;
@@ -596,7 +607,17 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
             :style="streamBox.style"
             aria-hidden="true"
           ></span>
-          <span v-if="stamp" class="signature-placement" :style="stamp" aria-hidden="true"></span>
+          <template v-if="stamp">
+            <span class="signature-placement" :style="stamp.style" aria-hidden="true"></span>
+            <span
+              class="guide-readout signature-region-readout"
+              :style="stamp.readoutStyle"
+              aria-hidden="true"
+            >
+              <span class="block">签章区域 · PDF 坐标</span>
+              {{ stamp.readout }}
+            </span>
+          </template>
           <span
             v-if="pickedCorner"
             class="placement-corner"
@@ -727,6 +748,11 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
   font-variant-numeric: tabular-nums;
   background: rgb(15 23 42 / 88%);
   color: #f8fafc;
+}
+.signature-region-readout {
+  max-width: min(15rem, 100%);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .preview-paper,
 .marker-layer {

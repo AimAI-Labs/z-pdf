@@ -25,6 +25,7 @@ import {
   type VerificationState,
   type VerifyResult,
 } from "./api";
+import { formatSignatureRegion } from "./signatureRegion";
 
 const props = defineProps<{
   snapshotKey: string;
@@ -47,6 +48,18 @@ const signing = ref(false);
 const verifying = ref(false);
 const verification = shallowRef<VerifyResult>();
 const lifetime = new AbortController();
+
+const signatureRegions = computed(() => {
+  const regions = new Map<string, InspectResult["fields"][number]["widgets"]>();
+  for (const field of props.inspected.fields) {
+    if (field.kind !== "SIGNATURE") continue;
+    const widgets = field.widgets.filter(({ rect: [left = 0, bottom = 0, right = 0, top = 0] }) => {
+      return right > left && top > bottom;
+    });
+    if (widgets.length) regions.set(field.fullName, widgets);
+  }
+  return regions;
+});
 
 const canSubmit = computed(
   () =>
@@ -120,10 +133,11 @@ async function executeSign() {
 
 async function runVerify() {
   if (props.blocked || signing.value || verifying.value) return;
+  const snapshotKey = props.snapshotKey;
   verifying.value = true;
   try {
     const result = await verifyPdf(props.bytes, props.filename, lifetime.signal);
-    if (!lifetime.signal.aborted) {
+    if (!lifetime.signal.aborted && props.snapshotKey === snapshotKey) {
       verification.value = result;
       const summary = verificationLabel[result.state];
       if (summary.tone === "ok") toast.success(summary.text);
@@ -131,7 +145,7 @@ async function runVerify() {
       else toast.info(summary.text);
     }
   } catch (failure) {
-    if (!lifetime.signal.aborted) {
+    if (!lifetime.signal.aborted && props.snapshotKey === snapshotKey) {
       toast.error(errorText(failure));
     }
   } finally {
@@ -283,6 +297,16 @@ onBeforeUnmount(() => {
             </div>
 
             <dl class="grid gap-0.5 text-[11px] text-muted-foreground">
+              <div v-if="signatureRegions.has(sig.fieldName)" class="grid gap-0.5">
+                <dt class="text-foreground/70">签章区域（PDF 坐标）</dt>
+                <dd
+                  v-for="(region, regionIndex) in signatureRegions.get(sig.fieldName)"
+                  :key="regionIndex"
+                  class="tabular-nums"
+                >
+                  第 {{ region.pageIndex + 1 }} 页 · {{ formatSignatureRegion(region.rect) }}
+                </dd>
+              </div>
               <div v-if="sig.signedAt" class="flex flex-wrap gap-1">
                 <dt class="text-foreground/70">签名时间：</dt>
                 <dd>{{ formatDateTime(sig.signedAt) }}</dd>
