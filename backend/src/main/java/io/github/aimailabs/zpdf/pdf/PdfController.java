@@ -36,6 +36,7 @@ import tools.jackson.databind.ObjectMapper;
 public class PdfController {
     private static final Logger log = LoggerFactory.getLogger(PdfController.class);
     private static final int MAX_JSON_PART_BYTES = 64 * 1024;
+    private static final int MAX_XFA_TEMPLATE_JSON_BYTES = 256 * 1024;
 
     private final PdfWorkbenchService service;
     private final ObjectMapper json;
@@ -84,6 +85,23 @@ public class PdfController {
         acquire();
         try (InputStream input = file.getInputStream()) {
             return service.extractXfa(input, ApiRequest.traceId(request));
+        } finally {
+            transferSlots.release();
+        }
+    }
+
+    @PostMapping(value = "/xfa/template", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public void editXfaTemplate(@RequestParam("file") MultipartFile file, HttpServletRequest request,
+            HttpServletResponse response) throws IOException, ServletException {
+        XfaTemplateEditPayload payload = readJsonPart(request, "changes", XfaTemplateEditPayload.class, true,
+                MAX_XFA_TEMPLATE_JSON_BYTES);
+        if (payload == null || payload.changes() == null) {
+            throw ApiProblem.badRequest("XFA binding changes payload is required.");
+        }
+        acquire();
+        try (InputStream input = file.getInputStream()) {
+            service.editXfaTemplate(file.getOriginalFilename(), input, payload.changes(), ApiRequest.traceId(request),
+                    result -> writePdfResponse(result, response));
         } finally {
             transferSlots.release();
         }
@@ -142,6 +160,11 @@ public class PdfController {
 
     private <T> T readJsonPart(HttpServletRequest request, String name, Class<T> type, boolean required)
             throws IOException, ServletException {
+        return readJsonPart(request, name, type, required, MAX_JSON_PART_BYTES);
+    }
+
+    private <T> T readJsonPart(HttpServletRequest request, String name, Class<T> type, boolean required, int limit)
+            throws IOException, ServletException {
         Part part = request.getPart(name);
         if (part == null) {
             if (required) {
@@ -149,7 +172,7 @@ public class PdfController {
             }
             return null;
         }
-        byte[] bytes = readBounded(part.getInputStream(), MAX_JSON_PART_BYTES);
+        byte[] bytes = readBounded(part.getInputStream(), limit);
         if (bytes.length == 0) {
             if (required) {
                 throw ApiProblem.badRequest("Empty required part: " + name);
@@ -198,5 +221,8 @@ public class PdfController {
     }
 
     public record EditPayload(List<PdfFields.Change> changes) {
+    }
+
+    public record XfaTemplateEditPayload(List<PdfXfaTemplateEditor.BindingChange> changes) {
     }
 }

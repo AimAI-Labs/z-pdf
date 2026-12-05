@@ -27,17 +27,20 @@ public class PdfWorkbenchService {
     private final PdfFields fields;
     private final PdfContentStreamExtractor streamExtractor;
     private final PdfXfaExtractor xfaExtractor;
+    private final PdfXfaTemplateEditor xfaTemplateEditor;
     private final SigningService signing;
     private final WorkbenchProperties properties;
 
     public PdfWorkbenchService(PdfTempWorkspace workspace, PdfInspection inspection, PdfFields fields,
-            PdfContentStreamExtractor streamExtractor, PdfXfaExtractor xfaExtractor, SigningService signing,
+            PdfContentStreamExtractor streamExtractor, PdfXfaExtractor xfaExtractor,
+            PdfXfaTemplateEditor xfaTemplateEditor, SigningService signing,
             WorkbenchProperties properties) {
         this.workspace = workspace;
         this.inspection = inspection;
         this.fields = fields;
         this.streamExtractor = streamExtractor;
         this.xfaExtractor = xfaExtractor;
+        this.xfaTemplateEditor = xfaTemplateEditor;
         this.signing = signing;
         this.properties = properties;
     }
@@ -146,13 +149,47 @@ public class PdfWorkbenchService {
         try (var temp = workspace.allocate()) {
             var captured = temp.capture(input);
             var extracted = xfaExtractor.extract(captured.path());
-            log.info("pdf_op action=XFA result=SUCCEEDED traceId={} bytes={} present={} packets={} entries={} truncated={} durationMs={}",
+            log.info("pdf_op action=XFA result=SUCCEEDED traceId={} bytes={} present={} packets={} entries={} templateFields={} truncated={} durationMs={}",
                     traceId, captured.size(), extracted.present(), extracted.packets().size(),
-                    extracted.entries().size(), extracted.dataXmlTruncated() || extracted.entriesTruncated(),
+                    extracted.entries().size(), extracted.templateFields().size(),
+                    extracted.dataXmlTruncated() || extracted.entriesTruncated() || extracted.templateFieldsTruncated(),
                     elapsedMs(started));
             return new XfaView(captured.sha256(), extracted.present(), extracted.dataRoot(), extracted.dataXml(),
                     extracted.dataXmlTruncated(), extracted.entries(), extracted.entriesTruncated(),
-                    extracted.packets());
+                    extracted.packets(), extracted.templateEditable(), extracted.templateFields(),
+                    extracted.templateFieldsTruncated());
+        }
+    }
+
+    public void editXfaTemplate(String originalFilename, InputStream input,
+            List<PdfXfaTemplateEditor.BindingChange> changes, UUID traceId, PdfConsumer consumer) throws IOException {
+        requireWrites();
+        long started = System.nanoTime();
+        try (var sourceTemp = workspace.allocate(); var targetTemp = workspace.allocate()) {
+            var source = sourceTemp.capture(input);
+            var metadata = inspection.inspect(source.path());
+            if (metadata.hasSignature()
+                    || (metadata.format() != PdfInspection.Format.XFA
+                            && metadata.format() != PdfInspection.Format.HYBRID_XFA)) {
+                throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY",
+                        "This XFA template cannot be modified.");
+            }
+            try (OutputStream out = targetTemp.open()) {
+                xfaTemplateEditor.apply(source.path(), out, changes);
+            }
+            var result = targetTemp.captured();
+            var resultMeta = inspection.inspect(result.path());
+            if (resultMeta.hasSignature() || resultMeta.format() != metadata.format()
+                    || resultMeta.pageCount() != metadata.pageCount()) {
+                throw PdfInspection.invalid();
+            }
+            xfaTemplateEditor.confirm(result.path(), changes);
+
+            log.info("pdf_op action=XFA_TEMPLATE_EDIT result=SUCCEEDED traceId={} bytes={} pages={} changes={} durationMs={}",
+                    traceId, result.size(), resultMeta.pageCount(), changes == null ? 0 : changes.size(),
+                    elapsedMs(started));
+            consumer.accept(new BinaryResult(suffixedName(originalFilename, "template"), result.sha256(),
+                    result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path())));
         }
     }
 
@@ -232,6 +269,8 @@ public class PdfWorkbenchService {
     }
 
     public record XfaView(String sha256, boolean present, String dataRoot, String dataXml, boolean dataXmlTruncated,
-            List<PdfXfaExtractor.XfaEntry> entries, boolean entriesTruncated, List<PdfXfaExtractor.XfaPacket> packets) {
+            List<PdfXfaExtractor.XfaEntry> entries, boolean entriesTruncated, List<PdfXfaExtractor.XfaPacket> packets,
+            boolean templateEditable, List<PdfXfaExtractor.XfaTemplateField> templateFields,
+            boolean templateFieldsTruncated) {
     }
 }

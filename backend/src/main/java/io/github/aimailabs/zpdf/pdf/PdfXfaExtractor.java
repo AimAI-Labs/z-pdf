@@ -9,7 +9,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import javax.xml.XMLConstants;
@@ -40,11 +42,18 @@ import org.xml.sax.SAXException;
 @Component
 public class PdfXfaExtractor {
     private static final int MAX_ENTRIES = 10_000;
+    private static final int MAX_TEMPLATE_FIELDS = 2_000;
     private static final int MAX_DEPTH = 64;
     private static final int MAX_XML_CHARS = 1_500_000;
     private static final String XFA_DATA_NS = "http://www.xfa.org/schema/xfa-data/1.0/";
     private static final String XDP_NS = "http://ns.adobe.com/xdp/";
     private static final Pattern XML_DECLARATION = Pattern.compile("^\\s*<\\?xml\\b[^>]*\\?>\\s*", Pattern.CASE_INSENSITIVE);
+    private static final Set<String> TEMPLATE_CONTAINERS = Set.of(
+            "subform", "subformset", "pageset", "pagearea", "area", "exclgroup", "field");
+    private static final Set<String> NON_EDITABLE_UI = Set.of(
+            "signature", "button", "imageedit", "barcode");
+    private static final Set<String> NON_EDITABLE_VALUES = Set.of(
+            "exdata", "image", "arc", "line", "rectangle");
 
     private final PdfInspection inspection;
 
@@ -72,15 +81,19 @@ public class PdfXfaExtractor {
                 packets.add(new XfaPacket(packet.name(), packet.bytes().length, truncated.text(), truncated.truncated()));
             }
 
+            TemplateExtraction templateInfo = extractTemplateInfo(rawPackets, checkDeadline);
+
             Document dom = parseXfaDom(rawPackets, xfa instanceof PdfArray);
             if (dom == null) {
                 RawPacket datasets = findPacket(rawPackets, "datasets");
                 if (datasets != null) {
                     var fallback = truncateText(datasets.text(), MAX_XML_CHARS);
                     return new ExtractedXfa(true, "datasets", fallback.text(), fallback.truncated(),
-                            List.of(), false, List.copyOf(packets));
+                            List.of(), false, List.copyOf(packets),
+                            templateInfo.editable(), templateInfo.fields(), templateInfo.truncated());
                 }
-                return new ExtractedXfa(true, null, null, false, List.of(), false, List.copyOf(packets));
+                return new ExtractedXfa(true, null, null, false, List.of(), false, List.copyOf(packets),
+                        templateInfo.editable(), templateInfo.fields(), templateInfo.truncated());
             }
 
             Element dataElement = findDataElement(dom);
@@ -89,9 +102,11 @@ public class PdfXfaExtractor {
                 if (datasets != null) {
                     var fallback = truncateText(datasets.text(), MAX_XML_CHARS);
                     return new ExtractedXfa(true, "datasets", fallback.text(), fallback.truncated(),
-                            List.of(), false, List.copyOf(packets));
+                            List.of(), false, List.copyOf(packets),
+                            templateInfo.editable(), templateInfo.fields(), templateInfo.truncated());
                 }
-                return new ExtractedXfa(true, null, null, false, List.of(), false, List.copyOf(packets));
+                return new ExtractedXfa(true, null, null, false, List.of(), false, List.copyOf(packets),
+                        templateInfo.editable(), templateInfo.fields(), templateInfo.truncated());
             }
 
             List<Element> dataChildren = childElements(dataElement);
@@ -116,12 +131,15 @@ public class PdfXfaExtractor {
                     dataXml.truncated(),
                     List.copyOf(entries),
                     entriesTruncated[0],
-                    List.copyOf(packets));
+                    List.copyOf(packets),
+                    templateInfo.editable(),
+                    templateInfo.fields(),
+                    templateInfo.truncated());
         });
     }
 
     private static ExtractedXfa emptyResult() {
-        return new ExtractedXfa(false, null, null, false, List.of(), false, List.of());
+        return new ExtractedXfa(false, null, null, false, List.of(), false, List.of(), false, List.of(), false);
     }
 
     private static List<RawPacket> readPackets(PdfObject xfa, Runnable checkDeadline) {
@@ -158,7 +176,7 @@ public class PdfXfaExtractor {
         return decoded == null ? new byte[0] : decoded;
     }
 
-    private static String decodeXml(byte[] bytes) {
+    static String decodeXml(byte[] bytes) {
         if (bytes.length == 0) {
             return "";
         }
@@ -233,7 +251,7 @@ public class PdfXfaExtractor {
         return XML_DECLARATION.matcher(xml).replaceFirst("");
     }
 
-    private static Document tryParseXml(String xml) {
+    static Document tryParseXml(String xml) {
         if (xml == null || xml.isBlank()) {
             return null;
         }
@@ -289,7 +307,7 @@ public class PdfXfaExtractor {
         return null;
     }
 
-    private static List<Element> childElements(Element parent) {
+    static List<Element> childElements(Element parent) {
         List<Element> children = new ArrayList<>();
         for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (node instanceof Element element) {
@@ -297,6 +315,215 @@ public class PdfXfaExtractor {
             }
         }
         return children;
+    }
+
+    static Element firstChild(Element parent, String localName) {
+        for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
+            if (node instanceof Element element && localName.equals(tagName(element))) {
+                return element;
+            }
+        }
+        return null;
+    }
+
+    private static TemplateExtraction extractTemplateInfo(List<RawPacket> rawPackets, Runnable checkDeadline) {
+        RawPacket templatePacket = findPacket(rawPackets, "template");
+        RawPacket xdpPacket = findPacket(rawPackets, "xdp:xdp");
+        RawPacket target = templatePacket != null ? templatePacket : xdpPacket;
+        if (target == null || target.text().isBlank()) {
+            return new TemplateExtraction(false, List.of(), false);
+        }
+
+        Document templateDom = tryParseXml(target.text());
+        boolean directParsed = templateDom != null;
+        if (templateDom == null && xdpPacket != null && target != xdpPacket) {
+            templateDom = tryParseXml(xdpPacket.text());
+        }
+        if (templateDom == null) {
+            return new TemplateExtraction(false, List.of(), false);
+        }
+
+        Element templateRoot = findTemplateElement(templateDom);
+        if (templateRoot == null) {
+            return new TemplateExtraction(false, List.of(), false);
+        }
+
+        List<XfaTemplateField> fields = new ArrayList<>();
+        boolean[] truncated = { false };
+        collectTemplateChildren(templateRoot, "", "", 1, fields, truncated, checkDeadline);
+        return new TemplateExtraction(directParsed, List.copyOf(fields), truncated[0]);
+    }
+
+    static Element findTemplateElement(Document document) {
+        Element root = document.getDocumentElement();
+        if (root == null) {
+            return null;
+        }
+        if ("template".equals(tagName(root))) {
+            return root;
+        }
+        NodeList nodes = document.getElementsByTagNameNS("*", "template");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            if (nodes.item(i) instanceof Element element) {
+                return element;
+            }
+        }
+        NodeList plain = document.getElementsByTagName("template");
+        for (int i = 0; i < plain.getLength(); i++) {
+            if (plain.item(i) instanceof Element element) {
+                return element;
+            }
+        }
+        return null;
+    }
+
+    private static void collectTemplateChildren(Element parent, String parentNodePath, String parentSomPath, int depth,
+            List<XfaTemplateField> fields, boolean[] truncated, Runnable checkDeadline) {
+        if (truncated[0] || depth > MAX_DEPTH) {
+            if (depth > MAX_DEPTH) {
+                truncated[0] = true;
+            }
+            return;
+        }
+        List<Element> children = childElements(parent);
+        Map<String, Integer> nameCounts = new HashMap<>();
+        for (Element child : children) {
+            String tag = tagName(child).toLowerCase(Locale.ROOT);
+            if (!TEMPLATE_CONTAINERS.contains(tag)) {
+                continue;
+            }
+            String attrName = child.getAttribute("name").strip();
+            if (!attrName.isEmpty() && !attrName.startsWith("#")) {
+                nameCounts.merge(attrName, 1, Integer::sum);
+            }
+        }
+        Map<String, Integer> nameSeen = new HashMap<>();
+
+        for (int idx = 0; idx < children.size(); idx++) {
+            checkDeadline.run();
+            if (fields.size() >= MAX_TEMPLATE_FIELDS) {
+                truncated[0] = true;
+                return;
+            }
+            Element child = children.get(idx);
+            String rawTag = tagName(child);
+            String lowerTag = rawTag.toLowerCase(Locale.ROOT);
+            if (!TEMPLATE_CONTAINERS.contains(lowerTag)) {
+                continue;
+            }
+            String nodePath = parentNodePath.isEmpty() ? Integer.toString(idx) : parentNodePath + "/" + idx;
+            String attrName = child.getAttribute("name").strip();
+            String nextSom = parentSomPath;
+            if (!attrName.isEmpty() && !attrName.startsWith("#")) {
+                int total = nameCounts.getOrDefault(attrName, 1);
+                int occ = nameSeen.merge(attrName, 1, Integer::sum) - 1;
+                String seg = total > 1 ? attrName + "[" + occ + "]" : attrName;
+                nextSom = parentSomPath.isEmpty() ? seg : parentSomPath + "." + seg;
+            }
+
+            if ("field".equals(rawTag) || "exclGroup".equals(rawTag)) {
+                fields.add(toTemplateField(child, nodePath, nextSom, attrName, rawTag));
+                if ("exclGroup".equals(rawTag)) {
+                    continue;
+                }
+            }
+
+            collectTemplateChildren(child, nodePath, nextSom, depth + 1, fields, truncated, checkDeadline);
+            if (truncated[0]) {
+                return;
+            }
+        }
+    }
+
+    private static XfaTemplateField toTemplateField(Element element, String nodePath, String somPath, String name,
+            String tag) {
+        String uiKind;
+        if ("exclGroup".equals(tag)) {
+            uiKind = "exclGroup";
+        } else {
+            Element ui = firstChild(element, "ui");
+            List<Element> uiChildren = ui == null ? List.of() : childElements(ui);
+            uiKind = uiChildren.isEmpty() ? "unknown" : tagName(uiChildren.getFirst());
+        }
+
+        String caption = extractCaptionText(element);
+        Element bind = firstChild(element, "bind");
+        String rawMatch = bind == null ? "" : bind.getAttribute("match").strip();
+        String bindMatch = normalizeBindMatch(rawMatch);
+        String rawRef = bind == null ? "" : bind.getAttribute("ref").strip();
+        String bindRef = rawRef.isEmpty() ? null : rawRef;
+        Element picture = bind == null ? null : firstChild(bind, "picture");
+        String rawPattern = picture == null ? "" : (picture.getTextContent() == null ? "" : picture.getTextContent().strip());
+        String dataPattern = rawPattern.isEmpty() ? null : rawPattern;
+
+        Element valueEl = firstChild(element, "value");
+        List<Element> valChildren = valueEl == null ? List.of() : childElements(valueEl);
+        Element valChild = valChildren.isEmpty() ? null : valChildren.getFirst();
+        String valueType = valChild == null ? null : tagName(valChild);
+        boolean editableValue = !NON_EDITABLE_UI.contains(uiKind.toLowerCase(Locale.ROOT))
+                && (valueType == null || !NON_EDITABLE_VALUES.contains(valueType.toLowerCase(Locale.ROOT)));
+        String defaultValue = null;
+        if (editableValue && valChild != null) {
+            String text = valChild.getTextContent();
+            if (text != null) {
+                defaultValue = text.length() <= 2048 ? text : text.substring(0, 2048);
+            }
+        }
+
+        String presence = element.getAttribute("presence").strip();
+        String access = element.getAttribute("access").strip();
+
+        return new XfaTemplateField(
+                nodePath,
+                somPath,
+                name,
+                tag,
+                uiKind,
+                caption,
+                bindMatch,
+                bindRef,
+                dataPattern,
+                defaultValue,
+                valueType,
+                editableValue,
+                presence.isEmpty() ? "visible" : presence,
+                access.isEmpty() ? "open" : access);
+    }
+
+    static String normalizeBindMatch(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "once";
+        }
+        return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+            case "dataref" -> "dataRef";
+            case "global" -> "global";
+            case "none" -> "none";
+            default -> "once";
+        };
+    }
+
+    private static String extractCaptionText(Element element) {
+        Element caption = firstChild(element, "caption");
+        if (caption == null) {
+            return "";
+        }
+        Element value = firstChild(caption, "value");
+        if (value == null) {
+            return "";
+        }
+        Element text = firstChild(value, "text");
+        if (text == null) {
+            text = firstChild(value, "exData");
+        }
+        if (text == null) {
+            return "";
+        }
+        String raw = text.getTextContent();
+        if (raw == null) {
+            return "";
+        }
+        String compact = raw.replaceAll("\\s+", " ").strip();
+        return compact.length() <= 120 ? compact : compact.substring(0, 120);
     }
 
     private static void collectSiblings(List<Element> elements, String parentPath, int depth,
@@ -337,7 +564,7 @@ public class PdfXfaExtractor {
         }
     }
 
-    private static String tagName(Element element) {
+    static String tagName(Element element) {
         String local = element.getLocalName();
         if (local != null && !local.isEmpty()) {
             return local;
@@ -404,6 +631,26 @@ public class PdfXfaExtractor {
     private record TruncatedText(String text, boolean truncated) {
     }
 
+    private record TemplateExtraction(boolean editable, List<XfaTemplateField> fields, boolean truncated) {
+    }
+
+    public record XfaTemplateField(
+            String nodePath,
+            String somPath,
+            String name,
+            String tag,
+            String uiKind,
+            String caption,
+            String bindMatch,
+            String bindRef,
+            String dataPattern,
+            String defaultValue,
+            String valueType,
+            boolean editableValue,
+            String presence,
+            String access) {
+    }
+
     public record XfaEntry(String path, String name, String value) {
     }
 
@@ -417,6 +664,9 @@ public class PdfXfaExtractor {
             boolean dataXmlTruncated,
             List<XfaEntry> entries,
             boolean entriesTruncated,
-            List<XfaPacket> packets) {
+            List<XfaPacket> packets,
+            boolean templateEditable,
+            List<XfaTemplateField> templateFields,
+            boolean templateFieldsTruncated) {
     }
 }
