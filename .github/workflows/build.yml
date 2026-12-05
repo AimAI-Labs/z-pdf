@@ -41,11 +41,13 @@ jobs:
         run: mise exec -- pnpm build:frontend
       - name: Build the single JAR
         working-directory: backend
-        run: mise exec -- mvnd -Dmvnd.threads=1 -Pdist -DskipTests clean verify
-      - name: Check JAR layout and record digest
+        shell: bash
+        run: mise exec -- mvnd -Dmvnd.threads=1 -Pdist -DskipTests "-Dzpdf.build.revision=$GITHUB_SHA" clean verify
+      - name: Check JAR layout and write release manifest
         if: runner.os == 'Linux'
         shell: bash
-        run: mise exec -- deploy/verify-jar.sh > backend/target/zpdf-core.jar.sha256
+        run: |
+          mise exec -- deploy/verify-jar.sh backend/target/zpdf-core.jar backend/target/zpdf-core.release.txt > backend/target/zpdf-core.jar.sha256
       - uses: actions/upload-artifact@v7
         if: runner.os == 'Linux'
         with:
@@ -53,5 +55,6 @@ jobs:
           path: |
             backend/target/zpdf-core.jar
             backend/target/zpdf-core.jar.sha256
+            backend/target/zpdf-core.release.txt
           if-no-files-found: error
           compression-level: 0

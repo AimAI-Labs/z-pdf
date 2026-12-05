@@ -31,6 +31,7 @@
 		<!-- 安全修补例外：显式锁定 pgJDBC 42.7.15（其余依赖遵循 Spring Boot BOM） -->
 		<postgresql.version>42.7.15</postgresql.version>
 		<itext.version>9.8.1</itext.version>
+		<zpdf.build.revision>unrecorded</zpdf.build.revision>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -132,6 +133,20 @@
 			<id>dist</id>
 			<build>
 				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-jar-plugin</artifactId>
+						<configuration>
+							<archive>
+								<manifest>
+									<addDefaultImplementationEntries>true</addDefaultImplementationEntries>
+								</manifest>
+								<manifestEntries>
+									<Zpdf-Git-Revision>${zpdf.build.revision}</Zpdf-Git-Revision>
+								</manifestEntries>
+							</archive>
+						</configuration>
+					</plugin>
 					<plugin>
 						<groupId>org.apache.maven.plugins</groupId>
 						<artifactId>maven-resources-plugin</artifactId>

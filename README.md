@@ -51,9 +51,9 @@ AcroForm 的中文外观需要通过 `APP_PDF_FONT_PATH` 指向经批准可嵌�
 mise exec -- pnpm prepare:pdfjs
 mise exec -- pnpm build:frontend
 cd backend
-mise exec -- mvnd -Pdist clean verify
+mise exec -- mvnd -Pdist "-Dzpdf.build.revision=$(git rev-parse HEAD)" clean verify
 cd ..
-mise exec -- deploy/verify-jar.sh
+mise exec -- deploy/verify-jar.sh backend/target/zpdf-core.jar backend/target/zpdf-core.release.txt > backend/target/zpdf-core.jar.sha256
 ```
 
-产物为 `backend/target/zpdf-core.jar`。获批部署使用 [环境变量样例](deploy/app.env.example) 和 [systemd 配置](deploy/zpdf-core.service)。备份以 PG 专库和文件目录的同一恢复点为单位。 [备份与恢复手册](deploy/backup-restore.md)
+产物为 `backend/target/zpdf-core.jar`，同目录的摘要和发布清单用于核对版本、迁移和内置依赖。获批部署使用 [环境变量样例](deploy/app.env.example) 和 [systemd 配置](deploy/zpdf-core.service)。备份以 PG 专库和文件目录的同一恢复点为单位。 [备份与恢复手册](deploy/backup-restore.md)
