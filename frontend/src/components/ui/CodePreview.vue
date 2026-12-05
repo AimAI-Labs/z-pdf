@@ -50,13 +50,18 @@ const drawerBody = useTemplateRef<HTMLDivElement>("drawerBody");
         class="group/drawer pointer-events-none! fixed inset-0 z-50 outline-none motion-safe:data-[state=closed]:animate-out motion-safe:fade-out-0 motion-safe:duration-200"
       >
         <SplitterGroup direction="horizontal" class="h-full">
-          <SplitterPanel :default-size="50" :min-size="5" :max-size="65" class="max-md:hidden" />
+          <SplitterPanel :default-size="65" :min-size="5" :max-size="65" class="max-md:hidden" />
           <SplitterResizeHandle
             aria-label="调整文本抽屉宽度"
-            class="pointer-events-auto z-10 w-2 touch-none cursor-col-resize bg-border/70 outline-none hover:bg-ring focus-visible:bg-ring max-md:hidden"
-          />
+            class="group/handle pointer-events-auto relative z-10 -mr-1 w-2 touch-none cursor-col-resize bg-transparent outline-none max-md:hidden"
+          >
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors duration-150 group-hover/handle:bg-foreground/30 group-data-[state=drag]/handle:bg-foreground/45"
+            />
+          </SplitterResizeHandle>
           <SplitterPanel
-            :default-size="50"
+            :default-size="35"
             :min-size="35"
             :max-size="95"
             class="max-md:flex-[1_1_0%]!"
