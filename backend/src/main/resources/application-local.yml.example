@@ -8,16 +8,17 @@ server:
 app:
   temp:
     # 可选：留空则自动使用系统临时目录下的 zpdf-work（请求结束自动清理）
-    dir: ""
-    min-free-bytes: 134217728
+    dir: "${APP_TEMP_DIR:}"
+    min-free-bytes: "${APP_TEMP_MIN_FREE_BYTES:134217728}"
   pdf:
     # 可选：指向本机可嵌入的 TTF/OTF 中文字体路径
-    font-path: ""
+    font-path: "${APP_PDF_FONT_PATH:}"
   features:
-    write-enabled: true
-    signing-enabled: false
+    # 本地默认开启编辑、关闭签章；联调签章用 APP_SIGNING_ENABLED=true 覆盖
+    write-enabled: "${APP_WRITE_ENABLED:true}"
+    signing-enabled: "${APP_SIGNING_ENABLED:false}"
   signing:
-    # 本地联调模拟签章可设为 mock，并将上方 signing-enabled 设为 true
-    provider: ""
+    # 本地联调模拟签章：APP_SIGNING_PROVIDER=mock 且 APP_SIGNING_ENABLED=true
+    provider: "${APP_SIGNING_PROVIDER:}"
     # 可选：TIMEOUT | NOT_EXECUTED | UNVERIFIED_RESULT | VERIFIER_UNAVAILABLE | VERIFIED_DEMO
-    mock-outcome: TIMEOUT
+    mock-outcome: "${APP_SIGNING_MOCK_OUTCOME:TIMEOUT}"
