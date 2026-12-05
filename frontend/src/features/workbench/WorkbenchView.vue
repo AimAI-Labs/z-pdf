@@ -1155,21 +1155,7 @@ onBeforeUnmount(() => {
         }
       "
     >
-      <Base64Drawer
-      ref="base64Drawer"
-      :open="base64Open"
-      :filename="currentSnapshot?.filename"
-      :bytes="currentSnapshot?.bytes"
-      :inspected="Boolean(inspected)"
-      :busy="busy || inspecting"
-      :confirm-replace="askDiscard"
-      @close="setBase64Open(false)"
-      @loaded-local="handleLocalPreviewLoaded"
-      @inspect="inspectCurrentSnapshot"
-      @download="downloadCurrent"
-    />
-
-    <AlertDialogContent
+      <AlertDialogContent
         @close-auto-focus="
           (event) => {
             event.preventDefault();
@@ -1179,59 +1165,17 @@ onBeforeUnmount(() => {
         "
       >
         <div class="space-y-2">
-          <Base64Drawer
-      ref="base64Drawer"
-      :open="base64Open"
-      :filename="currentSnapshot?.filename"
-      :bytes="currentSnapshot?.bytes"
-      :inspected="Boolean(inspected)"
-      :busy="busy || inspecting"
-      :confirm-replace="askDiscard"
-      @close="setBase64Open(false)"
-      @loaded-local="handleLocalPreviewLoaded"
-      @inspect="inspectCurrentSnapshot"
-      @download="downloadCurrent"
-    />
-
-    <AlertDialogTitle class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
+          <AlertDialogTitle class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
             {{ confirmation?.title }}
           </AlertDialogTitle>
-          <Base64Drawer
-      ref="base64Drawer"
-      :open="base64Open"
-      :filename="currentSnapshot?.filename"
-      :bytes="currentSnapshot?.bytes"
-      :inspected="Boolean(inspected)"
-      :busy="busy || inspecting"
-      :confirm-replace="askDiscard"
-      @close="setBase64Open(false)"
-      @loaded-local="handleLocalPreviewLoaded"
-      @inspect="inspectCurrentSnapshot"
-      @download="downloadCurrent"
-    />
-
-    <AlertDialogDescription
+          <AlertDialogDescription
             class="text-[14px] leading-relaxed tracking-[-0.01em] text-muted-foreground"
           >
             {{ confirmation?.description }}
           </AlertDialogDescription>
         </div>
         <div class="flex justify-end gap-2.5">
-          <Base64Drawer
-      ref="base64Drawer"
-      :open="base64Open"
-      :filename="currentSnapshot?.filename"
-      :bytes="currentSnapshot?.bytes"
-      :inspected="Boolean(inspected)"
-      :busy="busy || inspecting"
-      :confirm-replace="askDiscard"
-      @close="setBase64Open(false)"
-      @loaded-local="handleLocalPreviewLoaded"
-      @inspect="inspectCurrentSnapshot"
-      @download="downloadCurrent"
-    />
-
-    <AlertDialogCancel as-child>
+          <AlertDialogCancel as-child>
             <Button type="button" variant="outline" size="sm">继续编辑</Button>
           </AlertDialogCancel>
           <Button type="button" variant="default" size="sm" @click="closeDialog(true)">
