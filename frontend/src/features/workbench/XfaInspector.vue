@@ -3,10 +3,14 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Code2,
   Copy,
   Crosshair,
   Download,
+  Folder,
+  FolderOpen,
   ListTree,
   RefreshCw,
   RotateCcw,
@@ -17,6 +21,7 @@ import {
   WrapText,
   X,
 } from "@lucide/vue";
+import { TreeItem, TreeRoot } from "reka-ui";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
@@ -36,9 +41,9 @@ import type {
   XfaEntry,
   XfaTemplateField,
 } from "./api";
+import { buildTemplateTree, type EffectiveTemplateField } from "./xfaTemplateTree";
 
 const ENTRIES_PER_PAGE = 75;
-const BINDINGS_PER_PAGE = 50;
 const MAX_FIELD_PREVIEW_LENGTH = 240;
 
 type BindFilter = "ALL" | XfaBindMatch | "MODIFIED";
@@ -102,7 +107,7 @@ const bindingListEl = useTemplateRef<HTMLDivElement>("bindingListEl");
 const mode = ref<"bindings" | "entries" | "xml">("entries");
 const bindQuery = ref("");
 const bindFilter = ref<BindFilter>("ALL");
-const bindPage = ref(1);
+const expandedGroupIds = ref<string[]>([]);
 const entryQuery = ref("");
 const hideEmpty = ref(false);
 const entryPage = ref(1);
@@ -160,16 +165,6 @@ onBeforeUnmount(() => {
   }
 });
 
-interface EffectiveTemplateField {
-  original: XfaTemplateField;
-  modified: boolean;
-  name: string;
-  bindMatch: XfaBindMatch;
-  bindRef: string;
-  dataPattern: string;
-  defaultValue: string;
-}
-
 function toEffective(field: XfaTemplateField): EffectiveTemplateField {
   const draft = props.bindingDraft.get(field.nodePath);
   if (!draft) {
@@ -221,18 +216,42 @@ const filteredTemplateFields = computed(() => {
   });
 });
 
-watch([bindQuery, bindFilter, () => props.xfa], () => {
-  bindPage.value = 1;
-});
-
-const bindPageCount = computed(() =>
-  Math.max(1, Math.ceil(filteredTemplateFields.value.length / BINDINGS_PER_PAGE)),
+const templateTree = computed(() => buildTemplateTree(filteredTemplateFields.value));
+const isFilteringBindings = computed(
+  () => Boolean(bindQuery.value.trim()) || bindFilter.value !== "ALL",
+);
+const effectiveExpandedKeys = computed(() =>
+  isFilteringBindings.value ? templateTree.value.allGroupIds : expandedGroupIds.value,
+);
+const selectedTemplateItem = computed(() =>
+  props.selectedTemplateNodePath
+    ? effectiveFields.value.find(
+        (item) => item.original.nodePath === props.selectedTemplateNodePath,
+      )
+    : undefined,
 );
 
-const visibleTemplateFields = computed(() => {
-  const start = (bindPage.value - 1) * BINDINGS_PER_PAGE;
-  return filteredTemplateFields.value.slice(start, start + BINDINGS_PER_PAGE);
-});
+watch(
+  () => props.xfa,
+  () => {
+    expandedGroupIds.value = buildTemplateTree(effectiveFields.value).defaultExpandedIds;
+  },
+  { immediate: true },
+);
+
+function handleExpandedUpdate(keys: string[]) {
+  if (!isFilteringBindings.value) {
+    expandedGroupIds.value = keys;
+  }
+}
+
+function expandAllGroups() {
+  expandedGroupIds.value = [...templateTree.value.allGroupIds];
+}
+
+function collapseAllGroups() {
+  expandedGroupIds.value = [];
+}
 
 watch(
   () => props.selectedTemplateNodePath,
@@ -241,21 +260,25 @@ watch(
     if (mode.value !== "bindings") {
       mode.value = "bindings";
     }
-    let idx = filteredTemplateFields.value.findIndex((item) => item.original.nodePath === nodePath);
-    if (idx < 0) {
+    const visible = filteredTemplateFields.value.some(
+      (item) => item.original.nodePath === nodePath,
+    );
+    if (!visible) {
       bindQuery.value = "";
       bindFilter.value = "ALL";
       await nextTick();
-      idx = filteredTemplateFields.value.findIndex((item) => item.original.nodePath === nodePath);
     }
-    if (idx >= 0) {
-      bindPage.value = Math.floor(idx / BINDINGS_PER_PAGE) + 1;
-      await nextTick();
-      const targetEl = bindingListEl.value?.querySelector<HTMLElement>(
-        `[data-template-node="${CSS.escape(nodePath)}"]`,
-      );
-      targetEl?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const ancestors = templateTree.value.ancestorMap.get(nodePath) ?? [];
+    if (ancestors.length > 0) {
+      const merged = new Set(expandedGroupIds.value);
+      for (const id of ancestors) merged.add(id);
+      expandedGroupIds.value = [...merged];
     }
+    await nextTick();
+    const targetEl = bindingListEl.value?.querySelector<HTMLElement>(
+      `[data-template-node="${CSS.escape(nodePath)}"]`,
+    );
+    targetEl?.scrollIntoView({ block: "nearest", inline: "nearest" });
   },
 );
 
@@ -340,14 +363,9 @@ function commitTemplateFieldEdit(
   emit("update-binding", original.nodePath, change);
 }
 
-function toggleTemplateCard(item: EffectiveTemplateField) {
-  const isSelected = props.selectedTemplateNodePath === item.original.nodePath;
-  if (isSelected) {
-    emit("select-template", null);
-  } else {
-    emit("select-template", item.original.nodePath);
-    emit("locate-template", item.original);
-  }
+function selectTemplateTreeField(field: EffectiveTemplateField) {
+  emit("select-template", field.original.nodePath);
+  emit("locate-template", field.original);
 }
 
 const sourceOptions = computed(() => {
@@ -731,37 +749,37 @@ function downloadXml() {
                 {{ opt.label }}
               </Button>
             </div>
-            <span class="text-[11px] tabular-nums text-muted-foreground">
-              {{ filteredTemplateFields.length }} / {{ templateFields.length }}
-            </span>
+            <div class="flex items-center gap-1">
+              <Button
+                v-if="templateTree.allGroupIds.length > 0 && !isFilteringBindings"
+                type="button"
+                variant="ghost"
+                size="xs"
+                class="h-6 px-1.5 text-[11px]"
+                title="全部展开"
+                aria-label="全部展开树节点"
+                @click="expandAllGroups"
+              >
+                <ChevronsUpDown class="size-3" />
+              </Button>
+              <Button
+                v-if="templateTree.allGroupIds.length > 0 && !isFilteringBindings"
+                type="button"
+                variant="ghost"
+                size="xs"
+                class="h-6 px-1.5 text-[11px]"
+                title="全部折叠"
+                aria-label="全部折叠树节点"
+                @click="collapseAllGroups"
+              >
+                <ChevronsDownUp class="size-3" />
+              </Button>
+              <span class="text-[11px] tabular-nums text-muted-foreground">
+                {{ filteredTemplateFields.length }} / {{ templateFields.length }}
+              </span>
+            </div>
           </div>
         </div>
-
-        <nav
-          v-if="bindPageCount > 1"
-          class="flex items-center justify-end gap-2 text-xs"
-          aria-label="XFA 模板字段分页"
-        >
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            :disabled="bindPage === 1"
-            @click="bindPage--"
-          >
-            上一页
-          </Button>
-          <span aria-live="polite">{{ bindPage }} / {{ bindPageCount }}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            :disabled="bindPage === bindPageCount"
-            @click="bindPage++"
-          >
-            下一页
-          </Button>
-        </nav>
 
         <InfoNotice
           v-if="templateFields.length === 0"
@@ -775,267 +793,357 @@ function downloadXml() {
           description="当前筛选条件下没有匹配的模板字段。"
         />
 
-        <div
-          v-else
-          ref="bindingListEl"
-          class="divide-y divide-foreground/[0.06] rounded-md border border-foreground/[0.08] bg-background"
-        >
-          <div
-            v-for="item in visibleTemplateFields"
-            :key="item.original.nodePath"
-            :data-template-node="item.original.nodePath"
-            class="transition-colors"
-            :class="{
-              'bg-primary/[0.04]': selectedTemplateNodePath === item.original.nodePath,
-            }"
+        <div v-else ref="bindingListEl" class="space-y-3">
+          <TreeRoot
+            :items="templateTree.roots"
+            :get-key="(node) => node.id"
+            :get-children="(node) => node.children"
+            :expanded="effectiveExpandedKeys"
+            aria-label="XFA 模板层级树"
+            class="min-h-[9rem] overflow-y-auto overscroll-contain rounded-md border border-foreground/[0.08] bg-background p-1.5"
+            :class="selectedTemplateItem ? 'max-h-[min(22rem,42vh)]' : 'max-h-[min(36rem,62vh)]'"
+            @update:expanded="handleExpandedUpdate"
           >
-            <button
-              type="button"
-              class="flex w-full items-start justify-between gap-2 px-3 py-2.5 text-left outline-none hover:bg-card/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              :aria-expanded="selectedTemplateNodePath === item.original.nodePath"
-              @click="toggleTemplateCard(item)"
-            >
-              <div class="min-w-0 flex-1 space-y-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <component
-                    :is="
-                      selectedTemplateNodePath === item.original.nodePath
-                        ? ChevronDown
-                        : ChevronRight
-                    "
-                    class="size-3.5 shrink-0 text-muted-foreground"
-                  />
-                  <span class="text-[13px] font-semibold text-foreground break-words">
-                    {{ item.original.caption || item.name || "未命名字段" }}
-                  </span>
-                  <span
-                    class="rounded bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground ring-1 ring-foreground/[0.08]"
-                  >
-                    {{ uiKindLabels[item.original.uiKind] ?? item.original.uiKind }}
-                  </span>
-                  <span
-                    class="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                    :class="
-                      item.bindMatch === 'dataRef'
-                        ? 'bg-primary/10 text-primary'
-                        : item.bindMatch === 'none'
-                          ? 'bg-muted text-muted-foreground'
-                          : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                    "
-                  >
-                    {{ bindMatchBadgeLabels[item.bindMatch] }}
-                  </span>
-                  <span
-                    v-if="item.modified"
-                    class="inline-block size-2 rounded-full bg-amber-500"
-                    title="已修改"
-                  />
-                </div>
-                <p
-                  v-if="item.original.somPath || item.name"
-                  class="pl-5 font-mono text-[11px] break-all text-muted-foreground"
-                >
-                  {{ item.original.somPath || item.name }}
-                </p>
-                <p
-                  v-if="item.bindMatch === 'dataRef' && item.bindRef"
-                  class="pl-5 font-mono text-[11px] break-all text-primary"
-                >
-                  ref = {{ item.bindRef }}
-                </p>
-              </div>
-            </button>
-
-            <div
-              v-if="selectedTemplateNodePath === item.original.nodePath"
-              class="space-y-3 border-t border-foreground/[0.06] bg-card px-3.5 py-3"
-            >
-              <div
-                class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground"
+            <template #default="{ flattenItems }">
+              <TreeItem
+                v-for="node in flattenItems"
+                :key="node._id"
+                v-bind="node.bind"
+                v-slot="{ isExpanded, handleToggle }"
+                as-child
               >
-                <span>对象属性 · Binding</span>
-                <div class="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    :disabled="locatingPath === (item.original.somPath || item.original.name)"
-                    @click="emit('locate-template', item.original)"
-                  >
-                    <Crosshair class="size-3" />
-                    画布定位
-                  </Button>
-                  <Button
-                    v-if="item.modified && canEditTemplate"
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    :disabled="busy"
-                    @click="emit('update-binding', item.original.nodePath, undefined)"
-                  >
-                    <Undo2 class="size-3" />
-                    重置
-                  </Button>
+                <div
+                  v-if="node.value.kind === 'group'"
+                  role="treeitem"
+                  class="flex cursor-pointer items-center justify-between gap-1.5 rounded-sm py-1 pr-2 text-[12px] text-foreground select-none hover:bg-card/80 focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-ring"
+                  :style="{ paddingLeft: `${(node.level - 1) * 14 + 6}px` }"
+                  @select.prevent="handleToggle()"
+                  @click="handleToggle()"
+                >
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    <ChevronDown
+                      v-if="isExpanded"
+                      class="size-3.5 shrink-0 text-muted-foreground"
+                    />
+                    <ChevronRight v-else class="size-3.5 shrink-0 text-muted-foreground" />
+                    <FolderOpen
+                      v-if="isExpanded"
+                      class="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+                    />
+                    <Folder
+                      v-else
+                      class="size-3.5 shrink-0 text-amber-600/85 dark:text-amber-400/85"
+                    />
+                    <span class="truncate font-mono text-[12px] font-medium">
+                      {{ node.value.label }}
+                    </span>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <span
+                      v-if="node.value.modifiedCount > 0"
+                      class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-amber-800 dark:text-amber-200"
+                    >
+                      <span class="size-1.5 rounded-full bg-amber-500" />
+                      {{ node.value.modifiedCount }}
+                    </span>
+                    <span class="text-[10px] tabular-nums text-muted-foreground">
+                      {{ node.value.fieldCount }}
+                    </span>
+                  </div>
                 </div>
+
+                <div
+                  v-else-if="node.value.field"
+                  role="treeitem"
+                  :data-template-node="node.value.field.original.nodePath"
+                  :aria-selected="selectedTemplateNodePath === node.value.field.original.nodePath"
+                  :title="node.value.field.original.somPath || node.value.field.name"
+                  class="flex cursor-pointer items-center justify-between gap-2 rounded-sm py-1.5 pr-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-ring"
+                  :style="{ paddingLeft: `${(node.level - 1) * 14 + 12}px` }"
+                  :class="
+                    selectedTemplateNodePath === node.value.field.original.nodePath
+                      ? 'bg-primary/10 ring-1 ring-inset ring-primary/35'
+                      : 'hover:bg-card/80'
+                  "
+                  @select.prevent="selectTemplateTreeField(node.value.field)"
+                  @click="selectTemplateTreeField(node.value.field)"
+                >
+                  <div class="min-w-0 flex-1 space-y-0.5">
+                    <div class="flex items-center gap-1.5">
+                      <span class="truncate text-[12px] font-medium text-foreground">
+                        {{
+                          node.value.field.original.caption || node.value.field.name || "未命名字段"
+                        }}
+                      </span>
+                      <span
+                        v-if="node.value.field.modified"
+                        class="size-1.5 shrink-0 rounded-full bg-amber-500"
+                        title="已修改"
+                      />
+                    </div>
+                    <p
+                      v-if="node.value.field.bindMatch === 'dataRef' && node.value.field.bindRef"
+                      class="truncate font-mono text-[10px] text-primary"
+                    >
+                      ref={{ node.value.field.bindRef }}
+                    </p>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <span
+                      class="rounded bg-card px-1 py-0.5 text-[10px] text-muted-foreground ring-1 ring-foreground/[0.08]"
+                    >
+                      {{
+                        uiKindLabels[node.value.field.original.uiKind] ??
+                        node.value.field.original.uiKind
+                      }}
+                    </span>
+                    <span
+                      class="rounded px-1 py-0.5 text-[10px] font-medium"
+                      :class="
+                        node.value.field.bindMatch === 'dataRef'
+                          ? 'bg-primary/10 text-primary'
+                          : node.value.field.bindMatch === 'none'
+                            ? 'bg-muted text-muted-foreground'
+                            : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                      "
+                    >
+                      {{ bindMatchBadgeLabels[node.value.field.bindMatch] }}
+                    </span>
+                  </div>
+                </div>
+              </TreeItem>
+            </template>
+          </TreeRoot>
+
+          <div
+            v-if="selectedTemplateItem"
+            class="space-y-3 rounded-md border border-foreground/[0.08] bg-card p-3.5"
+          >
+            <div
+              class="flex items-start justify-between gap-2 border-b border-foreground/[0.06] pb-2.5"
+            >
+              <div class="min-w-0 space-y-0.5">
+                <p class="truncate text-[13px] font-semibold text-foreground">
+                  {{
+                    selectedTemplateItem.original.caption ||
+                    selectedTemplateItem.name ||
+                    "未命名字段"
+                  }}
+                </p>
+                <p class="font-mono text-[10px] break-all text-muted-foreground">
+                  {{
+                    selectedTemplateItem.original.somPath ||
+                    selectedTemplateItem.name ||
+                    "对象属性 · Binding"
+                  }}
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  :disabled="
+                    locatingPath ===
+                    (selectedTemplateItem.original.somPath || selectedTemplateItem.original.name)
+                  "
+                  @click="emit('locate-template', selectedTemplateItem.original)"
+                >
+                  <Crosshair class="size-3" />
+                  定位
+                </Button>
+                <Button
+                  v-if="selectedTemplateItem.modified && canEditTemplate"
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  :disabled="busy"
+                  @click="emit('update-binding', selectedTemplateItem.original.nodePath, undefined)"
+                >
+                  <Undo2 class="size-3" />
+                  重置
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  class="size-6"
+                  aria-label="收起属性面板"
+                  @click="emit('select-template', null)"
+                >
+                  <X class="size-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            <fieldset :disabled="!canEditTemplate || busy" class="m-0 space-y-2.5 border-0 p-0">
+              <div class="space-y-1">
+                <label
+                  :for="`xfa-name-${selectedTemplateItem.original.nodePath}`"
+                  class="block text-[11px] font-medium text-foreground"
+                >
+                  字段名称 (Name)
+                </label>
+                <input
+                  :id="`xfa-name-${selectedTemplateItem.original.nodePath}`"
+                  type="text"
+                  :value="selectedTemplateItem.name"
+                  placeholder="留空表示匿名字段"
+                  class="h-8 w-full rounded-sm border border-input bg-background px-2.5 font-mono text-[12px] text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-60"
+                  @input="
+                    commitTemplateFieldEdit(selectedTemplateItem, {
+                      name: ($event.target as HTMLInputElement).value,
+                    })
+                  "
+                />
+                <p
+                  v-if="validateFieldName(selectedTemplateItem.name)"
+                  class="text-[11px] text-destructive"
+                >
+                  {{ validateFieldName(selectedTemplateItem.name) }}
+                </p>
+                <p
+                  v-else-if="selectedTemplateItem.name !== selectedTemplateItem.original.name"
+                  class="text-[11px] text-muted-foreground"
+                >
+                  原名称：<code>{{ selectedTemplateItem.original.name || "（空）" }}</code>
+                </p>
               </div>
 
-              <fieldset :disabled="!canEditTemplate || busy" class="m-0 space-y-2.5 border-0 p-0">
-                <div class="space-y-1">
-                  <label
-                    :for="`xfa-name-${item.original.nodePath}`"
-                    class="block text-[11px] font-medium text-foreground"
-                  >
-                    字段名称 (Name)
-                  </label>
-                  <input
-                    :id="`xfa-name-${item.original.nodePath}`"
-                    type="text"
-                    :value="item.name"
-                    placeholder="留空表示匿名字段"
-                    class="h-8 w-full rounded-sm border border-input bg-background px-2.5 font-mono text-[12px] text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-60"
-                    @input="
-                      commitTemplateFieldEdit(item, {
-                        name: ($event.target as HTMLInputElement).value,
+              <div class="space-y-1">
+                <label class="block text-[11px] font-medium text-foreground">
+                  数据绑定 (Data Binding)
+                </label>
+                <Select
+                  :model-value="selectedTemplateItem.bindMatch"
+                  :disabled="!canEditTemplate || busy"
+                  @update:model-value="
+                    (val) =>
+                      selectedTemplateItem &&
+                      commitTemplateFieldEdit(selectedTemplateItem, {
+                        bindMatch: String(val) as XfaBindMatch,
                       })
-                    "
-                  />
-                  <p v-if="validateFieldName(item.name)" class="text-[11px] text-destructive">
-                    {{ validateFieldName(item.name) }}
-                  </p>
-                  <p
-                    v-else-if="item.name !== item.original.name"
-                    class="text-[11px] text-muted-foreground"
-                  >
-                    原名称：<code>{{ item.original.name || "（空）" }}</code>
-                  </p>
-                </div>
+                  "
+                >
+                  <SelectTrigger class="h-8 w-full bg-background text-[12px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem
+                      v-for="modeKey in ['once', 'dataRef', 'global', 'none'] as const"
+                      :key="modeKey"
+                      :value="modeKey"
+                      class="text-[12px]"
+                    >
+                      {{ bindMatchLabels[modeKey] }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
-                <div class="space-y-1">
-                  <label class="block text-[11px] font-medium text-foreground">
-                    数据绑定 (Data Binding)
-                  </label>
+              <div v-if="selectedTemplateItem.bindMatch === 'dataRef'" class="space-y-1.5">
+                <label
+                  :for="`xfa-ref-${selectedTemplateItem.original.nodePath}`"
+                  class="block text-[11px] font-medium text-foreground"
+                >
+                  数据引用路径 (Binding Ref)
+                </label>
+                <input
+                  :id="`xfa-ref-${selectedTemplateItem.original.nodePath}`"
+                  type="text"
+                  :value="selectedTemplateItem.bindRef"
+                  placeholder="例如 $.Header.TaxpayerName"
+                  class="h-8 w-full rounded-sm border border-input bg-background px-2.5 font-mono text-[12px] text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-60"
+                  @input="
+                    commitTemplateFieldEdit(selectedTemplateItem, {
+                      bindRef: ($event.target as HTMLInputElement).value,
+                    })
+                  "
+                />
+                <p v-if="!selectedTemplateItem.bindRef.trim()" class="text-[11px] text-destructive">
+                  数据引用模式下必须填写绑定路径。
+                </p>
+
+                <div v-if="uniqueDataRefSuggestions.length > 0 && canEditTemplate" class="pt-0.5">
                   <Select
-                    :model-value="item.bindMatch"
-                    :disabled="!canEditTemplate || busy"
+                    :disabled="busy"
                     @update:model-value="
                       (val) =>
-                        commitTemplateFieldEdit(item, {
-                          bindMatch: String(val) as XfaBindMatch,
+                        selectedTemplateItem &&
+                        commitTemplateFieldEdit(selectedTemplateItem, {
+                          bindRef: String(val),
                         })
                     "
                   >
-                    <SelectTrigger class="h-8 w-full bg-background text-[12px]">
-                      <SelectValue />
+                    <SelectTrigger
+                      class="h-7 w-full bg-background text-[11px] text-muted-foreground"
+                    >
+                      <SelectValue placeholder="从数据视图选择已有数据路径…" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem
-                        v-for="modeKey in ['once', 'dataRef', 'global', 'none'] as const"
-                        :key="modeKey"
-                        :value="modeKey"
-                        class="text-[12px]"
+                        v-for="sug in uniqueDataRefSuggestions"
+                        :key="sug.ref"
+                        :value="sug.ref"
+                        class="font-mono text-[11px]"
                       >
-                        {{ bindMatchLabels[modeKey] }}
+                        {{ sug.ref }}{{ sug.preview ? ` (${sug.preview})` : "" }}
                       </SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
+              </div>
 
-                <div v-if="item.bindMatch === 'dataRef'" class="space-y-1.5">
-                  <label
-                    :for="`xfa-ref-${item.original.nodePath}`"
-                    class="block text-[11px] font-medium text-foreground"
-                  >
-                    数据引用路径 (Binding Ref)
-                  </label>
-                  <input
-                    :id="`xfa-ref-${item.original.nodePath}`"
-                    type="text"
-                    :value="item.bindRef"
-                    placeholder="例如 $.Header.TaxpayerName"
-                    class="h-8 w-full rounded-sm border border-input bg-background px-2.5 font-mono text-[12px] text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-60"
-                    @input="
-                      commitTemplateFieldEdit(item, {
-                        bindRef: ($event.target as HTMLInputElement).value,
-                      })
-                    "
-                  />
-                  <p v-if="!item.bindRef.trim()" class="text-[11px] text-destructive">
-                    数据引用模式下必须填写绑定路径。
-                  </p>
+              <div v-if="selectedTemplateItem.bindMatch !== 'none'" class="space-y-1">
+                <label
+                  :for="`xfa-pattern-${selectedTemplateItem.original.nodePath}`"
+                  class="block text-[11px] font-medium text-foreground"
+                >
+                  数据格式掩码 (Data Pattern)
+                </label>
+                <input
+                  :id="`xfa-pattern-${selectedTemplateItem.original.nodePath}`"
+                  type="text"
+                  :value="selectedTemplateItem.dataPattern"
+                  placeholder="可选，如 date{YYYY-MM-DD} 或 num{z,zz9.99}"
+                  class="h-8 w-full rounded-sm border border-input bg-background px-2.5 font-mono text-[12px] text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-60"
+                  @input="
+                    commitTemplateFieldEdit(selectedTemplateItem, {
+                      dataPattern: ($event.target as HTMLInputElement).value,
+                    })
+                  "
+                />
+              </div>
 
-                  <div v-if="uniqueDataRefSuggestions.length > 0 && canEditTemplate" class="pt-0.5">
-                    <Select
-                      :disabled="busy"
-                      @update:model-value="
-                        (val) =>
-                          commitTemplateFieldEdit(item, {
-                            bindRef: String(val),
-                          })
-                      "
-                    >
-                      <SelectTrigger
-                        class="h-7 w-full bg-background text-[11px] text-muted-foreground"
-                      >
-                        <SelectValue placeholder="从数据视图选择已有数据路径…" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem
-                          v-for="sug in uniqueDataRefSuggestions"
-                          :key="sug.ref"
-                          :value="sug.ref"
-                          class="font-mono text-[11px]"
-                        >
-                          {{ sug.ref }}{{ sug.preview ? ` (${sug.preview})` : "" }}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div v-if="item.bindMatch !== 'none'" class="space-y-1">
-                  <label
-                    :for="`xfa-pattern-${item.original.nodePath}`"
-                    class="block text-[11px] font-medium text-foreground"
-                  >
-                    数据格式掩码 (Data Pattern)
-                  </label>
-                  <input
-                    :id="`xfa-pattern-${item.original.nodePath}`"
-                    type="text"
-                    :value="item.dataPattern"
-                    placeholder="可选，如 date{YYYY-MM-DD} 或 num{z,zz9.99}"
-                    class="h-8 w-full rounded-sm border border-input bg-background px-2.5 font-mono text-[12px] text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-60"
-                    @input="
-                      commitTemplateFieldEdit(item, {
-                        dataPattern: ($event.target as HTMLInputElement).value,
-                      })
-                    "
-                  />
-                </div>
-
-                <div v-if="item.original.editableValue" class="space-y-1">
-                  <label
-                    :for="`xfa-default-${item.original.nodePath}`"
-                    class="block text-[11px] font-medium text-foreground"
-                  >
-                    模板默认值 (Default Value)
-                  </label>
-                  <input
-                    :id="`xfa-default-${item.original.nodePath}`"
-                    type="text"
-                    :value="item.defaultValue"
-                    placeholder="为空表示不设默认值"
-                    class="h-8 w-full rounded-sm border border-input bg-background px-2.5 text-[12px] text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-60"
-                    @input="
-                      commitTemplateFieldEdit(item, {
-                        defaultValue: ($event.target as HTMLInputElement).value,
-                      })
-                    "
-                  />
-                </div>
-              </fieldset>
-            </div>
+              <div v-if="selectedTemplateItem.original.editableValue" class="space-y-1">
+                <label
+                  :for="`xfa-default-${selectedTemplateItem.original.nodePath}`"
+                  class="block text-[11px] font-medium text-foreground"
+                >
+                  模板默认值 (Default Value)
+                </label>
+                <input
+                  :id="`xfa-default-${selectedTemplateItem.original.nodePath}`"
+                  type="text"
+                  :value="selectedTemplateItem.defaultValue"
+                  placeholder="为空表示不设默认值"
+                  class="h-8 w-full rounded-sm border border-input bg-background px-2.5 text-[12px] text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-60"
+                  @input="
+                    commitTemplateFieldEdit(selectedTemplateItem, {
+                      defaultValue: ($event.target as HTMLInputElement).value,
+                    })
+                  "
+                />
+              </div>
+            </fieldset>
           </div>
+
+          <p
+            v-else
+            class="rounded-md border border-dashed border-input px-3 py-3 text-center text-[11px] text-muted-foreground"
+          >
+            点击上方层次树中的字段或左侧画布上的控件，即可查看和编辑其绑定属性。
+          </p>
         </div>
       </template>
 
