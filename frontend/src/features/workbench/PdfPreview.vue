@@ -99,6 +99,7 @@ let destroying = Promise.resolve();
 let lastEmittedPage: number | undefined;
 let suppressScrollSyncUntil = 0;
 let scrollRaf = 0;
+let railTransitionUntil = 0;
 
 watch(
   () => props.placementEnabled,
@@ -118,8 +119,23 @@ watch(
   scrollArea,
   (element, _, onCleanup) => {
     if (!element) return;
+    let resizeTimer = 0;
     const resize = new ResizeObserver(([entry]) => {
-      width.value = entry?.contentRect.width ?? 0;
+      const nextWidth = entry?.contentRect.width ?? 0;
+      if (resizeTimer) {
+        window.clearTimeout(resizeTimer);
+        resizeTimer = 0;
+      }
+      if (width.value === 0 || nextWidth === 0) {
+        width.value = nextWidth;
+        return;
+      }
+      const remaining = railTransitionUntil - performance.now();
+      const delay = remaining > 0 ? remaining : 80;
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = 0;
+        width.value = nextWidth;
+      }, delay);
     });
     resize.observe(element);
 
@@ -181,6 +197,10 @@ watch(
     element.addEventListener("wheel", handleWheel, { passive: false });
 
     onCleanup(() => {
+      if (resizeTimer) {
+        window.clearTimeout(resizeTimer);
+        resizeTimer = 0;
+      }
       resize.disconnect();
       visibility.disconnect();
       observer.disconnect();
@@ -365,6 +385,17 @@ function jumpToPage(targetPage: number) {
   }
   lastEmittedPage = undefined;
   emit("page", targetPage);
+}
+
+function toggleThumbnails() {
+  thumbnailsOpen.value = !thumbnailsOpen.value;
+  if (
+    typeof window !== "undefined" &&
+    window.matchMedia("(min-width: 961px)").matches &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    railTransitionUntil = performance.now() + 290;
+  }
 }
 
 function handleSelectThumbnail(targetPage: number) {
@@ -634,7 +665,7 @@ function updateZoom(value: unknown) {
         :active-page="pageNumber"
         :open="thumbnailsOpen"
         @select="handleSelectThumbnail"
-        @toggle="thumbnailsOpen = !thumbnailsOpen"
+        @toggle="toggleThumbnails"
         @close="thumbnailsOpen = false"
       />
 
