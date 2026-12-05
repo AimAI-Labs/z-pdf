@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { ChevronLeft, ChevronRight, Crosshair, X } from "@lucide/vue";
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { SignaturePlacement } from "./api";
 import {
   loadDocument,
@@ -15,7 +25,8 @@ interface Marker {
 }
 
 const props = defineProps<{
-  source: string;
+  bytes: Uint8Array;
+  snapshotKey: string;
   pageNumber: number;
   pageCount: number;
   markers: readonly Marker[];
@@ -31,8 +42,9 @@ const emit = defineEmits<{
 
 const scrollArea = useTemplateRef<HTMLElement>("scrollArea");
 const paper = useTemplateRef<HTMLElement>("paper");
-const placementToggle = useTemplateRef<HTMLButtonElement>("placementToggle");
-const coordinateDetails = useTemplateRef<HTMLDetailsElement>("coordinateDetails");
+const placementToggle = ref<HTMLButtonElement | null>(null);
+const coordinateForm = useTemplateRef<HTMLFormElement>("coordinateForm");
+const coordinateOpen = ref(false);
 const showPage = ref(false);
 const width = ref(0);
 const zoom = ref(1);
@@ -50,6 +62,7 @@ let destroying = Promise.resolve();
 watch([() => props.pageNumber, () => props.placementEnabled], () => {
   stopPicking();
   placementError.value = "";
+  coordinateOpen.value = false;
 });
 
 watch(
@@ -73,10 +86,11 @@ watch(
 );
 
 watch(
-  () => props.source,
-  (source, _, onCleanup) => {
+  () => props.snapshotKey,
+  (_, __, onCleanup) => {
     pdfDocument.value = undefined;
     loadError.value = "";
+    const bytes = props.bytes;
     let cancelled = false;
     let task: LoadingTask | undefined;
     onCleanup(() => {
@@ -89,11 +103,11 @@ watch(
         await destroying;
         const pdf = await loadPdfModule();
         if (cancelled) return;
-        task = loadDocument(pdf, source);
+        task = loadDocument(pdf, bytes);
         const loaded = await task.promise;
         if (!cancelled) pdfDocument.value = loaded;
       } catch {
-        if (!cancelled) loadError.value = "PDF 加载失败。请检查文档权限或同源预览资源。";
+        if (!cancelled) loadError.value = "PDF 加载失败。请检查文件完整性或同源预览资源。";
       }
     })();
   },
@@ -279,11 +293,10 @@ function selectCorner(event: MouseEvent) {
   const bounds = paper.value?.getBoundingClientRect();
   if (!view || !bounds || !bounds.width || !bounds.height || !pageReady.value) return;
   if (event.detail === 0) {
-    const details = coordinateDetails.value;
-    if (details) {
-      details.open = true;
-      details.querySelector("input")?.focus();
-    }
+    coordinateOpen.value = true;
+    void nextTick(() => {
+      coordinateForm.value?.querySelector("input")?.focus();
+    });
     return;
   }
 
@@ -325,22 +338,37 @@ function selectMarker(marker: Marker, event: MouseEvent) {
   }
   emit("field", marker.name);
 }
+
+function updateZoom(value: unknown) {
+  const parsed = Number(value);
+  if (Number.isFinite(parsed) && parsed > 0) zoom.value = parsed;
+}
 </script>
 
 <template>
-  <section class="preview" aria-label="PDF 预览">
-    <div class="preview-toolbar">
-      <div class="pagination">
-        <button type="button" :disabled="pageNumber <= 1" @click="emit('page', pageNumber - 1)">
+  <section class="min-w-0" aria-label="PDF 预览">
+    <div
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2.5"
+    >
+      <div class="flex items-center gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="pageNumber <= 1"
+          @click="emit('page', pageNumber - 1)"
+        >
+          <ChevronLeft class="size-3.5" />
           上一页
-        </button>
-        <label class="page-number">
+        </Button>
+        <label class="flex items-center gap-1.5 text-sm text-muted-foreground">
           <span class="sr-only">页码</span>
           <input
             type="number"
             min="1"
             :max="pageCount"
             :value="pageNumber"
+            class="h-7.5 w-14 rounded-md border border-input bg-card px-2 text-center text-sm text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
             @change="
               (event) => {
                 const input = event.target as HTMLInputElement;
@@ -353,76 +381,134 @@ function selectMarker(marker: Marker, event: MouseEvent) {
           />
           <span aria-hidden="true">/ {{ pageCount }}</span>
         </label>
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           :disabled="pageNumber >= pageCount"
           @click="emit('page', pageNumber + 1)"
         >
           下一页
-        </button>
+          <ChevronRight class="size-3.5" />
+        </Button>
       </div>
-      <label class="magnification"
-        >缩放
-        <select v-model.number="zoom">
-          <option :value="0.75">75%</option>
-          <option :value="1">适合宽度</option>
-          <option :value="1.25">125%</option>
-          <option :value="1.5">150%</option>
-          <option :value="2">200%</option>
-        </select>
-      </label>
+
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-medium text-muted-foreground">缩放</span>
+        <Select :model-value="String(zoom)" @update:model-value="updateZoom">
+          <SelectTrigger class="h-7.5 w-28 text-xs" aria-label="缩放比例">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="0.75">75%</SelectItem>
+            <SelectItem value="1">适合宽度</SelectItem>
+            <SelectItem value="1.25">125%</SelectItem>
+            <SelectItem value="1.5">150%</SelectItem>
+            <SelectItem value="2">200%</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
     </div>
-    <div v-if="placementEnabled" class="placement-controls">
-      <div class="placement-actions">
+
+    <div v-if="placementEnabled" class="grid gap-2 border-b border-border bg-muted/30 px-3 py-2.5">
+      <div class="flex flex-wrap items-center gap-2">
         <button
           ref="placementToggle"
           type="button"
           :aria-pressed="picking"
           :disabled="!pageReady"
+          class="inline-flex h-7.5 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-[color,background-color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
+          :class="
+            picking
+              ? 'border-primary bg-primary text-primary-foreground shadow-xs'
+              : 'border-input bg-card text-foreground shadow-2xs hover:bg-accent'
+          "
           @click="togglePicking"
         >
+          <Crosshair class="size-3.5" />
           在预览中选择章位
         </button>
-        <button
+        <Button
           v-if="placement"
           type="button"
+          variant="ghost"
+          size="sm"
           @click="
             stopPicking();
             emit('placement', undefined);
           "
         >
+          <X class="size-3.5" />
           清除章位
-        </button>
-        <span v-if="placement" role="status">章位在第 {{ placement.pageIndex + 1 }} 页</span>
+        </Button>
+        <span v-if="placement" class="text-xs font-medium text-muted-foreground" role="status">
+          章位在第 {{ placement.pageIndex + 1 }} 页
+        </span>
       </div>
-      <p v-if="picking" role="status">
+
+      <p v-if="picking" class="text-xs text-primary" role="status">
         {{ firstCorner ? "请选择矩形的另一个角。" : "请在当前页选择矩形的第一个角。" }}
       </p>
-      <p v-if="placementError" role="alert">{{ placementError }}</p>
-      <details v-if="viewport" :key="pageNumber" ref="coordinateDetails">
-        <summary>输入当前页的 PDF 坐标</summary>
-        <form class="placement-coordinates" @submit.prevent="enterCoordinates">
-          <label v-for="(label, index) in coordinateLabels" :key="label">
-            {{ label }}
-            <input
-              :name="String(index)"
-              type="number"
-              step="any"
-              required
-              :value="pagePlacement?.rect[index]"
+      <p v-if="placementError" class="text-xs text-destructive" role="alert">
+        {{ placementError }}
+      </p>
+
+      <Collapsible v-if="viewport" :key="pageNumber" v-model:open="coordinateOpen">
+        <CollapsibleTrigger as-child>
+          <button
+            type="button"
+            class="group inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 rounded"
+          >
+            <ChevronRight
+              class="size-3.5 transition-transform duration-200 group-data-[state=open]:rotate-90 motion-reduce:transition-none"
             />
-          </label>
-          <button type="submit" :disabled="!pageReady">应用章位</button>
-        </form>
-      </details>
+            输入当前页的 PDF 坐标
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <form
+            ref="coordinateForm"
+            class="mt-2 flex flex-wrap items-end gap-2 pt-0.5"
+            @submit.prevent="enterCoordinates"
+          >
+            <label
+              v-for="(label, index) in coordinateLabels"
+              :key="label"
+              class="grid gap-1 text-xs text-muted-foreground"
+            >
+              {{ label }}
+              <input
+                :name="String(index)"
+                type="number"
+                step="any"
+                required
+                :value="pagePlacement?.rect[index]"
+                class="h-7.5 w-24 rounded-md border border-input bg-card px-2 text-xs text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
+              />
+            </label>
+            <Button type="submit" size="sm" variant="secondary" :disabled="!pageReady">
+              应用章位
+            </Button>
+          </form>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
-    <div ref="scrollArea" class="preview-area" tabindex="0" aria-label="可滚动的 PDF 页面">
-      <p v-if="loadError || renderError" class="preview-message" role="status">
+
+    <div
+      ref="scrollArea"
+      class="preview-area bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+      tabindex="0"
+      aria-label="可滚动的 PDF 页面"
+    >
+      <p v-if="loadError || renderError" class="m-1 text-sm text-muted-foreground" role="status">
         {{ loadError || renderError }}
       </p>
-      <p v-else-if="!viewport" class="preview-message" role="status">正在加载 PDF…</p>
+      <p v-else-if="!viewport" class="m-1 text-sm text-muted-foreground" role="status">
+        正在加载 PDF…
+      </p>
+      <!-- PDF 图层与章位坐标遵循红线：禁止任何位移动画或缩放过渡 -->
       <div
-        class="preview-page"
+        class="preview-page shadow-sm ring-1 ring-slate-950/8"
         :style="viewport ? { width: viewport.width + 'px', height: viewport.height + 'px' } : {}"
       >
         <div ref="paper" class="preview-paper"></div>
@@ -464,36 +550,11 @@ function selectMarker(marker: Marker, event: MouseEvent) {
 </template>
 
 <style scoped>
-.preview {
-  min-width: 0;
-}
-.preview-toolbar,
-.pagination,
-.page-number,
-.magnification {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-.preview-toolbar {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  padding: 0.65rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-.page-number input {
-  width: 4rem;
-}
 .preview-area {
   min-height: 22rem;
   height: min(68vh, 54rem);
   overflow: auto;
-  background: var(--surface-subtle);
-  padding: 12px;
-}
-.preview-message {
-  margin: 0.25rem;
+  padding: 14px;
 }
 .preview-page {
   position: relative;
@@ -553,37 +614,18 @@ function selectMarker(marker: Marker, event: MouseEvent) {
   position: absolute;
   padding: 0;
   pointer-events: auto;
-  border: 1px solid rgb(29 78 216 / 50%);
+  border: 1px solid rgb(29 78 216 / 45%);
   border-radius: 0;
   background: transparent;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
 }
 .marker-layer button:hover,
 .marker-layer button.selected,
 .marker-layer button:focus-visible {
-  border-color: var(--accent);
-  background: rgb(37 99 235 / 14%);
-}
-.placement-controls {
-  display: grid;
-  gap: 0.5rem;
-  padding: 0.65rem;
-  border-bottom: 1px solid var(--border);
-}
-.placement-controls p {
-  margin: 0;
-}
-.placement-actions,
-.placement-coordinates {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 0.5rem;
-}
-.placement-coordinates label {
-  display: grid;
-}
-.placement-coordinates input {
-  width: 7rem;
+  border-color: var(--primary);
+  background: rgb(37 99 235 / 15%);
 }
 .signature-placement,
 .placement-corner,

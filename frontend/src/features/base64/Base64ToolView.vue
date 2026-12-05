@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { Check, Copy, Download, FileCode2, FileDown, Trash2 } from "@lucide/vue";
 import { onMounted, onUnmounted, ref } from "vue";
-import StatusBadge from "../../components/ui/StatusBadge.vue";
+import StatusBadge from "@/components/ui/StatusBadge.vue";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { decodePdf, encodePdf, maxInputLength, maxPdfBytes } from "./pdfBase64";
 
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -9,10 +11,12 @@ const hasFile = ref(false);
 const hasText = ref(false);
 const dataUrl = ref(false);
 const reading = ref(false);
+const copied = ref(false);
 const downloadUrl = ref("");
 const status = ref("");
 const error = ref("");
 let reader: FileReader | null = null;
+let copyTimer: number | undefined;
 let revision = 0;
 
 function resetResult() {
@@ -20,6 +24,8 @@ function resetResult() {
   reader?.abort();
   reader = null;
   reading.value = false;
+  copied.value = false;
+  window.clearTimeout(copyTimer);
   if (downloadUrl.value) {
     URL.revokeObjectURL(downloadUrl.value);
     downloadUrl.value = "";
@@ -129,6 +135,11 @@ async function copyText() {
     await navigator.clipboard.writeText(input.value);
     if (current === revision) {
       status.value = "已复制到剪贴板。";
+      copied.value = true;
+      window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => {
+        copied.value = false;
+      }, 1800);
     }
   } catch {
     if (current === revision) {
@@ -167,125 +178,111 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="tool-card" aria-labelledby="base64-title">
-    <header class="tool-header">
-      <h1 id="base64-title">本地 PDF ⇄ Base64 工具</h1>
+  <section
+    class="grid gap-4 rounded-xl border border-border bg-card p-6 shadow-xs"
+    aria-labelledby="base64-title"
+  >
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div class="space-y-1">
+        <h1 id="base64-title" class="text-lg font-semibold tracking-tight text-foreground">
+          本地 PDF ⇄ Base64 工具
+        </h1>
+        <p class="text-sm text-muted-foreground">
+          支持纯 Base64 和 PDF Data URL，PDF 上限为 8 MiB。
+        </p>
+      </div>
       <StatusBadge tone="ok">仅在当前浏览器处理</StatusBadge>
     </header>
-    <p class="description">支持纯 Base64 和 PDF Data URL，PDF 上限为 8 MiB。</p>
 
-    <div class="file-controls">
-      <label for="base64-file">选择 PDF 文件</label>
+    <div
+      class="flex flex-wrap items-center gap-3 rounded-lg border border-border/80 bg-muted/40 p-3.5"
+    >
+      <label for="base64-file" class="text-sm font-medium text-foreground">选择 PDF 文件</label>
       <input
         id="base64-file"
         ref="fileInput"
         type="file"
         accept="application/pdf,.pdf"
+        class="max-w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border file:border-input file:bg-card file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-foreground file:transition-colors file:duration-150 hover:file:bg-accent"
         @change="fileChanged"
       />
-      <label class="format-control">
-        <input v-model="dataUrl" type="checkbox" :disabled="reading" />
+      <label
+        class="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground select-none"
+      >
+        <input
+          v-model="dataUrl"
+          type="checkbox"
+          :disabled="reading"
+          class="size-4 rounded border-input accent-primary transition-colors"
+        />
         输出 PDF Data URL
       </label>
-      <button type="button" :disabled="!hasFile || reading" @click="encodeFile">
+      <Button type="button" variant="default" :disabled="!hasFile || reading" @click="encodeFile">
+        <FileCode2 class="size-4" />
         编码为 Base64
-      </button>
+      </Button>
     </div>
 
-    <label for="base64-text">Base64 文本</label>
-    <textarea
-      id="base64-text"
-      ref="textInput"
-      rows="8"
-      spellcheck="false"
-      autocomplete="off"
-      autocapitalize="off"
-      wrap="off"
-      @input="textChanged"
-      @paste="checkPaste"
-    ></textarea>
-
-    <div class="text-controls">
-      <button type="button" :disabled="reading" @click="decodeText">解码为 PDF</button>
-      <button type="button" :disabled="!hasText" @click="copyText">复制文本</button>
-      <a v-if="downloadUrl" :href="downloadUrl" download="decoded.pdf">保存 PDF</a>
-      <button type="button" @click="clear">清空</button>
+    <div class="grid gap-2">
+      <label for="base64-text" class="text-sm font-medium text-foreground">Base64 文本</label>
+      <textarea
+        id="base64-text"
+        ref="textInput"
+        rows="8"
+        spellcheck="false"
+        autocomplete="off"
+        autocapitalize="off"
+        wrap="off"
+        class="w-full min-w-0 resize-y rounded-lg border border-input bg-muted/35 p-3 font-mono text-xs text-foreground shadow-2xs transition-[border-color,box-shadow,background-color] duration-150 focus:bg-card focus:outline-none focus:ring-2 focus:ring-ring/60"
+        @input="textChanged"
+        @paste="checkPaste"
+      ></textarea>
     </div>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-if="reading || status" class="description" role="status">
-      {{ reading ? "正在读取 PDF 文件…" : status }}
-    </p>
+
+    <div class="flex flex-wrap items-center gap-2.5">
+      <Button type="button" variant="default" :disabled="reading" @click="decodeText">
+        <FileDown class="size-4" />
+        解码为 PDF
+      </Button>
+      <Button type="button" variant="outline" :disabled="!hasText" @click="copyText">
+        <Check v-if="copied" class="size-4 text-emerald-600" />
+        <Copy v-else class="size-4" />
+        {{ copied ? "已复制" : "复制文本" }}
+      </Button>
+      <Transition name="fade-soft">
+        <a
+          v-if="downloadUrl"
+          :href="downloadUrl"
+          download="decoded.pdf"
+          :class="buttonVariants({ variant: 'secondary' })"
+        >
+          <Download class="size-4" />
+          保存 PDF
+        </a>
+      </Transition>
+      <Button type="button" variant="ghost" @click="clear">
+        <Trash2 class="size-4" />
+        清空
+      </Button>
+    </div>
+
+    <Transition name="fade-soft">
+      <p
+        v-if="error"
+        class="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-sm text-destructive"
+        role="alert"
+      >
+        {{ error }}
+      </p>
+    </Transition>
+    <Transition name="fade-soft">
+      <p
+        v-if="reading || status"
+        class="rounded-lg border border-border bg-muted/50 px-3.5 py-2 text-sm text-muted-foreground"
+        role="status"
+      >
+        {{ reading ? "正在读取 PDF 文件…" : status }}
+      </p>
+    </Transition>
   </section>
 </template>
-
-<style scoped>
-.tool-card {
-  display: grid;
-  gap: 0.75rem;
-  padding: 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-}
-
-.tool-header,
-.file-controls,
-.text-controls,
-.format-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.tool-header {
-  justify-content: space-between;
-}
-
-.tool-header h1 {
-  margin: 0;
-  font-size: 1.2rem;
-}
-
-.description,
-.error {
-  margin: 0;
-}
-
-.description {
-  color: var(--text-secondary);
-}
-
-.error {
-  color: #991b1b;
-}
-
-input[type="file"] {
-  max-inline-size: 100%;
-}
-
-textarea {
-  inline-size: 100%;
-  min-inline-size: 0;
-  padding: 0.65rem;
-  resize: vertical;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text-primary);
-  background: var(--surface-subtle);
-}
-
-button,
-.text-controls a {
-  padding: 0.4rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--accent);
-  font: inherit;
-}
-
-button:disabled {
-  color: var(--text-secondary);
-}
-</style>

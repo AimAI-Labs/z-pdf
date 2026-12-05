@@ -1,28 +1,34 @@
 <script setup lang="ts">
+import {
+  ChevronRight,
+  Download,
+  FileText,
+  Filter,
+  SlidersHorizontal,
+  Stamp,
+  Upload,
+} from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
+import StatusBadge from "@/components/ui/StatusBadge.vue";
 import {
+  AlertDialog,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
-  AlertDialogOverlay,
-  AlertDialogPortal,
-  AlertDialogRoot,
   AlertDialogTitle,
-} from "reka-ui";
+} from "@/components/ui/alert-dialog";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
-  TabsContent,
-  TabsList,
-  TabsRoot,
-  TabsTrigger,
-} from "@animate-ui/vue/primitives/reka-ui/tabs";
-import {
-  PopoverContent,
-  PopoverPortal,
-  PopoverRoot,
-  PopoverTrigger,
-} from "@animate-ui/vue/primitives/reka-ui/popover";
-import StatusBadge from "../../components/ui/StatusBadge.vue";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import FieldEditor from "./FieldEditor.vue";
 import PdfPreview from "./PdfPreview.vue";
 import SigningPanel from "./SigningPanel.vue";
@@ -42,10 +48,13 @@ import {
   type Version,
 } from "./api";
 
+const ALL_FILTER = "__all__";
+
 const health = shallowRef<Health>();
 const documents = shallowRef<DocumentSummary[]>([]);
 const documentCursor = ref<string | null>(null);
 const filter = ref("");
+const templateCandidateOpen = ref(false);
 const selectedDocument = shallowRef<DocumentSummary>();
 const version = shallowRef<Version>();
 const versions = shallowRef<Version[]>([]);
@@ -73,6 +82,7 @@ let openRequest: AbortController | undefined;
 let signingRefresh = 0;
 const lifetime = new AbortController();
 
+const filterSelectValue = computed(() => filter.value || ALL_FILTER);
 const markers = computed(
   () =>
     fields.value?.fields.flatMap((field) =>
@@ -149,6 +159,13 @@ async function listDocuments(more = false) {
   } finally {
     if (!request.signal.aborted) listing.value = false;
   }
+}
+
+function updateFilter(value: unknown) {
+  const next = value === ALL_FILTER || value == null ? "" : String(value);
+  if (filter.value === next) return;
+  filter.value = next;
+  void listDocuments();
 }
 
 async function openDocument(documentId: string, chosenVersion?: Version) {
@@ -305,11 +322,9 @@ async function openSigningResult(resultVersionId: string) {
   if (result) openSelected(documentId, result);
 }
 
-function chooseVersion(event: Event) {
-  const input = event.target as HTMLSelectElement;
-  const current = version.value;
-  const selected = versions.value.find((item) => item.versionId === input.value);
-  if (current) input.value = current.versionId;
+function chooseVersionById(versionId: unknown) {
+  if (typeof versionId !== "string") return;
+  const selected = versions.value.find((item) => item.versionId === versionId);
   if (selectedDocument.value && selected) openSelected(selectedDocument.value.documentId, selected);
 }
 
@@ -459,40 +474,76 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="workbench">
-    <header class="workbench-header">
-      <h1>PDF 报表工作台</h1>
-      <div class="account">
+  <section class="space-y-4 text-foreground">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-xl font-semibold tracking-tight text-foreground">PDF 报表工作台</h1>
+      <div class="flex flex-wrap items-center gap-2">
         <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn"
           >只读模式</StatusBadge
         >
       </div>
     </header>
-    <p v-if="error" class="notice error" role="alert">{{ error }}</p>
-    <p v-if="status" class="notice success" role="status">{{ status }}</p>
 
-    <div class="workspace">
-      <aside class="documents" aria-label="文档列表">
-        <div class="section-heading">
-          <h2>文档</h2>
-          <PopoverRoot>
-            <PopoverTrigger type="button" aria-label="筛选文档">筛选</PopoverTrigger>
-            <PopoverPortal>
-              <PopoverContent class="workbench-popover" :side-offset="6">
-                <label
-                  >签名状态
-                  <select v-model="filter" @change="listDocuments()">
-                    <option value="">全部文档</option>
-                    <option value="WITHOUT_SIGNATURE">未检测到签名</option>
-                    <option value="WITH_SIGNATURE">包含签名</option>
-                  </select>
-                </label>
-              </PopoverContent>
-            </PopoverPortal>
-          </PopoverRoot>
+    <Transition name="fade-soft">
+      <p
+        v-if="error"
+        class="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-destructive break-words"
+        role="alert"
+      >
+        {{ error }}
+      </p>
+    </Transition>
+    <Transition name="fade-soft">
+      <p
+        v-if="status"
+        class="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800 break-words"
+        role="status"
+      >
+        {{ status }}
+      </p>
+    </Transition>
+
+    <div class="workspace-grid">
+      <aside
+        class="min-w-0 rounded-xl border border-border bg-card p-3.5 shadow-xs"
+        aria-label="文档列表"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-foreground">文档</h2>
+          <Popover>
+            <PopoverTrigger as-child>
+              <Button type="button" variant="outline" size="sm" aria-label="筛选文档">
+                <Filter class="size-3.5" />
+                筛选
+                <span v-if="filter" class="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" class="w-56">
+              <div class="grid gap-2">
+                <span class="text-xs font-medium text-muted-foreground">签名状态</span>
+                <Select :model-value="filterSelectValue" @update:model-value="updateFilter">
+                  <SelectTrigger aria-label="按签名状态筛选">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem :value="ALL_FILTER">全部文档</SelectItem>
+                    <SelectItem value="WITHOUT_SIGNATURE">未检测到签名</SelectItem>
+                    <SelectItem value="WITH_SIGNATURE">包含签名</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
-        <form v-if="health?.features.writeEnabled" class="upload" @submit.prevent="submitUpload">
-          <label for="report-file">导入 PDF</label>
+
+        <form
+          v-if="health?.features.writeEnabled"
+          class="mt-3 grid gap-2.5 border-t border-border/80 pt-3"
+          @submit.prevent="submitUpload"
+        >
+          <label for="report-file" class="text-xs font-medium text-muted-foreground">
+            导入 PDF
+          </label>
           <input
             id="report-file"
             name="file"
@@ -500,114 +551,218 @@ onBeforeUnmount(() => {
             accept="application/pdf,.pdf"
             required
             :disabled="busy"
+            class="w-full text-xs text-muted-foreground file:mr-2 file:rounded-md file:border file:border-input file:bg-card file:px-2 file:py-1 file:text-xs file:font-medium file:text-foreground file:transition-colors file:duration-150 hover:file:bg-accent"
           />
-          <details class="template-candidate">
-            <summary>指定模板候选</summary>
-            <label>模板编号 <input name="templateKey" maxlength="80" :disabled="busy" /></label>
-            <label
-              >模板版次 <input name="templateRevision" maxlength="80" :disabled="busy"
-            /></label>
-          </details>
-          <button type="submit" :disabled="busy">导入</button>
-        </form>
-        <p v-if="listing && !documents.length" role="status" class="muted">正在加载文档…</p>
-        <p v-else-if="!documents.length" class="muted">暂无文档。</p>
-        <ul v-else class="document-list">
-          <li v-for="item in documents" :key="item.documentId">
-            <button
-              type="button"
-              :class="{ current: selectedDocument?.documentId === item.documentId }"
-              :aria-current="selectedDocument?.documentId === item.documentId ? 'true' : undefined"
-              :disabled="busy"
-              @click="openSelected(item.documentId)"
-            >
-              <span>{{ item.name }}</span>
-              <small
-                >版本 {{ item.currentVersion.versionNo }} ·
-                {{ item.currentVersion.pageCount }} 页</small
+
+          <Collapsible v-model:open="templateCandidateOpen">
+            <CollapsibleTrigger as-child>
+              <button
+                type="button"
+                class="group inline-flex items-center gap-1 rounded text-xs font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
-            </button>
-          </li>
-        </ul>
-        <button
-          v-if="documentCursor"
-          type="button"
-          :disabled="listing"
-          @click="listDocuments(true)"
-        >
-          更多文档
-        </button>
+                <ChevronRight
+                  class="size-3.5 transition-transform duration-200 group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                />
+                指定模板候选
+              </button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div class="mt-2 grid gap-2 rounded-md bg-muted/40 p-2.5">
+                <label class="grid gap-1 text-xs text-muted-foreground">
+                  模板编号
+                  <input
+                    name="templateKey"
+                    maxlength="80"
+                    :disabled="busy"
+                    class="h-7.5 w-full rounded-md border border-input bg-card px-2 text-xs text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
+                  />
+                </label>
+                <label class="grid gap-1 text-xs text-muted-foreground">
+                  模板版次
+                  <input
+                    name="templateRevision"
+                    maxlength="80"
+                    :disabled="busy"
+                    class="h-7.5 w-full rounded-md border border-input bg-card px-2 text-xs text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
+                  />
+                </label>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+
+          <Button
+            type="submit"
+            variant="default"
+            size="sm"
+            class="justify-self-start"
+            :disabled="busy"
+          >
+            <Upload class="size-3.5" />
+            导入
+          </Button>
+        </form>
+
+        <div class="mt-3 border-t border-border/80 pt-3">
+          <p
+            v-if="listing && !documents.length"
+            role="status"
+            class="py-4 text-center text-xs text-muted-foreground"
+          >
+            正在加载文档…
+          </p>
+          <p v-else-if="!documents.length" class="py-4 text-center text-xs text-muted-foreground">
+            暂无文档。
+          </p>
+          <ul v-else class="document-list space-y-1">
+            <li v-for="item in documents" :key="item.documentId">
+              <button
+                type="button"
+                class="group grid w-full gap-0.5 rounded-lg border px-2.5 py-2 text-start transition-[color,background-color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
+                :class="
+                  selectedDocument?.documentId === item.documentId
+                    ? 'border-primary/40 bg-accent text-foreground shadow-2xs'
+                    : 'border-transparent bg-transparent text-foreground hover:bg-muted/70'
+                "
+                :aria-current="
+                  selectedDocument?.documentId === item.documentId ? 'true' : undefined
+                "
+                :disabled="busy"
+                @click="openSelected(item.documentId)"
+              >
+                <span class="text-sm font-medium leading-snug break-words">{{ item.name }}</span>
+                <small class="text-xs text-muted-foreground">
+                  版本 {{ item.currentVersion.versionNo }} · {{ item.currentVersion.pageCount }} 页
+                </small>
+              </button>
+            </li>
+          </ul>
+          <Button
+            v-if="documentCursor"
+            type="button"
+            variant="outline"
+            size="sm"
+            class="mt-2 w-full"
+            :disabled="listing"
+            @click="listDocuments(true)"
+          >
+            更多文档
+          </Button>
+        </div>
       </aside>
 
-      <div class="document-workspace">
-        <div v-if="selectedDocument && version" class="document-header">
-          <div class="section-heading">
-            <h2>{{ selectedDocument.name }}</h2>
+      <div class="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+        <div
+          v-if="selectedDocument && version"
+          class="space-y-2.5 border-b border-border bg-card px-4 py-3.5"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-semibold text-foreground break-words">
+              {{ selectedDocument.name }}
+            </h2>
             <StatusBadge v-if="version.kind === 'SIGNED'" tone="ok">已验签</StatusBadge>
             <StatusBadge v-else-if="version.hasSignature" tone="warn">检测到签名</StatusBadge>
           </div>
-          <div class="version-toolbar">
-            <label
-              >版本
-              <select
-                :value="version.versionId"
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-medium text-muted-foreground">版本</span>
+              <Select
+                :model-value="version.versionId"
                 :disabled="busy || !versions.length"
-                @change="chooseVersion"
+                @update:model-value="chooseVersionById"
               >
-                <option
-                  v-if="!versions.some((item) => item.versionId === version?.versionId)"
-                  :value="version.versionId"
-                >
-                  版本 {{ version.versionNo }}
-                </option>
-                <option v-for="item in versions" :key="item.versionId" :value="item.versionId">
-                  版本 {{ item.versionNo
-                  }}{{ selectedDocument.versionId === item.versionId ? "（当前）" : "（历史）" }}
-                </option>
-              </select>
-            </label>
-            <button
+                <SelectTrigger class="h-8 w-44 text-xs" aria-label="切换版本">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    v-if="!versions.some((item) => item.versionId === version?.versionId)"
+                    :value="version.versionId"
+                  >
+                    版本 {{ version.versionNo }}
+                  </SelectItem>
+                  <SelectItem
+                    v-for="item in versions"
+                    :key="item.versionId"
+                    :value="item.versionId"
+                  >
+                    版本 {{ item.versionNo
+                    }}{{ selectedDocument.versionId === item.versionId ? "（当前）" : "（历史）" }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
               v-if="versionCursor"
               type="button"
+              variant="outline"
+              size="sm"
               :disabled="opening || busy"
               @click="loadOlderVersions"
             >
               更早版本
-            </button>
-            <a class="button" :href="contentUrl + '?download=true'">下载此版本</a>
-            <small v-if="version.templateKey" class="muted"
-              >模板 {{ version.templateKey }} · {{ version.templateRevision }}</small
+            </Button>
+            <a
+              :class="buttonVariants({ variant: 'outline', size: 'sm' })"
+              :href="contentUrl + '?download=true'"
             >
+              <Download class="size-3.5" />
+              下载此版本
+            </a>
+            <small v-if="version.templateKey" class="text-xs text-muted-foreground">
+              模板 {{ version.templateKey }} · {{ version.templateRevision }}
+            </small>
           </div>
         </div>
-        <p v-if="detailError" class="notice error" role="alert">{{ detailError }}</p>
-        <section
-          v-if="conflictVersion && selectedDocument"
-          class="notice conflict"
-          aria-label="保存冲突"
-        >
-          <table v-if="conflict">
-            <thead>
-              <tr>
-                <th scope="col">字段</th>
-                <th scope="col">原值</th>
-                <th scope="col">当前值</th>
-                <th scope="col">你的草稿</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="item in comparison" :key="item.name">
-                <th scope="row">{{ item.name }}</th>
-                <td>{{ formatValue(item.old) }}</td>
-                <td>{{ formatValue(item.latest) }}</td>
-                <td>{{ formatValue(item.proposed) }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <button type="button" :disabled="busy" @click="openSelected(selectedDocument.documentId)">
-            打开当前版本
-          </button>
-        </section>
+
+        <Transition name="fade-soft">
+          <p
+            v-if="detailError"
+            class="m-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-destructive break-words"
+            role="alert"
+          >
+            {{ detailError }}
+          </p>
+        </Transition>
+
+        <Transition name="fade-soft">
+          <section
+            v-if="conflictVersion && selectedDocument"
+            class="m-3 space-y-2.5 overflow-auto rounded-lg border border-amber-200 bg-amber-50/70 p-3.5"
+            aria-label="保存冲突"
+          >
+            <table v-if="conflict" class="w-full border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-amber-200 text-amber-950">
+                  <th scope="col" class="px-2 py-1.5 text-start font-semibold">字段</th>
+                  <th scope="col" class="px-2 py-1.5 text-start font-semibold">原值</th>
+                  <th scope="col" class="px-2 py-1.5 text-start font-semibold">当前值</th>
+                  <th scope="col" class="px-2 py-1.5 text-start font-semibold">你的草稿</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="item in comparison"
+                  :key="item.name"
+                  class="border-b border-amber-200/70 align-top"
+                >
+                  <th scope="row" class="px-2 py-1.5 text-start font-medium">{{ item.name }}</th>
+                  <td class="px-2 py-1.5">{{ formatValue(item.old) }}</td>
+                  <td class="px-2 py-1.5">{{ formatValue(item.latest) }}</td>
+                  <td class="px-2 py-1.5 font-medium">{{ formatValue(item.proposed) }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              :disabled="busy"
+              @click="openSelected(selectedDocument.documentId)"
+            >
+              打开当前版本
+            </Button>
+          </section>
+        </Transition>
 
         <div v-if="version && selectedDocument" class="reading-layout">
           <PdfPreview
@@ -631,19 +786,27 @@ onBeforeUnmount(() => {
             @page="page = $event"
             @field="selectField"
           />
-          <TabsRoot
+          <Tabs
             :model-value="tab"
-            class="details"
+            class="details min-w-0 border-l border-border bg-card"
             @update:model-value="
               (value) => {
                 tab = String(value);
               }
             "
           >
-            <TabsList class="tabs" aria-label="文档详情">
-              <TabsTrigger value="fields">字段</TabsTrigger>
-              <TabsTrigger value="signing">签章</TabsTrigger>
-            </TabsList>
+            <div class="border-b border-border p-2.5">
+              <TabsList aria-label="文档详情">
+                <TabsTrigger value="fields">
+                  <SlidersHorizontal class="size-3.5" />
+                  字段
+                </TabsTrigger>
+                <TabsTrigger value="signing">
+                  <Stamp class="size-3.5" />
+                  签章
+                </TabsTrigger>
+              </TabsList>
+            </div>
             <TabsContent value="fields" class="detail-panel">
               <FieldEditor
                 v-if="fields"
@@ -656,7 +819,7 @@ onBeforeUnmount(() => {
                 @locate="locate"
                 @save="save"
               />
-              <p v-else class="muted" role="status">
+              <p v-else class="py-4 text-center text-xs text-muted-foreground" role="status">
                 {{ opening ? "正在读取字段…" : "字段信息不可用。" }}
               </p>
             </TabsContent>
@@ -682,14 +845,32 @@ onBeforeUnmount(() => {
                 @open-result="openSigningResult"
               />
             </TabsContent>
-          </TabsRoot>
+          </Tabs>
         </div>
-        <p v-else-if="opening" class="empty" role="status">正在打开文档…</p>
-        <p v-else-if="!detailError" class="empty">选择文档以查看 PDF 和版本。</p>
+
+        <div
+          v-else-if="opening"
+          class="flex flex-col items-center justify-center gap-2 py-16 text-sm text-muted-foreground"
+          role="status"
+        >
+          正在打开文档…
+        </div>
+        <div
+          v-else-if="!detailError"
+          class="flex flex-col items-center justify-center gap-2.5 py-16 text-center text-sm text-muted-foreground"
+        >
+          <span
+            class="inline-flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground"
+            aria-hidden="true"
+          >
+            <FileText class="size-5" />
+          </span>
+          <p class="m-0">选择文档以查看 PDF 和版本。</p>
+        </div>
       </div>
     </div>
 
-    <AlertDialogRoot
+    <AlertDialog
       :open="Boolean(confirmation)"
       @update:open="
         (open) => {
@@ -697,239 +878,58 @@ onBeforeUnmount(() => {
         }
       "
     >
-      <AlertDialogPortal>
-        <AlertDialogOverlay class="workbench-overlay" />
-        <AlertDialogContent
-          class="workbench-dialog"
-          @close-auto-focus="
-            (event) => {
-              event.preventDefault();
-              returnFocus?.focus();
-              returnFocus = null;
-            }
-          "
-        >
-          <AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle>
-          <AlertDialogDescription>切换后，当前版本的草稿会清空。</AlertDialogDescription>
-          <div class="dialog-actions">
-            <AlertDialogCancel>继续编辑</AlertDialogCancel>
-            <button type="button" class="primary" @click="closeDialog(true)">放弃修改</button>
-          </div>
-        </AlertDialogContent>
-      </AlertDialogPortal>
-    </AlertDialogRoot>
+      <AlertDialogContent
+        @close-auto-focus="
+          (event) => {
+            event.preventDefault();
+            returnFocus?.focus();
+            returnFocus = null;
+          }
+        "
+      >
+        <div class="space-y-1.5">
+          <AlertDialogTitle class="text-base font-semibold text-foreground">
+            放弃未保存的修改？
+          </AlertDialogTitle>
+          <AlertDialogDescription class="text-sm text-muted-foreground">
+            切换后，当前版本的草稿会清空。
+          </AlertDialogDescription>
+        </div>
+        <div class="flex justify-end gap-2">
+          <AlertDialogCancel as-child>
+            <Button type="button" variant="outline" size="sm">继续编辑</Button>
+          </AlertDialogCancel>
+          <Button type="button" variant="destructive" size="sm" @click="closeDialog(true)">
+            放弃修改
+          </Button>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
   </section>
 </template>
 
 <style scoped>
-.workbench {
-  color: var(--text-primary);
-}
-.workbench-header,
-.section-heading,
-.account,
-.version-toolbar {
-  display: flex;
-  gap: 0.7rem;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-}
-.workbench-header {
-  margin-bottom: 1rem;
-}
-.workbench-header h1 {
-  margin: 0;
-  font-size: 1.45rem;
-  font-weight: 700;
-}
-.section-heading h2 {
-  margin: 0;
-  font-size: 1rem;
-  overflow-wrap: anywhere;
-}
-.workspace {
+.workspace-grid {
   display: grid;
-  grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
-  gap: 0.85rem;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+  gap: 1rem;
   align-items: start;
-}
-.documents,
-.document-workspace {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-}
-.documents {
-  padding: 0.8rem;
-  min-width: 0;
-}
-.upload {
-  display: grid;
-  gap: 0.4rem;
-  padding-block: 0.65rem;
-  margin-top: 0.55rem;
-  border-top: 1px solid var(--border);
-}
-.upload input {
-  width: 100%;
-  font-size: 0.82rem;
-}
-.upload button {
-  justify-self: start;
-}
-.template-candidate {
-  font-size: 0.85rem;
-}
-.template-candidate label {
-  display: block;
-  margin-block: 0.3rem;
-}
-.template-candidate input {
-  display: block;
 }
 .document-list {
   list-style: none;
-  margin: 0.6rem 0;
+  margin: 0;
   padding: 0;
   max-height: 55vh;
   overflow: auto;
 }
-.document-list button {
-  display: grid;
-  width: 100%;
-  text-align: start;
-  border-color: transparent;
-  overflow-wrap: anywhere;
-}
-.document-list button.current {
-  border-color: var(--accent);
-  background: var(--surface-subtle);
-}
-.document-list small,
-.muted {
-  color: var(--text-secondary);
-}
-.document-workspace {
-  overflow: hidden;
-}
-.document-header {
-  padding: 0.8rem;
-  border-bottom: 1px solid var(--border);
-}
-.version-toolbar {
-  margin-top: 0.6rem;
-  justify-content: flex-start;
-}
-.version-toolbar label {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-}
 .reading-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
-}
-.details {
-  border-left: 1px solid var(--border);
-  min-width: 0;
-}
-.tabs {
-  display: flex;
-  border-bottom: 1px solid var(--border);
-}
-.tabs button {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-}
-.tabs button[data-state="active"] {
-  border-bottom-color: var(--accent);
-  color: var(--accent);
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem);
 }
 .detail-panel {
-  padding: 0.7rem;
+  padding: 0.75rem;
   max-height: min(70vh, 56rem);
   overflow: auto;
-}
-.detail-panel p {
-  margin: 0.25rem 0;
-}
-.empty {
-  margin: 0;
-  padding: 2.5rem 1rem;
-  text-align: center;
-  color: var(--text-secondary);
-}
-.notice {
-  margin: 0.6rem;
-  padding: 0.65rem 0.8rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow-wrap: anywhere;
-}
-.error {
-  color: var(--danger);
-  background: #fff7f6;
-}
-.success {
-  color: #166534;
-  background: #f0fdf4;
-}
-.conflict {
-  overflow: auto;
-}
-.conflict table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.875rem;
-  margin-bottom: 0.5rem;
-}
-.conflict th,
-.conflict td {
-  text-align: start;
-  padding: 0.25rem 0.4rem;
-  border-bottom: 1px solid var(--border);
-  vertical-align: top;
-}
-.workbench-popover {
-  z-index: 10;
-  padding: 0.7rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 3px 12px #0f172a20;
-}
-.workbench-popover label {
-  display: grid;
-  gap: 0.35rem;
-}
-.workbench-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  background: rgb(15 23 42 / 55%);
-}
-.workbench-dialog {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 21;
-  width: min(26rem, calc(100% - 2rem));
-  background: var(--surface);
-  border-radius: 10px;
-  padding: 1.1rem;
-}
-.workbench-dialog h2 {
-  margin-top: 0;
-  font-size: 1.1rem;
-}
-.dialog-actions {
-  display: flex;
-  justify-content: end;
-  gap: 0.5rem;
 }
 @media (max-width: 1060px) {
   .reading-layout {
@@ -941,7 +941,7 @@ onBeforeUnmount(() => {
   }
 }
 @media (max-width: 640px) {
-  .workspace {
+  .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .document-list {

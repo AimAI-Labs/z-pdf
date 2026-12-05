@@ -1,8 +1,15 @@
+import { fileURLToPath, URL } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
 export default defineConfig({
-  plugins: lazyPlugins(() => [vue()]),
+  plugins: lazyPlugins(() => [vue(), tailwindcss()]),
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+    },
+  },
   fmt: {
     ignorePatterns: ["public/vendor/**"],
   },

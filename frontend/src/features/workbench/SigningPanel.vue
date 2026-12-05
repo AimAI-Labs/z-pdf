@@ -1,17 +1,17 @@
 <script setup lang="ts">
+import { Download, ExternalLink, RefreshCw, ShieldCheck, Stamp } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import StatusBadge from "@/components/ui/StatusBadge.vue";
 import {
+  AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
-  AlertDialogOverlay,
-  AlertDialogPortal,
-  AlertDialogRoot,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from "reka-ui";
-import StatusBadge from "../../components/ui/StatusBadge.vue";
+} from "@/components/ui/alert-dialog";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   api,
   documentPath,
@@ -336,75 +336,167 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="signing-panel" aria-label="签章与验签">
-    <p v-if="version.kind === 'SIGNED'">此版本已通过应用的签章验签流程。</p>
-    <p v-else-if="version.hasSignature">此文件包含数字签名。导入时仅检测到签名存在。</p>
-    <button
-      v-if="canReview && version.hasSignature"
-      type="button"
-      :disabled="verifying"
-      @click="loadVerification"
+  <section class="grid gap-3" aria-label="签章与验签">
+    <p
+      v-if="version.kind === 'SIGNED'"
+      class="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-sm text-emerald-800"
     >
-      查看验签记录
-    </button>
-    <p v-if="verification" role="status">
-      {{
-        verification.state === "VERIFIED" && verification.verifiedAt
-          ? `验签通过于 ${new Date(verification.verifiedAt).toLocaleString()}`
-          : "此版本没有应用验签记录。"
-      }}
+      此版本已通过应用的签章验签流程。
+    </p>
+    <p
+      v-else-if="version.hasSignature"
+      class="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-sm text-amber-900"
+    >
+      此文件包含数字签名。导入时仅检测到签名存在。
     </p>
 
-    <div class="signing-actions">
-      <AlertDialogRoot v-if="canSubmit && !retryable">
+    <div v-if="canReview && version.hasSignature" class="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        :disabled="verifying"
+        @click="loadVerification"
+      >
+        <ShieldCheck class="size-3.5" />
+        查看验签记录
+      </Button>
+    </div>
+
+    <Transition name="fade-soft">
+      <p
+        v-if="verification"
+        class="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground"
+        role="status"
+      >
+        {{
+          verification.state === "VERIFIED" && verification.verifiedAt
+            ? `验签通过于 ${new Date(verification.verifiedAt).toLocaleString()}`
+            : "此版本没有应用验签记录。"
+        }}
+      </p>
+    </Transition>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <AlertDialog v-if="canSubmit && !retryable">
         <AlertDialogTrigger as-child>
-          <button type="button" class="primary" :disabled="querying">提交签章</button>
+          <Button type="button" variant="default" size="sm" :disabled="querying">
+            <Stamp class="size-3.5" />
+            提交签章
+          </Button>
         </AlertDialogTrigger>
-        <AlertDialogPortal>
-          <AlertDialogOverlay class="signing-overlay" />
-          <AlertDialogContent class="signing-dialog">
-            <AlertDialogTitle>为版本 {{ version.versionNo }} 提交签章？</AlertDialogTitle>
-            <AlertDialogDescription>
+        <!-- 签章确认步骤遵循红线：禁止位移动画，仅纯透明度淡入淡出 -->
+        <AlertDialogContent fade-only>
+          <div class="space-y-1.5">
+            <AlertDialogTitle class="text-base font-semibold text-foreground">
+              为版本 {{ version.versionNo }} 提交签章？
+            </AlertDialogTitle>
+            <AlertDialogDescription class="text-sm text-muted-foreground">
               {{
                 placement ? `章位在第 ${placement.pageIndex + 1} 页。` : "使用平台默认章位。"
               }}提交后会冻结此文档，结果将在验签通过后发布。
             </AlertDialogDescription>
-            <div class="signing-actions">
-              <AlertDialogCancel as-child><button type="button">取消</button></AlertDialogCancel>
-              <AlertDialogAction as-child
-                ><button type="button" class="primary" @click="submit">
-                  确认提交
-                </button></AlertDialogAction
-              >
-            </div>
-          </AlertDialogContent>
-        </AlertDialogPortal>
-      </AlertDialogRoot>
-      <button v-if="canSubmit && retryable" type="button" :disabled="querying" @click="submit">
+          </div>
+          <div class="flex justify-end gap-2">
+            <AlertDialogCancel as-child>
+              <Button type="button" variant="outline" size="sm">取消</Button>
+            </AlertDialogCancel>
+            <AlertDialogAction as-child>
+              <Button type="button" variant="default" size="sm" @click="submit">确认提交</Button>
+            </AlertDialogAction>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <Button
+        v-if="canSubmit && retryable"
+        type="button"
+        variant="default"
+        size="sm"
+        :disabled="querying"
+        @click="submit"
+      >
         用原请求键确认提交
-      </button>
-      <button type="button" :disabled="querying || submitting" @click="query()">刷新状态</button>
+      </Button>
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        :disabled="querying || submitting"
+        @click="query()"
+      >
+        <RefreshCw
+          class="size-3.5"
+          :class="{ 'animate-spin motion-reduce:animate-none': querying }"
+        />
+        刷新状态
+      </Button>
     </div>
 
-    <p v-if="unsaved" class="signing-detail">请先处理当前草稿或保存冲突，再提交签章。</p>
-    <p v-else-if="!enabled && !current && !attempt" class="signing-detail">当前未开放签章提交。</p>
+    <p v-if="unsaved" class="text-xs text-muted-foreground">
+      请先处理当前草稿或保存冲突，再提交签章。
+    </p>
+    <p v-else-if="!enabled && !current && !attempt" class="text-xs text-muted-foreground">
+      当前未开放签章提交。
+    </p>
     <p
       v-else-if="loaded && !canSign && !current && !attempt && !version.hasSignature"
-      class="signing-detail"
+      class="text-xs text-muted-foreground"
     >
       当前版本不可提交签章。
     </p>
-    <p v-if="attempt && !active" class="signing-detail">
+    <p v-if="attempt && !active" class="text-xs text-muted-foreground">
       原提交尚未确认。请查看提交时的版本，并使用原请求键核对。
     </p>
-    <p v-if="submitting" role="status">正在提交签章请求…</p>
-    <p v-if="!loaded && querying" role="status">正在读取签章状态…</p>
-    <p v-if="queryError" class="signing-error" role="alert">{{ queryError }}</p>
-    <p v-if="submitError" class="signing-error" role="alert">{{ submitError }}</p>
-    <p v-if="reviewError" class="signing-error" role="alert">{{ reviewError }}</p>
-    <p v-if="reviewMessage" role="status">{{ reviewMessage }}</p>
 
-    <div v-if="current" class="signing-result" aria-live="polite">
+    <p v-if="submitting" class="text-xs text-muted-foreground" role="status">正在提交签章请求…</p>
+    <p v-if="!loaded && querying" class="text-xs text-muted-foreground" role="status">
+      正在读取签章状态…
+    </p>
+
+    <Transition name="fade-soft">
+      <p
+        v-if="queryError"
+        class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-destructive break-words"
+        role="alert"
+      >
+        {{ queryError }}
+      </p>
+    </Transition>
+    <Transition name="fade-soft">
+      <p
+        v-if="submitError"
+        class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-destructive break-words"
+        role="alert"
+      >
+        {{ submitError }}
+      </p>
+    </Transition>
+    <Transition name="fade-soft">
+      <p
+        v-if="reviewError"
+        class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-destructive break-words"
+        role="alert"
+      >
+        {{ reviewError }}
+      </p>
+    </Transition>
+    <Transition name="fade-soft">
+      <p
+        v-if="reviewMessage"
+        class="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800"
+        role="status"
+      >
+        {{ reviewMessage }}
+      </p>
+    </Transition>
+
+    <div
+      v-if="current"
+      class="grid justify-items-start gap-2.5 rounded-lg border border-border bg-muted/35 p-3"
+      aria-live="polite"
+    >
       <StatusBadge
         :tone="
           current.state === 'SUCCEEDED'
@@ -418,101 +510,66 @@ onBeforeUnmount(() => {
       >
         {{ labels[current.state] }}
       </StatusBadge>
-      <p v-if="current.code && details[current.code]" class="signing-detail">
+      <p
+        v-if="current.code && details[current.code]"
+        class="text-xs text-muted-foreground break-words"
+      >
         {{ details[current.code] }}
       </p>
-      <p class="signing-detail">请求号 {{ current.requestId }}<br />追踪号 {{ current.traceId }}</p>
-      <div v-if="current.state === 'SUCCEEDED' && current.resultVersionId" class="signing-actions">
-        <button
+      <p class="font-mono text-[11px] leading-relaxed text-muted-foreground break-all">
+        请求号 {{ current.requestId }}<br />追踪号 {{ current.traceId }}
+      </p>
+
+      <div
+        v-if="current.state === 'SUCCEEDED' && current.resultVersionId"
+        class="flex flex-wrap items-center gap-2 pt-0.5"
+      >
+        <Button
           v-if="version.versionId !== current.resultVersionId"
           type="button"
+          size="sm"
+          variant="secondary"
           :disabled="blocked"
           @click="emit('openResult', current.resultVersionId)"
         >
+          <ExternalLink class="size-3.5" />
           打开签后版本
-        </button>
+        </Button>
         <a
-          class="button"
+          :class="buttonVariants({ variant: 'outline', size: 'sm' })"
           :href="`/api/v1${documentPath(documentId, current.resultVersionId)}/content?download=true`"
-          >下载签后 PDF</a
         >
+          <Download class="size-3.5" />
+          下载签后 PDF
+        </a>
       </div>
+
       <form
         v-if="
           canReview && ['UNKNOWN', 'PENDING', 'VERIFYING', 'QUARANTINED'].includes(current.state)
         "
-        class="review-form"
+        class="mt-1 grid w-full gap-2 border-t border-border/80 pt-2.5"
         @submit.prevent="review"
       >
-        <label
-          >复核工单号
-          <input name="evidence" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}"
-        /></label>
-        <button type="submit" :disabled="reviewing || querying || submitting">
+        <label class="grid gap-1 text-xs font-medium text-foreground">
+          复核工单号
+          <input
+            name="evidence"
+            required
+            maxlength="80"
+            pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}"
+            class="h-8 w-full rounded-md border border-input bg-card px-2.5 text-sm text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
+          />
+        </label>
+        <Button
+          type="submit"
+          size="sm"
+          variant="secondary"
+          :disabled="reviewing || querying || submitting"
+        >
           {{ current.state === "QUARANTINED" ? "记录隔离复核" : "核对原请求" }}
-        </button>
+        </Button>
       </form>
     </div>
   </section>
 </template>
-
-<style scoped>
-.signing-panel {
-  display: grid;
-  gap: 0.65rem;
-}
-.signing-panel p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.signing-detail {
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-}
-.signing-error {
-  color: var(--danger);
-}
-.signing-result {
-  display: grid;
-  justify-items: start;
-  gap: 0.45rem;
-}
-.review-form {
-  display: grid;
-  gap: 0.35rem;
-}
-.review-form input {
-  display: block;
-  width: 100%;
-}
-.signing-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex-wrap: wrap;
-}
-.signing-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  background: rgb(15 23 42 / 55%);
-}
-.signing-dialog {
-  position: fixed;
-  inset: 0;
-  z-index: 21;
-  width: min(26rem, calc(100% - 2rem));
-  height: max-content;
-  margin: auto;
-  padding: 1.1rem;
-  border-radius: 10px;
-  background: var(--surface);
-}
-.signing-dialog h2 {
-  margin-block-start: 0;
-  font-size: 1.1rem;
-}
-.signing-dialog .signing-actions {
-  justify-content: end;
-}
-</style>
