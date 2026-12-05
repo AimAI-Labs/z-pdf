@@ -763,13 +763,26 @@ function updateZoom(value: unknown) {
           <X class="size-3.5" />
           清除章位
         </Button>
-        <span v-if="placement" class="text-xs font-medium text-muted-foreground" role="status">
-          章位在第 {{ placement.pageIndex + 1 }} 页
-        </span>
+        <div class="text-xs font-medium text-muted-foreground" role="status">
+          <template v-if="placement">
+            章位在第 {{ placement.pageIndex + 1 }} 页 · PDF 坐标
+            <span class="inline-block tabular-nums">
+              左下角 ({{ placement.rect[0].toFixed(2) }}, {{ placement.rect[1].toFixed(2) }})
+            </span>
+            <span class="inline-block tabular-nums">
+              右上角 ({{ placement.rect[2].toFixed(2) }}, {{ placement.rect[3].toFixed(2) }})
+            </span>
+          </template>
+        </div>
       </div>
 
       <p v-if="picking" class="text-xs text-primary" role="status">
-        {{ firstCorner ? "请选择矩形的另一个角。" : "请在当前页选择矩形的第一个角。" }}
+        <template v-if="firstCorner">
+          已在第 {{ pageNumber }} 页选取首个角点（PDF 坐标 X
+          {{ firstCorner[0].toFixed(2) }}，Y {{ firstCorner[1].toFixed(2) }}）。
+          请选择同页的另一个角。
+        </template>
+        <template v-else>请在当前页选择矩形的第一个角。</template>
       </p>
 
       <Collapsible v-if="viewport" :key="pageNumber" v-model:open="coordinateOpen">
