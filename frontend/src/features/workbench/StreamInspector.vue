@@ -694,30 +694,31 @@ async function copyText(value: string, successMessage: string) {
             <li
               v-for="(item, listIndex) in displayedEvents"
               :key="item.key"
-              :class="{ 'deferred-event-item': listIndex >= 12 }"
+              class="rounded-sm border transition-colors duration-150"
+              :class="[
+                item.key === selectedKey
+                  ? item.event.type === 'IMAGE'
+                    ? 'border-cyan-600 bg-cyan-50/75 dark:border-cyan-400/60 dark:bg-cyan-500/10'
+                    : item.event.type === 'LINE' || item.event.type === 'PATH'
+                      ? 'border-violet-600 bg-violet-50/75 dark:border-violet-400/60 dark:bg-violet-500/10'
+                      : 'border-amber-600 bg-amber-50/80 dark:border-amber-400/60 dark:bg-amber-500/10'
+                  : item.key === hoveredKey
+                    ? item.event.type === 'IMAGE'
+                      ? 'border-cyan-500/80 bg-cyan-50/45 dark:border-cyan-400/50 dark:bg-cyan-500/8'
+                      : item.event.type === 'LINE' || item.event.type === 'PATH'
+                        ? 'border-violet-500/80 bg-violet-50/45 dark:border-violet-400/50 dark:bg-violet-500/8'
+                        : 'border-amber-500/80 bg-amber-50/55 dark:border-amber-400/50 dark:bg-amber-500/8'
+                    : item.matched
+                      ? 'border-amber-400/75 bg-amber-50/35 hover:bg-amber-50/60 dark:border-amber-400/40 dark:bg-amber-500/8 dark:hover:bg-amber-500/12'
+                      : 'border-foreground/[0.08] bg-card hover:bg-background',
+                { 'deferred-event-item': listIndex >= 12 },
+              ]"
               @mouseenter="handleCardMouseEnter(item)"
             >
               <button
                 type="button"
                 :data-stream-key="item.key"
-                class="w-full rounded-sm border px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-                :class="
-                  item.key === selectedKey
-                    ? item.event.type === 'IMAGE'
-                      ? 'border-cyan-600 bg-cyan-50/75 dark:border-cyan-400/60 dark:bg-cyan-500/10'
-                      : item.event.type === 'LINE' || item.event.type === 'PATH'
-                        ? 'border-violet-600 bg-violet-50/75 dark:border-violet-400/60 dark:bg-violet-500/10'
-                        : 'border-amber-600 bg-amber-50/80 dark:border-amber-400/60 dark:bg-amber-500/10'
-                    : item.key === hoveredKey
-                      ? item.event.type === 'IMAGE'
-                        ? 'border-cyan-500/80 bg-cyan-50/45 dark:border-cyan-400/50 dark:bg-cyan-500/8'
-                        : item.event.type === 'LINE' || item.event.type === 'PATH'
-                          ? 'border-violet-500/80 bg-violet-50/45 dark:border-violet-400/50 dark:bg-violet-500/8'
-                          : 'border-amber-500/80 bg-amber-50/55 dark:border-amber-400/50 dark:bg-amber-500/8'
-                      : item.matched
-                        ? 'border-amber-400/75 bg-amber-50/35 hover:bg-amber-50/60 dark:border-amber-400/40 dark:bg-amber-500/8 dark:hover:bg-amber-500/12'
-                        : 'border-foreground/[0.08] bg-card hover:bg-background'
-                "
+                class="w-full px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
                 :aria-expanded="expandedKey === item.key"
                 @click="handleCardClick(item)"
                 @focus="handleCardFocus(item)"
@@ -884,7 +885,7 @@ async function copyText(value: string, successMessage: string) {
 
               <div
                 v-if="expandedKey === item.key && item.event.rawContent"
-                class="mt-1.5 rounded-sm border border-foreground/[0.08] bg-card p-2"
+                class="border-t border-foreground/[0.08] p-2"
               >
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-[11px] font-semibold text-foreground">
