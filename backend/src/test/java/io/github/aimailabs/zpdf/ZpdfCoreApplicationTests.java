@@ -22,12 +22,15 @@ import com.itextpdf.forms.fields.PdfTextFormField;
 import com.itextpdf.forms.fields.SignatureFormFieldBuilder;
 import com.itextpdf.forms.fields.TextFormFieldBuilder;
 import com.itextpdf.forms.fields.properties.CheckBoxType;
+import com.itextpdf.io.font.constants.StandardFonts;
+import com.itextpdf.kernel.font.PdfFontFactory;
 import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfArray;
 import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfNumber;
+import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
 import com.itextpdf.kernel.pdf.xobject.PdfFormXObject;
 import com.itextpdf.kernel.pdf.PdfWriter;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
@@ -175,6 +178,38 @@ class ZpdfCoreApplicationTests {
 		assertNoResidualTempFiles();
 	}
 
+	@Test
+	void streamEndpointExtractsEventsAndContentStreamWithoutLeavingTempFiles() throws Exception {
+		var sample = new MockMultipartFile("file", "contract.pdf", MediaType.APPLICATION_PDF_VALUE,
+				sampleTextStreamPdf());
+		mockMvc.perform(multipart("/api/v1/pdf/stream").file(sample))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.sha256").isNotEmpty())
+				.andExpect(jsonPath("$.pageCount").value(1))
+				.andExpect(jsonPath("$.totalEvents").value(1))
+				.andExpect(jsonPath("$.eventsTruncated").value(false))
+				.andExpect(jsonPath("$.pages", hasSize(1)))
+				.andExpect(jsonPath("$.pages[0].pageNumber").value(1))
+				.andExpect(jsonPath("$.pages[0].events[0].type").value("TEXT"))
+				.andExpect(jsonPath("$.pages[0].events[0].text").value("Party A Stamp"))
+				.andExpect(jsonPath("$.pages[0].events[0].baseline.x").isNumber())
+				.andExpect(jsonPath("$.pages[0].contentStream", containsString("BT")));
+
+		var broken = new MockMultipartFile("file", "broken.pdf", MediaType.APPLICATION_PDF_VALUE,
+				"not-a-pdf".getBytes(StandardCharsets.UTF_8));
+		mockMvc.perform(multipart("/api/v1/pdf/stream").file(broken))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("PDF_INVALID"));
+
+		var encrypted = new MockMultipartFile("file", "encrypted.pdf", MediaType.APPLICATION_PDF_VALUE,
+				sampleEncryptedPdf());
+		mockMvc.perform(multipart("/api/v1/pdf/stream").file(encrypted))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("PDF_ENCRYPTED"));
+
+		assertNoResidualTempFiles();
+	}
+
 	private void assertNoResidualTempFiles() throws Exception {
 		try (var entries = Files.list(tempWorkspace.root())) {
 			assertThat(entries.toList()).isEmpty();
@@ -216,6 +251,46 @@ class ZpdfCoreApplicationTests {
 			document.addNewPage();
 		}
 		return out.toByteArray();
+	}
+
+	static byte[] sampleTextStreamPdf() throws Exception {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (PdfDocument document = new PdfDocument(new PdfWriter(out))) {
+			var page = document.addNewPage();
+			var font = PdfFontFactory.createFont(StandardFonts.HELVETICA);
+			new PdfCanvas(page)
+					.beginText()
+					.setFontAndSize(font, 12f)
+					.moveText(72f, 700f)
+					.showText("Party A Stamp")
+					.endText();
+		}
+		return out.toByteArray();
+	}
+
+	static byte[] sampleEncryptedPdf() {
+		String header = "%PDF-1.4\n";
+		String obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+		String obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+		String obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n";
+		String obj4 = "4 0 obj\n<< /Filter /Standard /V 1 /R 2 /O <0000000000000000000000000000000000000000000000000000000000000000> /U <0000000000000000000000000000000000000000000000000000000000000000> /P -4 >>\nendobj\n";
+
+		int off1 = header.length();
+		int off2 = off1 + obj1.length();
+		int off3 = off2 + obj2.length();
+		int off4 = off3 + obj3.length();
+		int xrefStart = off4 + obj4.length();
+
+		String xref = "xref\n0 5\n"
+				+ "0000000000 65535 f \n"
+				+ String.format("%010d 00000 n \n", off1)
+				+ String.format("%010d 00000 n \n", off2)
+				+ String.format("%010d 00000 n \n", off3)
+				+ String.format("%010d 00000 n \n", off4)
+				+ "trailer\n<< /Size 5 /Root 1 0 R /Encrypt 4 0 R /ID [<0123456789ABCDEF> <0123456789ABCDEF>] >>\n"
+				+ "startxref\n" + xrefStart + "\n%%EOF\n";
+
+		return (header + obj1 + obj2 + obj3 + obj4 + xref).getBytes(StandardCharsets.ISO_8859_1);
 	}
 
 	static byte[] sampleSignedPdf() throws Exception {

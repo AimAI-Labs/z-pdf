@@ -7,6 +7,7 @@ import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -124,17 +125,28 @@ public class PdfInspection {
     }
 
     public <T> T read(Path path, Function<PdfDocument, T> action) {
+        return read(path, (document, checkDeadline) -> action.apply(document));
+    }
+
+    <T> T read(Path path, BiFunction<PdfDocument, Runnable, T> action) {
         acquire();
         long started = System.nanoTime();
         long deadline = started + parseTimeNanos;
-        try (PdfReader reader = reader(path); PdfDocument document = new PdfDocument(reader)) {
-            checkDocument(reader, document, deadline);
-            T result = action.apply(document);
-            checkTime(deadline);
-            if (reader.hasFixedXref()) {
-                throw invalid();
+        try (PdfReader reader = reader(path)) {
+            try (PdfDocument document = new PdfDocument(reader)) {
+                checkDocument(reader, document, deadline);
+                T result = action.apply(document, () -> checkTime(deadline));
+                checkTime(deadline);
+                if (reader.hasFixedXref()) {
+                    throw invalid();
+                }
+                return result;
+            } catch (RuntimeException e) {
+                if (reader.isEncrypted()) {
+                    throw encrypted();
+                }
+                throw e;
             }
-            return result;
         } catch (BadPasswordException e) {
             throw encrypted();
         } catch (ApiProblem e) {
@@ -159,6 +171,11 @@ public class PdfInspection {
                 if (reader.hasFixedXref()) {
                     throw invalid();
                 }
+            } catch (RuntimeException e) {
+                if (reader.isEncrypted()) {
+                    throw encrypted();
+                }
+                throw e;
             }
             checkTime(deadline);
         } catch (BadPasswordException e) {

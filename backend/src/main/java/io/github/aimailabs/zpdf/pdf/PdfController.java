@@ -27,7 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 无状态 PDF 处理 HTTP 端点：inspect / edit / sign / verify。
+ * 无状态 PDF 处理 HTTP 端点：inspect / stream / edit / sign / verify。
  */
 @RestController
 @RequestMapping("/api/v1/pdf")
@@ -55,6 +55,18 @@ public class PdfController {
         acquire();
         try (InputStream input = file.getInputStream()) {
             return service.inspect(file.getOriginalFilename(), input, ApiRequest.traceId(request));
+        } finally {
+            transferSlots.release();
+        }
+    }
+
+    @PostMapping(value = "/stream", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public PdfWorkbenchService.StreamView stream(@RequestParam("file") MultipartFile file,
+            HttpServletRequest request) throws IOException {
+        acquire();
+        try (InputStream input = file.getInputStream()) {
+            return service.extractStream(input, ApiRequest.traceId(request));
         } finally {
             transferSlots.release();
         }

@@ -25,14 +25,16 @@ public class PdfWorkbenchService {
     private final PdfTempWorkspace workspace;
     private final PdfInspection inspection;
     private final PdfFields fields;
+    private final PdfContentStreamExtractor streamExtractor;
     private final SigningService signing;
     private final WorkbenchProperties properties;
 
     public PdfWorkbenchService(PdfTempWorkspace workspace, PdfInspection inspection, PdfFields fields,
-            SigningService signing, WorkbenchProperties properties) {
+            PdfContentStreamExtractor streamExtractor, SigningService signing, WorkbenchProperties properties) {
         this.workspace = workspace;
         this.inspection = inspection;
         this.fields = fields;
+        this.streamExtractor = streamExtractor;
         this.signing = signing;
         this.properties = properties;
     }
@@ -120,6 +122,19 @@ public class PdfWorkbenchService {
         }
     }
 
+    public StreamView extractStream(InputStream input, UUID traceId) throws IOException {
+        long started = System.nanoTime();
+        try (var temp = workspace.allocate()) {
+            var captured = temp.capture(input);
+            var extracted = streamExtractor.extract(captured.path());
+            log.info("pdf_op action=STREAM result=SUCCEEDED traceId={} bytes={} pages={} events={} truncated={} durationMs={}",
+                    traceId, captured.size(), extracted.pageCount(), extracted.totalEvents(),
+                    extracted.eventsTruncated(), elapsedMs(started));
+            return new StreamView(captured.sha256(), extracted.pageCount(), extracted.totalEvents(),
+                    extracted.eventsTruncated(), extracted.pages());
+        }
+    }
+
     private void requireWrites() {
         if (!properties.features().writeEnabled()) {
             throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "WRITE_DISABLED", "PDF writes are disabled.");
@@ -189,5 +204,9 @@ public class PdfWorkbenchService {
     public record InspectView(String name, String sha256, long byteLength, int pageCount, PdfInspection.Format format,
             boolean hasSignature, boolean editable, String reason, List<PdfFields.Field> fields, List<String> warnings,
             Capabilities capabilities) {
+    }
+
+    public record StreamView(String sha256, int pageCount, int totalEvents, boolean eventsTruncated,
+            List<PdfContentStreamExtractor.PageStream> pages) {
     }
 }
