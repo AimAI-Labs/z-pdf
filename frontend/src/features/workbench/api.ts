@@ -112,6 +112,36 @@ export interface XfaPacket {
   truncated: boolean;
 }
 
+export type XfaBindMatch = "once" | "dataRef" | "global" | "none";
+
+export interface XfaTemplateField {
+  nodePath: string;
+  somPath: string;
+  name: string;
+  tag: "field" | "exclGroup";
+  uiKind: string;
+  caption: string;
+  bindMatch: XfaBindMatch;
+  bindRef: string | null;
+  dataPattern: string | null;
+  defaultValue: string | null;
+  valueType: string | null;
+  editableValue: boolean;
+  presence: string;
+  access: string;
+}
+
+export interface XfaBindingChange {
+  nodePath: string;
+  expectedName: string;
+  name: string;
+  bindMatch: XfaBindMatch;
+  bindRef: string | null;
+  dataPattern: string | null;
+  updateDefaultValue: boolean;
+  defaultValue: string | null;
+}
+
 export interface PdfXfaResult {
   sha256: string;
   present: boolean;
@@ -121,6 +151,9 @@ export interface PdfXfaResult {
   entries: XfaEntry[];
   entriesTruncated: boolean;
   packets: XfaPacket[];
+  templateEditable?: boolean;
+  templateFields?: XfaTemplateField[];
+  templateFieldsTruncated?: boolean;
 }
 
 export type FieldValue = string | boolean;
@@ -312,6 +345,28 @@ export async function inspectPdfXfa(
   return api<PdfXfaResult>("/pdf/xfa", { method: "POST", body: form, signal });
 }
 
+export async function editPdfXfaTemplate(
+  bytes: Uint8Array,
+  filename: string,
+  changes: XfaBindingChange[],
+  signal?: AbortSignal,
+): Promise<BinaryPdfResult> {
+  const form = new FormData();
+  form.append("file", pdfBlob(bytes), filename);
+  form.append(
+    "changes",
+    new Blob([JSON.stringify({ changes })], { type: "application/json" }),
+    "changes.json",
+  );
+  const response = await request("/pdf/xfa/template", {
+    method: "POST",
+    body: form,
+    headers: { Accept: "application/pdf, application/problem+json" },
+    signal,
+  });
+  return readBinaryResult(response, filename);
+}
+
 export async function editPdf(
   bytes: Uint8Array,
   filename: string,
@@ -390,6 +445,8 @@ const messages: Record<string, string> = {
   UNKNOWN_OR_READ_ONLY_FIELD: "字段不存在或为只读。",
   APPEARANCE_UNAVAILABLE: "无法生成可重开的字段外观。",
   SAVED_VALUE_MISMATCH: "重开 PDF 后的值与提交值不符。",
+  XFA_TEMPLATE_UNAVAILABLE: "当前 PDF 未包含可编辑的 XFA 模板分包。",
+  INVALID_XFA_BINDING: "部分 XFA 字段绑定参数格式无效或与原模板不匹配。",
   SIGNING_DISABLED: "当前未开放签章服务。",
   INVALID_SIGN_PLACEMENT: "章位超出页面边界，或当前签章平台不支持指定章位。",
   SIGN_NOT_EXECUTED: "签章平台确认未执行本次签章。",

@@ -30,7 +30,7 @@ import type {
   StreamPage,
   XfaEntry,
 } from "./api";
-import { findXfaPageField, type XfaPageField } from "./xfaLocate";
+import { findXfaPageField, findXfaTemplatePageField, type XfaPageField } from "./xfaLocate";
 import {
   loadDocument,
   loadPdfModule,
@@ -82,6 +82,7 @@ const emit = defineEmits<{
   loaded: [snapshotKey: string, pageCount: number, dynamicXfa: boolean];
   "stream-hover": [(StreamHighlight & { eventIndex: number }) | undefined];
   "stream-select": [StreamHighlight & { eventIndex: number }];
+  "xfa-select": [payload: { pageNumber: number; elementId: string; name: string; somPath: string }];
 }>();
 
 const scrollArea = useTemplateRef<HTMLElement>("scrollArea");
@@ -102,7 +103,21 @@ async function locateXfaField(entry: XfaEntry, snapshotKey: string, isCurrent: (
   );
 }
 
-defineExpose({ locateXfaField });
+async function locateXfaTemplateField(
+  target: { somPath: string; name: string },
+  snapshotKey: string,
+  isCurrent: () => boolean,
+) {
+  const document = pdfDocument.value;
+  if (!document?.isPureXfa || snapshotKey !== props.snapshotKey) return;
+  return findXfaTemplatePageField(
+    document,
+    target,
+    () => props.snapshotKey === snapshotKey && pdfDocument.value === document && isCurrent(),
+  );
+}
+
+defineExpose({ locateXfaField, locateXfaTemplateField });
 const loadError = ref("");
 const xfaFallback = ref(false);
 const hasAcroForm = ref(false);
@@ -916,6 +931,7 @@ function updateZoom(value: unknown) {
                 "
                 @stream-hover="emit('stream-hover', $event)"
                 @stream-select="emit('stream-select', $event)"
+                @xfa-select="emit('xfa-select', $event)"
               />
             </div>
           </div>

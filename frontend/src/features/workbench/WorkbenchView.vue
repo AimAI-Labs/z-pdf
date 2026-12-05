@@ -46,6 +46,7 @@ import { findStaticXfaField, type XfaPageField } from "./xfaLocate";
 import {
   api,
   editPdf,
+  editPdfXfaTemplate,
   errorText,
   inspectPdf,
   inspectPdfStream,
@@ -57,7 +58,9 @@ import {
   type InspectResult,
   type PdfStreamResult,
   type PdfXfaResult,
+  type XfaBindingChange,
   type XfaEntry,
+  type XfaTemplateField,
   type SignaturePlacement,
   type StreamHighlight,
 } from "./api";
@@ -124,6 +127,8 @@ const health = shallowRef<Health>();
 const originalSnapshot = shallowRef<PdfSnapshot>();
 const currentSnapshot = shallowRef<PdfSnapshot>();
 const draft = ref(new Map<string, FieldValue>());
+const xfaBindingDraft = ref(new Map<string, XfaBindingChange>());
+const selectedTemplateNodePath = ref<string | null>(null);
 const fieldErrors = ref(new Map<string, string>());
 const active = ref<string | null>(null);
 const page = ref(1);
@@ -184,7 +189,7 @@ const markers = computed(
       })),
     ) ?? [],
 );
-const dirty = computed(() => draft.value.size > 0);
+const dirty = computed(() => draft.value.size > 0 || xfaBindingDraft.value.size > 0);
 const canRestoreOriginal = computed(
   () =>
     Boolean(originalSnapshot.value) &&
@@ -209,6 +214,26 @@ const currentXfa = computed(() => {
 const xfaActive = computed(
   () => !base64Open.value && tab.value === "fields" && isXfaDocument.value,
 );
+const canEditXfaTemplate = computed(() =>
+  Boolean(
+    health.value?.features.writeEnabled &&
+    inspected.value &&
+    !inspected.value.hasSignature &&
+    currentXfa.value?.templateEditable,
+  ),
+);
+const xfaEditDisabledReason = computed(() => {
+  if (!health.value?.features.writeEnabled) {
+    return "当前环境已关闭写入，仅支持查看绑定与导出未修改的原模板。";
+  }
+  if (inspected.value?.hasSignature) {
+    return "文档包含数字签名，XFA 模板绑定为只读。";
+  }
+  if (currentXfa.value && !currentXfa.value.templateEditable) {
+    return "当前 XFA 模板分包不完整或无法直接写回，仅支持查看。";
+  }
+  return "";
+});
 const streamSyncEnabled = computed(
   () => !base64Open.value && tab.value === "stream" && !dynamicXfa.value,
 );
@@ -275,6 +300,8 @@ function cancelXfaRequest() {
 
 function resetEditingState() {
   draft.value.clear();
+  xfaBindingDraft.value.clear();
+  selectedTemplateNodePath.value = null;
   fieldErrors.value.clear();
   signaturePlacement.value = undefined;
   active.value = null;
@@ -374,6 +401,198 @@ async function locateXfa(entry: XfaEntry) {
     if (isCurrent()) toast.error("读取页面位置失败，请重试。");
   } finally {
     if (token === xfaLocateToken) locatingXfaPath.value = undefined;
+  }
+}
+
+async function locateTemplateField(fieldItem: XfaTemplateField) {
+  const snapshot = currentSnapshot.value;
+  const targetKey = fieldItem.somPath || fieldItem.name;
+  if (!snapshot || !targetKey || locatingXfaPath.value === targetKey) return;
+  const token = ++xfaLocateToken;
+  locatingXfaPath.value = targetKey;
+  locatedXfa.value = undefined;
+  const isCurrent = () =>
+    token === xfaLocateToken &&
+    currentSnapshot.value?.key === snapshot.key &&
+    xfaActive.value &&
+    !lifetime.signal.aborted;
+  try {
+    let field: XfaPageField | undefined;
+    let highlight: StreamHighlight | undefined;
+    if (dynamicXfa.value) {
+      field = await pdfPreview.value?.locateXfaTemplateField(
+        { somPath: fieldItem.somPath, name: fieldItem.name },
+        snapshot.key,
+        isCurrent,
+      );
+    } else {
+      if (!currentStream.value) await loadStream(snapshot, streamLoading.value);
+      if (!isCurrent()) return;
+      if (!currentStream.value && streamError.value) {
+        toast.error("读取页面数据流失败，请重试。");
+        return;
+      }
+      highlight = findStaticXfaField(
+        currentStream.value?.pages ?? [],
+        {
+          path: fieldItem.somPath || fieldItem.name,
+          name: fieldItem.name,
+          value: fieldItem.defaultValue ?? "",
+        },
+        currentXfa.value,
+      );
+    }
+    if (!isCurrent()) return;
+    const targetPage = field?.pageNumber ?? highlight?.pageNumber;
+    if (!targetPage) {
+      toast.info("页面中没有可定位的对应控件。");
+      return;
+    }
+    locatedXfa.value = {
+      path: targetKey,
+      page: targetPage,
+      highlight,
+      field: field && { ...field, token },
+    };
+    page.value = targetPage;
+    if (highlight) streamScrollToken.value++;
+  } catch {
+    if (isCurrent()) toast.error("读取页面位置失败，请重试。");
+  } finally {
+    if (token === xfaLocateToken) locatingXfaPath.value = undefined;
+  }
+}
+
+function handleCanvasXfaSelect(payload: {
+  pageNumber: number;
+  elementId: string;
+  name: string;
+  somPath: string;
+}) {
+  const fields = currentXfa.value?.templateFields ?? [];
+  if (fields.length === 0) return;
+
+  const targetSom = payload.somPath.toLowerCase();
+  const targetName = payload.name.toLowerCase();
+  let matched: XfaTemplateField | undefined;
+
+  if (targetSom) {
+    matched =
+      fields.find((f) => f.somPath.toLowerCase() === targetSom) ??
+      fields.find((f) => {
+        const s = f.somPath.toLowerCase();
+        return s.endsWith(`.${targetSom}`) || targetSom.endsWith(`.${s}`);
+      });
+  }
+  if (!matched && targetName) {
+    matched = fields.find((f) => f.name.toLowerCase() === targetName);
+  }
+  if (!matched) {
+    toast.info(
+      `未在模板结构中匹配到字段 ${payload.name || payload.somPath || payload.elementId}。`,
+    );
+    return;
+  }
+
+  tab.value = "fields";
+  selectedTemplateNodePath.value = matched.nodePath;
+  locatedXfa.value = {
+    path: matched.somPath || matched.name,
+    page: payload.pageNumber,
+    field: {
+      pageNumber: payload.pageNumber,
+      elementId: payload.elementId,
+      token: ++xfaLocateToken,
+    },
+  };
+}
+
+function updateXfaBinding(nodePath: string, change: XfaBindingChange | undefined) {
+  if (!change) xfaBindingDraft.value.delete(nodePath);
+  else xfaBindingDraft.value.set(nodePath, change);
+}
+
+function resetXfaBindings() {
+  xfaBindingDraft.value.clear();
+}
+
+function triggerPdfDownload(bytes: Uint8Array, filename: string) {
+  const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
+  const url = URL.createObjectURL(blob);
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  window.document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function templateExportFilename(original: string) {
+  const base = original.replace(/\.pdf$/i, "") || "document";
+  return base.endsWith("-template") ? `${base}.pdf` : `${base}-template.pdf`;
+}
+
+async function applyXfaTemplateBindings(exportAfter: boolean) {
+  const snapshot = currentSnapshot.value;
+  if (!snapshot || busy.value || inspecting.value) return;
+
+  if (xfaBindingDraft.value.size === 0) {
+    if (exportAfter) {
+      triggerPdfDownload(snapshot.bytes, templateExportFilename(snapshot.filename));
+      toast.success("已导出当前 XFA PDF 模板。");
+    }
+    return;
+  }
+
+  if (!canEditXfaTemplate.value) return;
+  const changes = [...xfaBindingDraft.value.values()];
+  for (const item of changes) {
+    if (item.bindMatch === "dataRef" && !item.bindRef?.trim()) {
+      toast.error(`字段「${item.name || item.expectedName}」在数据引用模式下必须填写绑定路径。`);
+      return;
+    }
+    if (item.name && /[.[\]\s]/.test(item.name)) {
+      toast.error(`字段名称「${item.name}」不能包含句点、方括号或空白字符。`);
+      return;
+    }
+  }
+
+  busy.value = true;
+  try {
+    const edited = await editPdfXfaTemplate(
+      snapshot.bytes,
+      snapshot.filename,
+      changes,
+      lifetime.signal,
+    );
+    if (lifetime.signal.aborted) return;
+    const reinspected = await inspectPdf(edited.bytes, edited.filename, lifetime.signal);
+    if (lifetime.signal.aborted) return;
+
+    const nextSnapshot: PdfSnapshot = {
+      key: nextSnapshotKey(reinspected.sha256),
+      filename: edited.filename,
+      bytes: edited.bytes,
+      pageCount: reinspected.pageCount,
+      inspected: reinspected,
+      kind: "EDITED",
+    };
+    currentSnapshot.value = nextSnapshot;
+    resetEditingState();
+    void loadXfa(nextSnapshot, true);
+    if (exportAfter) {
+      triggerPdfDownload(edited.bytes, edited.filename);
+      toast.success("模板绑定已更新并导出新 PDF 模板。");
+    } else {
+      toast.success("XFA 模板绑定已更新，可在右侧继续查看或导出。");
+    }
+  } catch (failure) {
+    if (!lifetime.signal.aborted) {
+      toast.error(errorText(failure));
+    }
+  } finally {
+    busy.value = false;
   }
 }
 
@@ -1021,6 +1240,7 @@ onBeforeUnmount(() => {
           @field="selectField"
           @stream-hover="handleHoverStreamEvent"
           @stream-select="handlePreviewSelectStreamEvent"
+          @xfa-select="handleCanvasXfaSelect"
         />
 
         <div class="details relative flex min-h-0 min-w-0 flex-col border-l border-border bg-card">
@@ -1083,10 +1303,21 @@ onBeforeUnmount(() => {
                 :error="xfaError"
                 :filename="currentSnapshot.filename"
                 :active="tab === 'fields'"
+                :dynamic-xfa="dynamicXfa"
+                :can-edit-template="canEditXfaTemplate"
+                :edit-disabled-reason="xfaEditDisabledReason"
+                :busy="busy || inspecting"
+                :binding-draft="xfaBindingDraft"
+                :selected-template-node-path="selectedTemplateNodePath"
                 :locating-path="locatingXfaPath"
                 :located-field="locatedXfa"
                 @retry="retryXfa"
                 @locate="locateXfa"
+                @locate-template="locateTemplateField"
+                @select-template="selectedTemplateNodePath = $event"
+                @update-binding="updateXfaBinding"
+                @reset-bindings="resetXfaBindings"
+                @apply-bindings="applyXfaTemplateBindings"
               />
               <FieldEditor
                 v-else

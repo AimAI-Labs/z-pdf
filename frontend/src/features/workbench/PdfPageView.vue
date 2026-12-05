@@ -4,6 +4,7 @@ import type { SignaturePlacement, StreamEvent, StreamHighlight } from "./api";
 import { loadPdfModule, type PdfDocument, type Viewport } from "./pdfjs";
 import { formatSignatureRegion } from "./signatureRegion";
 import { hitTestStreamEvent } from "./streamSearch";
+import { collectXfaPageFieldMap, type XfaCanvasFieldInfo } from "./xfaLocate";
 
 export interface PageMarker {
   name: string;
@@ -41,6 +42,7 @@ const emit = defineEmits<{
   "cancel-picking": [];
   "stream-hover": [(StreamHighlight & { eventIndex: number }) | undefined];
   "stream-select": [StreamHighlight & { eventIndex: number }];
+  "xfa-select": [payload: { pageNumber: number; elementId: string; name: string; somPath: string }];
 }>();
 
 const paper = useTemplateRef<HTMLElement>("paper");
@@ -68,6 +70,7 @@ const GUIDE_BAND = 20;
 let lastHoveredStreamIndex: number | undefined;
 let pendingStreamScrollToken = 0;
 let scrolledXfaToken = 0;
+let xfaFieldMap = new Map<string, XfaCanvasFieldInfo>();
 
 watch(
   [paper, pageReady, () => props.xfaTarget],
@@ -139,6 +142,7 @@ watch(
     }
     const usableWidth = availableWidth - (guides ? GUIDE_GUTTER * 2 : 0);
     if (!document || !target || !visible || usableWidth <= 0) {
+      xfaFieldMap.clear();
       target?.replaceChildren();
       emit("viewport", { pageNumber, viewport: viewport.value, ready: false });
       return;
@@ -154,6 +158,7 @@ watch(
       cancelText?.();
       cancelRender?.();
       if (canvas && !cancelRender) releaseCanvas(canvas);
+      xfaFieldMap.clear();
       target.replaceChildren();
     });
 
@@ -182,6 +187,7 @@ watch(
           if (cancelled) return;
           if (!xfaHtml) throw new Error("Missing XFA page layout");
 
+          xfaFieldMap = collectXfaPageFieldMap(xfaHtml);
           const layer = window.document.createElement("div");
           const fields = window.document.createElement("fieldset");
           fields.disabled = true;
@@ -519,11 +525,29 @@ function toggleGuidePin(event: MouseEvent) {
 }
 
 function handlePageClick(event: MouseEvent) {
-  if (!props.streamSyncEnabled || props.picking || !pageReady.value || renderError.value) return;
-  if (!props.streamEvents?.length) return;
+  if (props.picking || !pageReady.value || renderError.value) return;
   const selection = window.getSelection();
   if (selection && !selection.isCollapsed && selection.toString().length > 0) return;
 
+  if (props.pdfDocument.isPureXfa) {
+    const fieldEl =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>(".xfaField, .xfaExclgroup")
+        : null;
+    const elementId = fieldEl?.dataset.elementId ?? fieldEl?.getAttribute("data-element-id");
+    if (elementId) {
+      const info = xfaFieldMap.get(elementId);
+      emit("xfa-select", {
+        pageNumber: props.pageNumber,
+        elementId,
+        name: info?.name ?? "",
+        somPath: info?.somPath ?? "",
+      });
+    }
+    return;
+  }
+
+  if (!props.streamSyncEnabled || !props.streamEvents?.length) return;
   const point = pointerToPdf(event);
   if (!point) return;
   const hit = hitTestStreamEvent(props.streamEvents, point.x, point.y);
@@ -823,6 +847,25 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
   position: absolute;
   inset: 0;
   --xfa-unfocused-field-background: none;
+}
+
+.preview-paper :deep(.xfa-preview .xfaField),
+.preview-paper :deep(.xfa-preview .xfaExclgroup) {
+  cursor: pointer;
+}
+
+.preview-paper :deep(.xfa-preview .xfaField:hover),
+.preview-paper :deep(.xfa-preview .xfaExclgroup:hover) {
+  outline: 1.5px dashed var(--primary);
+  outline-offset: 1px;
+  background-color: rgb(0 102 204 / 6%);
+}
+
+.preview-paper :deep(.xfa-preview input),
+.preview-paper :deep(.xfa-preview textarea),
+.preview-paper :deep(.xfa-preview select),
+.preview-paper :deep(.xfa-preview button) {
+  pointer-events: none;
 }
 
 .preview-paper :deep(.xfa-located-field) {

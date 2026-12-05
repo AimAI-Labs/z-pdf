@@ -23,6 +23,12 @@ export interface XfaPageField {
   elementId: string;
 }
 
+export interface XfaCanvasFieldInfo {
+  elementId: string;
+  name: string;
+  somPath: string;
+}
+
 interface PathSegment {
   name: string;
   lower: string;
@@ -184,6 +190,80 @@ export async function findXfaPageField(
   }
 
   return ambiguous ? undefined : best?.target;
+}
+
+export function collectXfaPageFieldMap(root: unknown): Map<string, XfaCanvasFieldInfo> {
+  const map = new Map<string, XfaCanvasFieldInfo>();
+  if (!root || typeof root !== "object") return map;
+
+  const visit = (node: XfaNode, ancestors: string[]) => {
+    const style = node.attributes?.style;
+    if (
+      style?.display === "none" ||
+      style?.visibility === "hidden" ||
+      node.attributes?.class?.includes("xfaPrintOnly")
+    ) {
+      return;
+    }
+    const rawName = node.attributes?.xfaName?.trim() ?? "";
+    const validName = rawName && !rawName.startsWith("#") ? rawName : "";
+    const nextAncestors = validName ? [...ancestors, validName] : ancestors;
+    const id = node.attributes?.id;
+    const classes = node.attributes?.class;
+    if (id && classes && (classes.includes("xfaField") || classes.includes("xfaExclgroup"))) {
+      map.set(id, {
+        elementId: id,
+        name: validName,
+        somPath: nextAncestors.join("."),
+      });
+      if (classes.includes("xfaExclgroup")) {
+        return;
+      }
+    }
+    for (const child of node.children ?? []) {
+      visit(child, nextAncestors);
+    }
+  };
+
+  visit(root as XfaNode, []);
+  return map;
+}
+
+export async function findXfaTemplatePageField(
+  document: PdfDocument,
+  target: { somPath: string; name: string },
+  isCurrent: () => boolean,
+): Promise<XfaPageField | undefined> {
+  const candidates = parsePathSegments(target.somPath || target.name, false);
+  if (candidates.length === 0) return undefined;
+
+  let bestScore = 0;
+  let bestTarget: XfaPageField | undefined;
+  let tied = false;
+
+  for (let pageNumber = 1; pageNumber <= document.numPages && isCurrent(); pageNumber++) {
+    const page = await document.getPage(pageNumber);
+    if (!isCurrent()) return;
+    const root = (await page.getXfa()) as XfaNode | null;
+    if (!isCurrent()) return;
+    if (!root) continue;
+
+    const fieldMap = collectXfaPageFieldMap(root);
+    for (const info of fieldMap.values()) {
+      const candidateSegments = parsePathSegments(info.somPath || info.name, false);
+      const score = scorePathMatch(candidates, candidateSegments);
+      if (score <= 0) continue;
+      if (score > bestScore) {
+        bestScore = score;
+        bestTarget = { pageNumber, elementId: info.elementId };
+        tied = false;
+      } else if (score === bestScore && info.elementId !== bestTarget?.elementId) {
+        tied = true;
+      }
+    }
+  }
+
+  return tied ? bestTarget : bestTarget;
 }
 
 function localTagName(element: Element): string {
