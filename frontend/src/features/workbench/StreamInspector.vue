@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   AlertTriangle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Code2,
@@ -11,10 +12,9 @@ import {
   Search,
   X,
 } from "@lucide/vue";
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import CodePreview from "@/components/ui/CodePreview.vue";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
 import type { PdfStreamResult, StreamEvent, StreamHighlight } from "./api";
@@ -127,108 +127,32 @@ const typeFilter = ref<EventFilter>("ALL");
 const scope = ref<EventScope>("PAGE");
 const activeMatchCursor = ref(0);
 
-const popoverOpen = ref(false);
-const popoverItem = shallowRef<DisplayEventItem>();
-const popoverAnchor = shallowRef<HTMLElement>();
-let openPopoverTimer: number | undefined;
-let closePopoverTimer: number | undefined;
-let pointerInsidePopover = false;
+const expandedKey = ref<string | null>(null);
 
-function clearPopoverTimers() {
-  if (openPopoverTimer !== undefined) {
-    window.clearTimeout(openPopoverTimer);
-    openPopoverTimer = undefined;
-  }
-  if (closePopoverTimer !== undefined) {
-    window.clearTimeout(closePopoverTimer);
-    closePopoverTimer = undefined;
-  }
+function toggleRawContent(item: DisplayEventItem) {
+  if (!item.event.rawContent) return;
+  expandedKey.value = expandedKey.value === item.key ? null : item.key;
 }
 
-function closePopoverImmediately() {
-  clearPopoverTimers();
-  pointerInsidePopover = false;
-  popoverOpen.value = false;
-  popoverItem.value = undefined;
-  popoverAnchor.value = undefined;
+function handleCardClick(item: DisplayEventItem) {
+  selectEvent(item.pageNumber, item.event);
+  toggleRawContent(item);
 }
 
-function scheduleOpenPopover(item: DisplayEventItem, target: HTMLElement) {
-  if (!item.event.rawContent) {
-    closePopoverImmediately();
-    return;
-  }
-  clearPopoverTimers();
-  if (popoverOpen.value) {
-    popoverAnchor.value = target;
-    popoverItem.value = item;
-    return;
-  }
-  openPopoverTimer = window.setTimeout(() => {
-    openPopoverTimer = undefined;
-    popoverAnchor.value = target;
-    popoverItem.value = item;
-    popoverOpen.value = true;
-  }, 180);
-}
-
-function scheduleClosePopover() {
-  if (openPopoverTimer !== undefined) {
-    window.clearTimeout(openPopoverTimer);
-    openPopoverTimer = undefined;
-  }
-  if (closePopoverTimer !== undefined) {
-    window.clearTimeout(closePopoverTimer);
-  }
-  closePopoverTimer = window.setTimeout(() => {
-    closePopoverTimer = undefined;
-    if (!pointerInsidePopover) {
-      popoverOpen.value = false;
-      popoverItem.value = undefined;
-      popoverAnchor.value = undefined;
-    }
-  }, 120);
-}
-
-function handleCardMouseEnter(item: DisplayEventItem, event: MouseEvent) {
+function handleCardMouseEnter(item: DisplayEventItem) {
   hoverEvent(item.pageNumber, item.event);
-  if (event.currentTarget instanceof HTMLElement) {
-    scheduleOpenPopover(item, event.currentTarget);
-  }
 }
 
-function handleCardMouseLeave() {
-  scheduleClosePopover();
-}
-
-function handleCardFocus(item: DisplayEventItem, event: FocusEvent) {
+function handleCardFocus(item: DisplayEventItem) {
   hoverEvent(item.pageNumber, item.event);
-  if (event.currentTarget instanceof HTMLElement && item.event.rawContent) {
-    scheduleOpenPopover(item, event.currentTarget);
-  }
 }
 
 function handleCardBlur() {
   emit("hover", undefined);
-  scheduleClosePopover();
 }
 
 function handleListMouseLeave() {
   emit("hover", undefined);
-  scheduleClosePopover();
-}
-
-function handlePopoverMouseEnter() {
-  pointerInsidePopover = true;
-  if (closePopoverTimer !== undefined) {
-    window.clearTimeout(closePopoverTimer);
-    closePopoverTimer = undefined;
-  }
-}
-
-function handlePopoverMouseLeave() {
-  pointerInsidePopover = false;
-  scheduleClosePopover();
 }
 
 const pages = computed(() => props.stream?.pages ?? []);
@@ -253,6 +177,7 @@ watch(
   () => [props.keyword, props.stream?.sha256] as const,
   () => {
     activeMatchCursor.value = 0;
+    expandedKey.value = null;
     if (!props.keyword && scope.value === "MATCHES") {
       scope.value = "PAGE";
     }
@@ -418,19 +343,36 @@ watch(
 
 watch([subTab, typeFilter, scope], () => {
   emit("hover", undefined);
-  closePopoverImmediately();
+  expandedKey.value = null;
 });
 
 watch(
-  () => [props.pageNumber, props.active, props.stream?.sha256] as const,
+  () => [props.active, props.stream?.sha256] as const,
   () => {
-    closePopoverImmediately();
+    expandedKey.value = null;
   },
 );
 
-onBeforeUnmount(() => {
-  clearPopoverTimers();
-});
+watch(
+  () => props.pageNumber,
+  () => {
+    const key = expandedKey.value;
+    if (!key) return;
+    const page = pages.value.find((item) => item.pageNumber === props.pageNumber);
+    if (!page?.events.some((event) => streamEventKey(page.pageNumber, event.index) === key)) {
+      expandedKey.value = null;
+    }
+  },
+);
+
+watch(
+  () => props.selectedKey,
+  (key) => {
+    if (expandedKey.value && key !== expandedKey.value) {
+      expandedKey.value = null;
+    }
+  },
+);
 
 function jumpToMatch(index: number) {
   const count = matches.value.length;
@@ -747,20 +689,17 @@ async function copyText(value: string, successMessage: string) {
             v-else
             ref="eventList"
             class="m-0 min-h-0 list-none space-y-1.5 overflow-y-auto overscroll-contain scroll-p-1 p-1 [scrollbar-gutter:stable]"
-            @scroll.passive="closePopoverImmediately"
             @mouseleave="handleListMouseLeave"
           >
             <li
               v-for="(item, listIndex) in displayedEvents"
               :key="item.key"
               :class="{ 'deferred-event-item': listIndex >= 12 }"
-              @mouseenter="handleCardMouseEnter(item, $event)"
-              @mouseleave="handleCardMouseLeave"
+              @mouseenter="handleCardMouseEnter(item)"
             >
               <button
                 type="button"
                 :data-stream-key="item.key"
-                :disabled="!item.event.rect"
                 class="w-full rounded-sm border px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
                 :class="
                   item.key === selectedKey
@@ -779,8 +718,9 @@ async function copyText(value: string, successMessage: string) {
                         ? 'border-amber-400/75 bg-amber-50/35 hover:bg-amber-50/60 dark:border-amber-400/40 dark:bg-amber-500/8 dark:hover:bg-amber-500/12'
                         : 'border-foreground/[0.08] bg-card hover:bg-background'
                 "
-                @click="selectEvent(item.pageNumber, item.event)"
-                @focus="handleCardFocus(item, $event)"
+                :aria-expanded="expandedKey === item.key"
+                @click="handleCardClick(item)"
+                @focus="handleCardFocus(item)"
                 @blur="handleCardBlur"
               >
                 <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
@@ -805,39 +745,49 @@ async function copyText(value: string, successMessage: string) {
                     </span>
                   </div>
 
-                  <span
-                    v-if="
-                      item.event.type === 'TEXT' && (item.event.fontName || item.event.fontSize)
-                    "
-                    class="max-w-[10rem] truncate text-[10px] text-muted-foreground"
-                    :title="item.event.fontName ?? undefined"
-                  >
-                    {{ item.event.fontName ?? "未知字体" }}
-                    <template v-if="item.event.fontSize !== null">
-                      · {{ item.event.fontSize.toFixed(1) }}pt
-                    </template>
-                  </span>
-                  <span
-                    v-else-if="item.event.type === 'IMAGE'"
-                    class="text-[10px] text-muted-foreground"
-                  >
-                    {{ item.event.inline ? "内联图片" : (item.event.resourceName ?? "图片资源") }}
-                  </span>
-                  <span
-                    v-else-if="'subtype' in item.event"
-                    class="break-all text-[10px] text-muted-foreground"
-                  >
-                    {{
-                      item.event.type === "WIDGET"
-                        ? (widgetLabels[item.event.subtype ?? ""] ?? item.event.subtype ?? "Widget")
-                        : item.event.type === "SHADING"
-                          ? (shadingLabels[item.event.subtype ?? ""] ?? item.event.subtype)
-                          : item.event.type === "ANNOTATION" && item.event.subtype
-                            ? (annotationLabels.get(item.event.subtype) ?? item.event.subtype)
-                            : item.event.subtype
-                    }}
-                    <template v-if="item.event.name"> · {{ item.event.name }}</template>
-                  </span>
+                  <div class="flex min-w-0 items-center gap-1">
+                    <span
+                      v-if="
+                        item.event.type === 'TEXT' && (item.event.fontName || item.event.fontSize)
+                      "
+                      class="max-w-[10rem] truncate text-[10px] text-muted-foreground"
+                      :title="item.event.fontName ?? undefined"
+                    >
+                      {{ item.event.fontName ?? "未知字体" }}
+                      <template v-if="item.event.fontSize !== null">
+                        · {{ item.event.fontSize.toFixed(1) }}pt
+                      </template>
+                    </span>
+                    <span
+                      v-else-if="item.event.type === 'IMAGE'"
+                      class="truncate text-[10px] text-muted-foreground"
+                    >
+                      {{ item.event.inline ? "内联图片" : (item.event.resourceName ?? "图片资源") }}
+                    </span>
+                    <span
+                      v-else-if="'subtype' in item.event"
+                      class="truncate text-[10px] text-muted-foreground"
+                    >
+                      {{
+                        item.event.type === "WIDGET"
+                          ? (widgetLabels[item.event.subtype ?? ""] ??
+                            item.event.subtype ??
+                            "Widget")
+                          : item.event.type === "SHADING"
+                            ? (shadingLabels[item.event.subtype ?? ""] ?? item.event.subtype)
+                            : item.event.type === "ANNOTATION" && item.event.subtype
+                              ? (annotationLabels.get(item.event.subtype) ?? item.event.subtype)
+                              : item.event.subtype
+                      }}
+                      <template v-if="item.event.name"> · {{ item.event.name }}</template>
+                    </span>
+                    <ChevronDown
+                      v-if="item.event.rawContent"
+                      class="size-3 shrink-0 text-muted-foreground transition-transform duration-150"
+                      :class="{ 'rotate-180': expandedKey === item.key }"
+                      aria-hidden="true"
+                    />
+                  </div>
                 </div>
 
                 <template v-if="item.event.type === 'TEXT'">
@@ -931,47 +881,32 @@ async function copyText(value: string, successMessage: string) {
                   </span>
                 </div>
               </button>
-            </li>
-          </ol>
 
-          <Popover
-            :open="popoverOpen && Boolean(popoverItem?.event.rawContent) && Boolean(popoverAnchor)"
-          >
-            <PopoverAnchor v-if="popoverAnchor" :reference="popoverAnchor" />
-            <PopoverContent
-              side="left"
-              align="start"
-              :side-offset="10"
-              :collision-padding="12"
-              class="w-[min(28rem,calc(100vw-2rem))] p-3"
-              @open-auto-focus.prevent
-              @close-auto-focus.prevent
-              @mouseenter="handlePopoverMouseEnter"
-              @mouseleave="handlePopoverMouseLeave"
-            >
-              <div v-if="popoverItem?.event.rawContent" class="space-y-2">
-                <div class="flex items-center justify-between gap-2 text-[11px]">
-                  <span class="font-semibold text-foreground">
-                    #{{ popoverItem.event.index }} · {{ eventLabels[popoverItem.event.type] }} ·
-                    原始 Content
+              <div
+                v-if="expandedKey === item.key && item.event.rawContent"
+                class="mt-1.5 rounded-sm border border-foreground/[0.08] bg-card p-2"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold text-foreground">
+                    #{{ item.event.index }} · 原始 Content
                   </span>
                   <Button
                     type="button"
                     variant="ghost"
                     size="xs"
                     class="h-6 px-1.5 text-[11px]"
-                    @click="copyText(popoverItem.event.rawContent, '已复制原始 Content 信息。')"
+                    @click="copyText(item.event.rawContent, '已复制原始 Content 信息。')"
                   >
                     <Copy class="size-3" />
                     复制
                   </Button>
                 </div>
                 <pre
-                  class="max-h-72 overflow-auto rounded-sm border border-foreground/[0.08] bg-background p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground select-text"
-                ><code>{{ popoverItem.event.rawContent }}</code></pre>
+                  class="mt-1.5 max-h-72 overflow-auto rounded-[5px] bg-background p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground select-text"
+                ><code>{{ item.event.rawContent }}</code></pre>
               </div>
-            </PopoverContent>
-          </Popover>
+            </li>
+          </ol>
         </TabsContent>
 
         <TabsContent value="raw" class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex">
