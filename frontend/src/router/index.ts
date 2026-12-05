@@ -14,6 +14,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: "文档工作台" },
   },
   {
+    path: "/composer",
+    name: "composer",
+    component: () => import("../features/composer/FormComposerView.vue"),
+    meta: { title: "表单控件拼装器" },
+  },
+  {
     path: "/tools/base64",
     redirect: { name: "workbench", query: { tool: "base64" } },
   },

@@ -1,0 +1,323 @@
+<script setup lang="ts">
+import { CheckSquare, FileUp, FolderPlus, Layers, Square, X } from "@lucide/vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
+import StatusBadge from "@/components/ui/StatusBadge.vue";
+import { Button } from "@/components/ui/button";
+import { CONTROL_KIND_META } from "./presets";
+import type { ParsedPdfControl, ParsedPdfTemplate, ProjectFolder } from "./types";
+
+const props = defineProps<{
+  open: boolean;
+  template: ParsedPdfTemplate | null;
+  folders: ProjectFolder[];
+  activeFolderId: string;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+  "create-folder": [name: string];
+  save: [payload: { folderId: string; controls: ParsedPdfControl[]; applyToCanvas: boolean }];
+}>();
+
+const dialogRef = useTemplateRef<HTMLDialogElement>("dialogRef");
+const selectedFolderId = ref("");
+const selectedIds = ref<Set<string>>(new Set());
+const creatingInlineFolder = ref(false);
+const inlineFolderName = ref("");
+const inlineError = ref("");
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    const el = dialogRef.value;
+    if (!el) return;
+    if (isOpen) {
+      selectedFolderId.value = props.activeFolderId || props.folders[0]?.id || "";
+      selectedIds.value = new Set((props.template?.controls ?? []).map((item) => item.tempId));
+      creatingInlineFolder.value = false;
+      inlineFolderName.value = "";
+      inlineError.value = "";
+      if (!el.open) {
+        el.showModal();
+      }
+    } else if (el.open) {
+      el.close();
+    }
+  },
+);
+
+watch(
+  () => props.folders,
+  (nextFolders) => {
+    if (nextFolders.length === 0) return;
+    const exists = nextFolders.some((f) => f.id === selectedFolderId.value);
+    if (!exists) {
+      selectedFolderId.value = nextFolders[nextFolders.length - 1]?.id ?? "";
+    }
+  },
+  { deep: true },
+);
+
+const allControls = computed(() => props.template?.controls ?? []);
+const selectedControls = computed(() =>
+  allControls.value.filter((item) => selectedIds.value.has(item.tempId)),
+);
+const allSelected = computed(
+  () => allControls.value.length > 0 && selectedControls.value.length === allControls.value.length,
+);
+
+function toggleAll() {
+  if (allSelected.value) {
+    selectedIds.value = new Set();
+  } else {
+    selectedIds.value = new Set(allControls.value.map((item) => item.tempId));
+  }
+}
+
+function toggleOne(tempId: string) {
+  const next = new Set(selectedIds.value);
+  if (next.has(tempId)) next.delete(tempId);
+  else next.add(tempId);
+  selectedIds.value = next;
+}
+
+function submitInlineFolder() {
+  const trimmed = inlineFolderName.value.trim();
+  if (!trimmed) {
+    inlineError.value = "请输入新文件夹名称";
+    return;
+  }
+  inlineError.value = "";
+  emit("create-folder", trimmed);
+  inlineFolderName.value = "";
+  creatingInlineFolder.value = false;
+}
+
+function handleSave(applyToCanvas: boolean) {
+  if (!selectedFolderId.value || selectedControls.value.length === 0) return;
+  emit("save", {
+    folderId: selectedFolderId.value,
+    controls: selectedControls.value,
+    applyToCanvas,
+  });
+}
+
+function handleClose() {
+  const el = dialogRef.value;
+  if (el) el.returnValue = "";
+  emit("close");
+}
+</script>
+
+<template>
+  <dialog
+    ref="dialogRef"
+    aria-labelledby="import-template-title"
+    class="composer-dialog m-auto w-[min(46rem,calc(100%-2rem))] rounded-xl border border-black/[0.08] bg-card p-0 text-card-foreground apple-overlay-shadow"
+    @close="handleClose"
+  >
+    <div v-if="template" class="flex max-h-[85dvh] flex-col">
+      <div class="flex items-start justify-between gap-3 border-b border-border px-6 py-4">
+        <div class="flex items-center gap-3">
+          <div
+            class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+          >
+            <FileUp class="size-4.5" />
+          </div>
+          <div class="min-w-0">
+            <h1 id="import-template-title" class="text-[17px] font-semibold tracking-[-0.018em]">
+              导入 PDF 模板并拆分表单控件
+            </h1>
+            <p class="truncate text-[12px] text-muted-foreground">
+              {{ template.filename }} · {{ template.pageCount }} 页 ·
+              {{
+                template.pages[0]
+                  ? `${template.pages[0].width}×${template.pages[0].height} pt · `
+                  : ""
+              }}
+              共识别 {{ allControls.length }} 个控件
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-label="关闭弹窗"
+          @click="dialogRef?.close()"
+        >
+          <X class="size-4" />
+        </button>
+      </div>
+
+      <div class="border-b border-border bg-secondary/70 px-6 py-3.5 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <label
+              for="import-target-folder"
+              class="shrink-0 text-[13px] font-medium text-foreground"
+            >
+              保存至项目文件夹
+            </label>
+            <select
+              id="import-target-folder"
+              v-model="selectedFolderId"
+              class="h-8 min-w-[12rem] flex-1 max-w-xs rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <option v-for="folder in folders" :key="folder.id" :value="folder.id">
+                {{ folder.name }}
+              </option>
+            </select>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            @click="creatingInlineFolder = !creatingInlineFolder"
+          >
+            <FolderPlus class="size-3.5" />
+            新建文件夹
+          </Button>
+        </div>
+
+        <div v-if="creatingInlineFolder" class="flex flex-wrap items-center gap-2 pt-0.5">
+          <input
+            v-model="inlineFolderName"
+            type="text"
+            maxlength="48"
+            placeholder="输入新项目文件夹名称"
+            class="h-8 min-w-[13rem] flex-1 rounded-sm border border-input bg-card px-2.5 text-[13px] focus-visible:outline-2 focus-visible:outline-ring"
+            @keydown.enter.prevent="submitInlineFolder"
+          />
+          <Button type="button" variant="default" size="xs" @click="submitInlineFolder"
+            >确认创建</Button
+          >
+          <Button type="button" variant="ghost" size="xs" @click="creatingInlineFolder = false"
+            >取消</Button
+          >
+          <span v-if="inlineError" class="text-[12px] text-destructive">{{ inlineError }}</span>
+        </div>
+      </div>
+
+      <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+        <div
+          v-if="allControls.length === 0"
+          class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-secondary/40 py-10 text-center"
+        >
+          <Layers class="size-6 text-muted-foreground" />
+          <p class="text-[14px] font-medium text-foreground">未检测到标准 AcroForm 交互控件</p>
+          <p class="max-w-md text-[12px] text-muted-foreground">
+            该 PDF 可能是纯图形/扫描件或动态 XFA
+            表单。你可以关闭此窗口，直接使用左侧「预设控件」设计并导出表单。
+          </p>
+        </div>
+
+        <template v-else>
+          <div class="mb-3 flex items-center justify-between">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 text-[13px] font-medium text-primary hover:underline"
+              @click="toggleAll"
+            >
+              <CheckSquare v-if="allSelected" class="size-4" />
+              <Square v-else class="size-4" />
+              {{ allSelected ? "取消全选" : "全选拆分控件" }}
+            </button>
+            <span class="text-[12px] text-muted-foreground tabular-nums">
+              已选择 {{ selectedControls.length }} / {{ allControls.length }} 项
+            </span>
+          </div>
+
+          <ul class="divide-y divide-border rounded-lg border border-border bg-card">
+            <li
+              v-for="item in allControls"
+              :key="item.tempId"
+              class="flex items-center gap-3 px-3.5 py-2.5 hover:bg-muted/60"
+            >
+              <input
+                :id="`parsed-${item.tempId}`"
+                type="checkbox"
+                :checked="selectedIds.has(item.tempId)"
+                class="size-4 accent-primary cursor-pointer"
+                @change="toggleOne(item.tempId)"
+              />
+              <label
+                :for="`parsed-${item.tempId}`"
+                class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3"
+              >
+                <div class="min-w-0 space-y-0.5">
+                  <div class="flex items-center gap-2">
+                    <span
+                      :class="[
+                        'inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[11px] font-medium',
+                        CONTROL_KIND_META[item.kind].badgeClass,
+                      ]"
+                    >
+                      {{ CONTROL_KIND_META[item.kind].shortLabel }}
+                    </span>
+                    <span class="truncate text-[13px] font-medium text-foreground">
+                      {{ item.label }}
+                    </span>
+                    <StatusBadge v-if="item.required" tone="warn">必填</StatusBadge>
+                  </div>
+                  <p class="truncate font-mono text-[11px] text-muted-foreground">
+                    字段名: {{ item.name }}
+                    <span v-if="item.options?.length"> · {{ item.options.length }} 个选项</span>
+                  </p>
+                </div>
+
+                <div class="shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
+                  <div>第 {{ item.pageNumber }} 页</div>
+                  <div>{{ Math.round(item.width) }}×{{ Math.round(item.height) }} pt</div>
+                </div>
+              </label>
+            </li>
+          </ul>
+        </template>
+      </div>
+
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-6 py-3.5"
+      >
+        <p class="text-[12px] text-muted-foreground">
+          仅保存控件元数据至浏览器 IndexedDB，原 PDF 不落盘
+        </p>
+        <div class="flex items-center gap-2">
+          <Button type="button" variant="outline" size="sm" @click="dialogRef?.close()"
+            >取消</Button
+          >
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            :disabled="selectedControls.length === 0 || !selectedFolderId"
+            @click="handleSave(false)"
+          >
+            仅存入文件夹 ({{ selectedControls.length }})
+          </Button>
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            :disabled="selectedControls.length === 0 || !selectedFolderId"
+            @click="handleSave(true)"
+          >
+            存入并铺入画布
+          </Button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</template>
+
+<style scoped>
+.composer-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.composer-dialog::backdrop {
+  background-color: rgb(0 0 0 / 40%);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+</style>

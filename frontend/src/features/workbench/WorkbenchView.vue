@@ -5,6 +5,7 @@ import {
   Download,
   FileSearch,
   FileText,
+  LayoutGrid,
   RotateCcw,
   SlidersHorizontal,
   Stamp,
@@ -20,7 +21,7 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
-import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
+import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from "vue-router";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import {
@@ -754,6 +755,12 @@ onBeforeUnmount(() => {
         <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn">
           只读模式
         </StatusBadge>
+        <Button as-child variant="outline" size="sm">
+          <RouterLink :to="{ name: 'composer' }">
+            <LayoutGrid class="size-3.5" />
+            表单拼装器
+          </RouterLink>
+        </Button>
         <Button
           type="button"
           variant="outline"
@@ -1040,6 +1047,12 @@ onBeforeUnmount(() => {
             <Button type="button" variant="secondary-pill" size="lg" @click="setBase64Open(true)">
               <ArrowLeftRight class="size-4" />
               打开 PDF ⇄ Base64
+            </Button>
+            <Button as-child variant="outline" size="lg" class="rounded-full">
+              <RouterLink :to="{ name: 'composer' }">
+                <LayoutGrid class="size-4" />
+                表单控件拼装器
+              </RouterLink>
             </Button>
           </div>
           <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn">
