@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { toast } from "@/components/ui/toast";
 import type { SignaturePlacement } from "./api";
 import {
   loadDocument,
@@ -55,13 +56,11 @@ const loadError = ref("");
 const renderError = ref("");
 const picking = ref(false);
 const firstCorner = shallowRef<readonly [number, number]>();
-const placementError = ref("");
 const coordinateLabels = ["左边界 X", "下边界 Y", "右边界 X", "上边界 Y"];
 let destroying = Promise.resolve();
 
 watch([() => props.pageNumber, () => props.placementEnabled], () => {
   stopPicking();
-  placementError.value = "";
   coordinateOpen.value = false;
 });
 
@@ -256,7 +255,6 @@ function stopPicking() {
 }
 
 function togglePicking() {
-  placementError.value = "";
   if (picking.value) stopPicking();
   else picking.value = true;
 }
@@ -276,10 +274,9 @@ function acceptPlacement(view: Viewport, x1: number, y1: number, x2: number, y2:
     left >= right ||
     bottom >= top
   ) {
-    placementError.value = "请选择当前页内两个不同的对角点。";
+    toast.error("请选择当前页内两个不同的对角点。");
     return false;
   }
-  placementError.value = "";
   emit("placement", {
     pageIndex: props.pageNumber - 1,
     rect: [left, bottom, right, top],
@@ -448,9 +445,6 @@ function updateZoom(value: unknown) {
 
       <p v-if="picking" class="text-xs text-primary" role="status">
         {{ firstCorner ? "请选择矩形的另一个角。" : "请在当前页选择矩形的第一个角。" }}
-      </p>
-      <p v-if="placementError" class="text-xs text-destructive" role="alert">
-        {{ placementError }}
       </p>
 
       <Collapsible v-if="viewport" :key="pageNumber" v-model:open="coordinateOpen">

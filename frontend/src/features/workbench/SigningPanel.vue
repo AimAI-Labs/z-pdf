@@ -12,6 +12,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
 import {
   errorText,
   signPdf,
@@ -42,8 +43,6 @@ const emit = defineEmits<{
 
 const signing = ref(false);
 const verifying = ref(false);
-const signError = ref("");
-const verifyError = ref("");
 const verification = shallowRef<VerifyResult>();
 const lifetime = new AbortController();
 
@@ -68,8 +67,6 @@ const verificationLabel: Record<VerificationState, { text: string; tone?: "ok" |
 watch(
   () => props.snapshotKey,
   () => {
-    signError.value = "";
-    verifyError.value = "";
     verification.value = undefined;
   },
 );
@@ -77,7 +74,6 @@ watch(
 async function executeSign() {
   if (!canSubmit.value) return;
   signing.value = true;
-  signError.value = "";
   emit("submitting", true);
   try {
     const result = await signPdf(props.bytes, props.filename, props.placement, lifetime.signal);
@@ -86,7 +82,7 @@ async function executeSign() {
     }
   } catch (failure) {
     if (!lifetime.signal.aborted) {
-      signError.value = errorText(failure);
+      toast.error(errorText(failure));
     }
   } finally {
     signing.value = false;
@@ -97,15 +93,18 @@ async function executeSign() {
 async function runVerify() {
   if (props.blocked || signing.value || verifying.value) return;
   verifying.value = true;
-  verifyError.value = "";
   try {
     const result = await verifyPdf(props.bytes, props.filename, lifetime.signal);
     if (!lifetime.signal.aborted) {
       verification.value = result;
+      const summary = verificationLabel[result.state];
+      if (summary.tone === "ok") toast.success(summary.text);
+      else if (summary.tone === "warn") toast.warning(summary.text);
+      else toast.info(summary.text);
     }
   } catch (failure) {
     if (!lifetime.signal.aborted) {
-      verifyError.value = errorText(failure);
+      toast.error(errorText(failure));
     }
   } finally {
     verifying.value = false;
@@ -194,25 +193,6 @@ onBeforeUnmount(() => {
     <p v-if="signing" class="text-xs text-muted-foreground" role="status">
       正在调用签章与验签服务…
     </p>
-
-    <Transition name="fade-soft">
-      <p
-        v-if="signError"
-        class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-destructive break-words"
-        role="alert"
-      >
-        {{ signError }}
-      </p>
-    </Transition>
-    <Transition name="fade-soft">
-      <p
-        v-if="verifyError"
-        class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-destructive break-words"
-        role="alert"
-      >
-        {{ verifyError }}
-      </p>
-    </Transition>
 
     <Transition name="fade-soft">
       <div

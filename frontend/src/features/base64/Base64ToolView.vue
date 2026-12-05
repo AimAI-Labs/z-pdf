@@ -3,6 +3,7 @@ import { Check, Copy, Download, FileCode2, FileDown, Trash2 } from "@lucide/vue"
 import { onMounted, onUnmounted, ref } from "vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
 import { decodePdf, encodePdf, maxInputLength, maxPdfBytes } from "./pdfBase64";
 
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -13,8 +14,6 @@ const dataUrl = ref(false);
 const reading = ref(false);
 const copied = ref(false);
 const downloadUrl = ref("");
-const status = ref("");
-const error = ref("");
 let reader: FileReader | null = null;
 let copyTimer: number | undefined;
 let revision = 0;
@@ -30,8 +29,6 @@ function resetResult() {
     URL.revokeObjectURL(downloadUrl.value);
     downloadUrl.value = "";
   }
-  status.value = "";
-  error.value = "";
 }
 
 function fileChanged() {
@@ -44,7 +41,7 @@ function textChanged() {
   const input = textInput.value;
   if (input && input.textLength > maxInputLength) {
     input.value = "";
-    error.value = "Base64 文本超过输入上限。";
+    toast.error("Base64 文本超过输入上限。");
   }
   hasText.value = !!input?.textLength;
 }
@@ -58,8 +55,7 @@ function checkPaste(event: ClipboardEvent) {
     input.textLength - (input.selectionEnd - input.selectionStart) + pastedLength > maxInputLength
   ) {
     event.preventDefault();
-    status.value = "";
-    error.value = "粘贴后的 Base64 文本将超过输入上限。";
+    toast.error("粘贴后的 Base64 文本将超过输入上限。");
   }
 }
 
@@ -67,11 +63,11 @@ function encodeFile() {
   resetResult();
   const file = fileInput.value?.files?.[0];
   if (!file?.size) {
-    error.value = "请选择非空的 PDF 文件。";
+    toast.error("请选择非空的 PDF 文件。");
     return;
   }
   if (file.size > maxPdfBytes) {
-    error.value = "PDF 文件超过 8 MiB。";
+    toast.error("PDF 文件超过 8 MiB。");
     return;
   }
 
@@ -86,22 +82,22 @@ function encodeFile() {
     reader = null;
     reading.value = false;
     if (!(current.result instanceof ArrayBuffer) || !textInput.value) {
-      error.value = "无法读取 PDF 文件。";
+      toast.error("无法读取 PDF 文件。");
       return;
     }
     try {
       textInput.value.value = encodePdf(new Uint8Array(current.result), outputDataUrl);
       hasText.value = true;
-      status.value = `已编码 ${formatBytes(file.size)} 字节。`;
+      toast.success(`已编码 ${formatBytes(file.size)} 字节。`);
     } catch (issue) {
-      error.value = message(issue, "无法编码 PDF 文件。");
+      toast.error(message(issue, "无法编码 PDF 文件。"));
     }
   };
   current.onerror = () => {
     if (reader === current) {
       reader = null;
       reading.value = false;
-      error.value = "无法读取 PDF 文件。";
+      toast.error("无法读取 PDF 文件。");
     }
   };
   try {
@@ -109,7 +105,7 @@ function encodeFile() {
   } catch {
     reader = null;
     reading.value = false;
-    error.value = "无法读取 PDF 文件。";
+    toast.error("无法读取 PDF 文件。");
   }
 }
 
@@ -118,9 +114,9 @@ function decodeText() {
   try {
     const bytes = decodePdf(textInput.value?.value ?? "");
     downloadUrl.value = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-    status.value = `已解码 ${formatBytes(bytes.length)} 字节，可保存 PDF。`;
+    toast.success(`已解码 ${formatBytes(bytes.length)} 字节，可保存 PDF。`);
   } catch (issue) {
-    error.value = message(issue, "无法解码 Base64 文本。");
+    toast.error(message(issue, "无法解码 Base64 文本。"));
   }
 }
 
@@ -130,11 +126,10 @@ async function copyText() {
     return;
   }
   const current = revision;
-  error.value = "";
   try {
     await navigator.clipboard.writeText(input.value);
     if (current === revision) {
-      status.value = "已复制到剪贴板。";
+      toast.success("已复制到剪贴板。");
       copied.value = true;
       window.clearTimeout(copyTimer);
       copyTimer = window.setTimeout(() => {
@@ -145,7 +140,7 @@ async function copyText() {
     if (current === revision) {
       input.focus();
       input.select();
-      status.value = "已选中文本，请使用系统复制快捷键。";
+      toast.info("已选中文本，请使用系统复制快捷键。");
     }
   }
 }
@@ -268,20 +263,11 @@ onUnmounted(() => {
 
     <Transition name="fade-soft">
       <p
-        v-if="error"
-        class="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-sm text-destructive"
-        role="alert"
-      >
-        {{ error }}
-      </p>
-    </Transition>
-    <Transition name="fade-soft">
-      <p
-        v-if="reading || status"
+        v-if="reading"
         class="rounded-lg border border-border bg-muted/50 px-3.5 py-2 text-sm text-muted-foreground"
         role="status"
       >
-        {{ reading ? "正在读取 PDF 文件…" : status }}
+        正在读取 PDF 文件…
       </p>
     </Transition>
   </section>

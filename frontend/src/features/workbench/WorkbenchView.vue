@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toast } from "@/components/ui/toast";
 import FieldEditor from "./FieldEditor.vue";
 import PdfPreview from "./PdfPreview.vue";
 import SigningPanel from "./SigningPanel.vue";
@@ -60,8 +61,6 @@ const page = ref(1);
 const tab = ref("fields");
 const busy = ref(false);
 const inspecting = ref(false);
-const status = ref("");
-const error = ref("");
 const signaturePlacement = shallowRef<SignaturePlacement>();
 const confirmation = shallowRef<{
   title: string;
@@ -136,7 +135,7 @@ async function initialize() {
     health.value = await api<Health>("/system/health", { signal: lifetime.signal });
   } catch (failure) {
     if (!lifetime.signal.aborted) {
-      error.value = errorText(failure);
+      toast.error(errorText(failure));
     }
   }
 }
@@ -159,11 +158,11 @@ function onFileSelected(event: Event) {
 async function openLocalFile(file: File) {
   if (busy.value || inspecting.value) return;
   if (file.size === 0) {
-    error.value = "请选择有效的 PDF 文件。";
+    toast.error("请选择有效的 PDF 文件。");
     return;
   }
   if (file.size > MAX_BYTES) {
-    error.value = "文件超过 25 MiB 上限。";
+    toast.error("文件超过 25 MiB 上限。");
     return;
   }
 
@@ -171,8 +170,6 @@ async function openLocalFile(file: File) {
   const request = new AbortController();
   inspectRequest = request;
   inspecting.value = true;
-  error.value = "";
-  status.value = "";
 
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -191,10 +188,10 @@ async function openLocalFile(file: File) {
     resetEditingState();
     page.value = 1;
     tab.value = "fields";
-    status.value = "PDF 已在本地载入并完成解析（服务端不保存文件）。";
+    toast.success("PDF 已在本地载入并完成解析（服务端不保存文件）。");
   } catch (failure) {
     if (!request.signal.aborted) {
-      error.value = errorText(failure);
+      toast.error(errorText(failure));
     }
   } finally {
     if (!request.signal.aborted) {
@@ -210,8 +207,7 @@ function restoreOriginal() {
     currentSnapshot.value = original;
     resetEditingState();
     page.value = 1;
-    error.value = "";
-    status.value = "已恢复至最初打开的本地原件。";
+    toast.info("已恢复至最初打开的本地原件。");
   });
 }
 
@@ -261,13 +257,11 @@ async function applyEdits() {
     return;
   }
   if (draft.value.size > 100) {
-    error.value = "单次应用最多可修改 100 个字段。";
+    toast.error("单次应用最多可修改 100 个字段。");
     return;
   }
 
   busy.value = true;
-  status.value = "";
-  error.value = "";
   fieldErrors.value.clear();
   try {
     const edited = await editPdf(
@@ -287,10 +281,10 @@ async function applyEdits() {
       kind: "EDITED",
     };
     resetEditingState();
-    status.value = "字段修改已回写并重新校验，可直接预览或下载。";
+    toast.success("字段修改已回写并重新校验，可直接预览或下载。");
   } catch (failure) {
     if (lifetime.signal.aborted) return;
-    error.value = errorText(failure);
+    toast.error(errorText(failure));
     if (failure instanceof RequestError) {
       for (const item of failure.problem.errors ?? []) {
         fieldErrors.value.set(item.fullName, item.code);
@@ -303,8 +297,6 @@ async function applyEdits() {
 
 async function handleSigned(result: BinaryPdfResult) {
   busy.value = true;
-  error.value = "";
-  status.value = "";
   try {
     const reinspected = await inspectPdf(result.bytes, result.filename, lifetime.signal);
     if (lifetime.signal.aborted) return;
@@ -316,10 +308,10 @@ async function handleSigned(result: BinaryPdfResult) {
       kind: "SIGNED",
     };
     resetEditingState();
-    status.value = "签章与验签已通过，已加载已签 PDF，可直接下载保存。";
+    toast.success("签章与验签已通过，已加载已签 PDF，可直接下载保存。");
   } catch (failure) {
     if (!lifetime.signal.aborted) {
-      error.value = errorText(failure);
+      toast.error(errorText(failure));
     }
   } finally {
     busy.value = false;
@@ -390,25 +382,6 @@ onBeforeUnmount(() => {
         </Button>
       </div>
     </header>
-
-    <Transition name="fade-soft">
-      <p
-        v-if="error"
-        class="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-destructive break-words"
-        role="alert"
-      >
-        {{ error }}
-      </p>
-    </Transition>
-    <Transition name="fade-soft">
-      <p
-        v-if="status"
-        class="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800 break-words"
-        role="status"
-      >
-        {{ status }}
-      </p>
-    </Transition>
 
     <div class="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-xs">
       <div

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeftRight, FileText } from "@lucide/vue";
 import { RouterLink, RouterView } from "vue-router";
+import { Toaster } from "@/components/ui/toast";
 </script>
 
 <template>
@@ -44,5 +45,6 @@ import { RouterLink, RouterView } from "vue-router";
         </Transition>
       </RouterView>
     </main>
+    <Toaster />
   </div>
 </template>
