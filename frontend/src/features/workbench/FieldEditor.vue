@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { MapPin, Save } from "@lucide/vue";
 import { computed } from "vue";
+import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -86,18 +87,12 @@ function handleSelectChange(fullName: string, raw: unknown) {
       </Button>
     </div>
 
-    <p
-      v-if="view.reason"
-      class="rounded-md border border-black/[0.08] bg-background px-3 py-2.5 text-[12px] leading-relaxed text-muted-foreground"
-    >
+    <InfoNotice v-if="view.reason" tone="neutral">
       {{ reasons[view.reason] ?? problemText(view.reason) }}
-    </p>
-    <p
-      v-if="view.warnings.includes('UNSUPPORTED_FIELDS')"
-      class="rounded-md border border-amber-600/25 bg-amber-50/80 px-3 py-2.5 text-[12px] text-amber-900"
-    >
+    </InfoNotice>
+    <InfoNotice v-if="view.warnings.includes('UNSUPPORTED_FIELDS')" tone="warn">
       部分字段类型只支持查看。
-    </p>
+    </InfoNotice>
 
     <fieldset :disabled="busy" class="m-0 min-w-0 border-0 p-0">
       <template v-for="(field, index) in view.fields" :key="field.fullName">

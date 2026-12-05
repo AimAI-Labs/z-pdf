@@ -21,6 +21,7 @@ import {
   watch,
 } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
+import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import {
   AlertDialog,
@@ -850,9 +851,12 @@ onBeforeUnmount(() => {
             value="stream"
             class="min-h-0 flex-1 flex-col p-4 data-[state=active]:flex max-[960px]:h-[max(26rem,70dvh)] max-[960px]:flex-none"
           >
-            <p v-if="dynamicXfa" class="text-[13px] text-muted-foreground">
-              动态 XFA 页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。
-            </p>
+            <InfoNotice
+              v-if="dynamicXfa"
+              tone="info"
+              title="动态 XFA 页面"
+              description="页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。"
+            />
             <StreamInspector
               v-else
               :stream="currentStream"

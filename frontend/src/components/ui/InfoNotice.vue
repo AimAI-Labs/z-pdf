@@ -1,0 +1,158 @@
+<script lang="ts">
+export type InfoNoticeTone = "neutral" | "info" | "warn" | "danger";
+export type InfoNoticeVariant = "box" | "banner";
+</script>
+
+<script setup lang="ts">
+import { CircleAlert, Info, TriangleAlert } from "@lucide/vue";
+import { cva } from "class-variance-authority";
+import { computed, useSlots, type HTMLAttributes } from "vue";
+import { cn } from "@/lib/utils";
+
+const noticeVariants = cva("flex items-start gap-2 text-[12px] leading-relaxed", {
+  variants: {
+    variant: {
+      box: "rounded-md border px-3 py-2.5",
+      banner: "shrink-0 border-b px-4 py-2",
+    },
+    tone: {
+      neutral: "",
+      info: "",
+      warn: "",
+      danger: "",
+    },
+  },
+  compoundVariants: [
+    {
+      variant: "banner",
+      tone: "neutral",
+      class: "border-black/[0.06] bg-card text-muted-foreground",
+    },
+    {
+      variant: "box",
+      tone: "neutral",
+      class: "border-black/[0.08] bg-background text-muted-foreground",
+    },
+    {
+      variant: "banner",
+      tone: "info",
+      class: "border-primary/15 bg-primary/[0.04] text-apple-ink-80",
+    },
+    {
+      variant: "box",
+      tone: "info",
+      class: "border-primary/20 bg-primary/[0.05] text-apple-ink-80",
+    },
+    {
+      variant: "banner",
+      tone: "warn",
+      class: "border-amber-600/20 bg-amber-50/80 text-amber-900",
+    },
+    {
+      variant: "box",
+      tone: "warn",
+      class: "border-amber-600/25 bg-amber-50/85 text-amber-900",
+    },
+    {
+      variant: "banner",
+      tone: "danger",
+      class: "border-destructive/20 bg-destructive/[0.05] text-destructive",
+    },
+    {
+      variant: "box",
+      tone: "danger",
+      class: "border-destructive/25 bg-destructive/[0.05] text-destructive",
+    },
+  ],
+  defaultVariants: {
+    variant: "box",
+    tone: "neutral",
+  },
+});
+
+const iconVariants = cva("mt-[2px] size-3.5 shrink-0", {
+  variants: {
+    tone: {
+      neutral: "text-muted-foreground",
+      info: "text-primary",
+      warn: "text-amber-700",
+      danger: "text-destructive",
+    },
+  },
+  defaultVariants: {
+    tone: "neutral",
+  },
+});
+
+const props = withDefaults(
+  defineProps<{
+    tone?: InfoNoticeTone;
+    variant?: InfoNoticeVariant;
+    title?: string;
+    description?: string;
+    showIcon?: boolean;
+    role?: "status" | "alert" | "note";
+    class?: HTMLAttributes["class"];
+  }>(),
+  {
+    tone: "neutral",
+    variant: "box",
+    showIcon: true,
+  },
+);
+
+const resolvedRole = computed(() => props.role ?? (props.tone === "danger" ? "alert" : "status"));
+const slots = useSlots();
+const hasBody = computed(() => Boolean(props.description) || Boolean(slots.default));
+const titleEmphasis = computed(() =>
+  props.tone === "neutral" || props.tone === "info" ? "text-foreground" : "",
+);
+</script>
+
+<template>
+  <div
+    :class="cn(noticeVariants({ variant: props.variant, tone: props.tone }), props.class)"
+    :role="resolvedRole"
+    :data-tone="props.tone"
+    :data-variant="props.variant"
+  >
+    <template v-if="props.showIcon">
+      <slot v-if="$slots.icon" name="icon" />
+      <CircleAlert
+        v-else-if="props.tone === 'danger'"
+        :class="iconVariants({ tone: props.tone })"
+        aria-hidden="true"
+      />
+      <TriangleAlert
+        v-else-if="props.tone === 'warn'"
+        :class="iconVariants({ tone: props.tone })"
+        aria-hidden="true"
+      />
+      <Info v-else :class="iconVariants({ tone: props.tone })" aria-hidden="true" />
+    </template>
+
+    <div class="min-w-0 flex-1 break-words">
+      <template v-if="props.variant === 'banner'">
+        <span v-if="props.title" :class="['font-medium', titleEmphasis]">
+          {{ props.title }}
+        </span>
+        <span v-if="props.title && hasBody" aria-hidden="true"> · </span>
+        <span v-if="props.description">{{ props.description }}</span>
+        <slot />
+      </template>
+      <template v-else>
+        <p v-if="props.title" :class="['font-medium', titleEmphasis]">
+          {{ props.title }}
+        </p>
+        <div v-if="hasBody" :class="props.title ? 'mt-0.5' : ''">
+          <template v-if="props.description">{{ props.description }}</template>
+          <slot />
+        </div>
+      </template>
+    </div>
+
+    <div v-if="$slots.actions" class="shrink-0">
+      <slot name="actions" />
+    </div>
+  </div>
+</template>

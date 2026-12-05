@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
+import InfoNotice, { type InfoNoticeTone } from "@/components/ui/InfoNotice.vue";
 import type {
   PdfFormat,
   SignaturePlacement,
@@ -329,18 +330,38 @@ onBeforeUnmount(() => {
 });
 
 const resolvedPageCount = computed(() => pdfDocument.value?.numPages ?? props.pageCount ?? 0);
-const xfaNotice = computed(() => {
+const xfaNotice = computed<{
+  tone: InfoNoticeTone;
+  title: string;
+  description: string;
+} | null>(() => {
   const doc = pdfDocument.value;
-  if (!doc || loadError.value) return "";
-  if (doc.isPureXfa) return "动态 XFA 表单 · 只读预览";
-  if (xfaFallback.value) return "此文件的动态 XFA 版式无法渲染，当前显示 PDF 内置页面（只读）。";
+  if (!doc || loadError.value) return null;
+  if (doc.isPureXfa) {
+    return { tone: "info", title: "动态 XFA 表单", description: "只读预览" };
+  }
+  if (xfaFallback.value) {
+    return {
+      tone: "warn",
+      title: "动态 XFA 版式无法渲染",
+      description: "当前显示 PDF 内置页面（只读）。",
+    };
+  }
   if (props.pdfFormat === "HYBRID_XFA" || (props.pdfFormat === "XFA" && hasAcroForm.value)) {
-    return "混合 XFA 表单 · 当前显示 PDF 内置页面（只读）。";
+    return {
+      tone: "neutral",
+      title: "混合 XFA 表单",
+      description: "当前显示 PDF 内置页面（只读）。",
+    };
   }
   if (props.pdfFormat === "XFA") {
-    return "XFA 表单 · 未启用动态版式（静态 XFA 或版式不受支持），当前显示 PDF 内置页面（只读）。";
+    return {
+      tone: "neutral",
+      title: "XFA 表单",
+      description: "未启用动态版式（静态 XFA 或版式不受支持），当前显示 PDF 内置页面（只读）。",
+    };
   }
-  return "";
+  return null;
 });
 const pageNumbers = computed(() =>
   Array.from({ length: resolvedPageCount.value }, (_, index) => index + 1),
@@ -695,13 +716,13 @@ function updateZoom(value: unknown) {
       </Collapsible>
     </div>
 
-    <p
+    <InfoNotice
       v-if="xfaNotice"
-      class="shrink-0 border-b border-black/[0.06] bg-card px-4 py-2 text-[12px] text-muted-foreground"
-      role="status"
-    >
-      {{ xfaNotice }}
-    </p>
+      variant="banner"
+      :tone="xfaNotice.tone"
+      :title="xfaNotice.title"
+      :description="xfaNotice.description"
+    />
 
     <div class="preview-body relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <PdfThumbnailRail
