@@ -256,7 +256,7 @@ onUnmounted(() => {
     aria-labelledby="base64-drawer-title"
   >
     <header
-      class="shrink-0 flex items-start justify-between gap-2 border-b border-black/[0.06] px-4 py-3"
+      class="shrink-0 flex items-start justify-between gap-2 border-b border-foreground/[0.06] px-4 py-3"
     >
       <div class="min-w-0 space-y-1">
         <div class="flex flex-wrap items-center gap-2">
@@ -331,7 +331,11 @@ onUnmounted(() => {
         <p v-else class="text-[12px] text-muted-foreground">
           点击选择或拖入 PDF（≤ 8 MiB），即可本地预览并生成 Base64。
         </p>
-        <p v-if="currentTooLarge" class="text-[12px] text-amber-800" role="status">
+        <p
+          v-if="currentTooLarge"
+          class="text-[12px] text-amber-800 dark:text-amber-300"
+          role="status"
+        >
           当前 PDF 超过 8 MiB，无法在浏览器内编码为 Base64；可另选较小文件。
         </p>
 
@@ -358,7 +362,7 @@ onUnmounted(() => {
           </label>
           <div class="flex items-center gap-1">
             <Button type="button" variant="ghost" size="xs" :disabled="!hasText" @click="copyText">
-              <Check v-if="copied" class="size-3.5 text-emerald-600" />
+              <Check v-if="copied" class="size-3.5 text-emerald-600 dark:text-emerald-400" />
               <Copy v-else class="size-3.5" />
               {{ copied ? "已复制" : "复制" }}
             </Button>
@@ -415,7 +419,7 @@ onUnmounted(() => {
 
       <div
         v-if="hasDocument && !inspected"
-        class="space-y-2.5 rounded-md border border-black/[0.08] bg-background p-3.5"
+        class="space-y-2.5 rounded-md border border-foreground/[0.08] bg-background p-3.5"
       >
         <p class="text-[12px] leading-relaxed text-muted-foreground">
           当前 PDF 仅在浏览器本地预览，尚未上传服务端。如需编辑 AcroForm
@@ -436,7 +440,7 @@ onUnmounted(() => {
       <Transition name="fade-soft">
         <p
           v-if="reading"
-          class="rounded-md border border-black/[0.08] bg-background px-3 py-2 text-[12px] text-muted-foreground"
+          class="rounded-md border border-foreground/[0.08] bg-background px-3 py-2 text-[12px] text-muted-foreground"
           role="status"
         >
           正在读取本地 PDF 文件…

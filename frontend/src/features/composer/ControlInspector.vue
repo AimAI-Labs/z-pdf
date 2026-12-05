@@ -96,7 +96,7 @@ function removeOption(index: number) {
   <aside
     class="flex h-full min-h-0 w-[18.5rem] shrink-0 flex-col border-l border-border bg-card max-[1100px]:w-full max-[1100px]:border-l-0 max-[1100px]:border-t"
   >
-    <div class="shrink-0 border-b border-black/[0.06] px-4 py-3">
+    <div class="shrink-0 border-b border-foreground/[0.06] px-4 py-3">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-[14px] font-semibold tracking-[-0.014em] text-foreground">
           {{ item ? "控件属性" : "当前页图层" }}
@@ -192,7 +192,7 @@ function removeOption(index: number) {
         </section>
 
         <!-- 坐标与尺寸 -->
-        <section class="space-y-2.5 border-t border-black/[0.06] pt-4">
+        <section class="space-y-2.5 border-t border-foreground/[0.06] pt-4">
           <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             位置与尺寸 (PDF pt)
           </h3>
@@ -247,7 +247,10 @@ function removeOption(index: number) {
         </section>
 
         <!-- 内容、样式与校验 -->
-        <section v-if="item.kind !== 'DIVIDER'" class="space-y-3 border-t border-black/[0.06] pt-4">
+        <section
+          v-if="item.kind !== 'DIVIDER'"
+          class="space-y-3 border-t border-foreground/[0.06] pt-4"
+        >
           <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             内容与属性
           </h3>
@@ -459,7 +462,7 @@ function removeOption(index: number) {
         </section>
 
         <!-- 选项列表（单选 / 下拉） -->
-        <section v-if="hasOptions" class="space-y-2.5 border-t border-black/[0.06] pt-4">
+        <section v-if="hasOptions" class="space-y-2.5 border-t border-foreground/[0.06] pt-4">
           <div class="flex items-center justify-between">
             <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               选项配置
@@ -505,7 +508,7 @@ function removeOption(index: number) {
         </section>
       </div>
 
-      <div class="shrink-0 space-y-2 border-t border-black/[0.06] bg-secondary/60 p-3.5">
+      <div class="shrink-0 space-y-2 border-t border-foreground/[0.06] bg-secondary/60 p-3.5">
         <Button
           type="button"
           variant="secondary"

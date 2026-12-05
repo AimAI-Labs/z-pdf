@@ -342,13 +342,13 @@ onBeforeUnmount(() => {
   <div class="thumb-slot" :class="{ 'is-open': open }">
     <div class="thumb-clip">
       <aside
-        class="thumb-panel flex h-full w-[156px] flex-col border-r border-black/[0.06] bg-secondary"
+        class="thumb-panel flex h-full w-[156px] flex-col border-r border-foreground/[0.06] bg-secondary"
         :inert="!open"
         :aria-hidden="!open"
         aria-label="页面缩略图"
       >
         <div
-          class="flex h-10 shrink-0 items-center justify-between border-b border-black/[0.06] px-3"
+          class="flex h-10 shrink-0 items-center justify-between border-b border-foreground/[0.06] px-3"
         >
           <div class="flex items-baseline gap-1.5">
             <span class="text-[12px] font-semibold tracking-[-0.01em] text-foreground">页面</span>
@@ -389,7 +389,7 @@ onBeforeUnmount(() => {
                 :class="
                   num === activePage
                     ? 'ring-2 ring-primary ring-offset-2 ring-offset-secondary'
-                    : 'ring-1 ring-black/[0.08] group-hover:ring-black/25'
+                    : 'ring-1 ring-foreground/[0.08] group-hover:ring-foreground/25'
                 "
                 :style="{ width: `${THUMB_WIDTH}px`, height: `${thumbHeight(num)}px` }"
               >
@@ -398,9 +398,9 @@ onBeforeUnmount(() => {
                   class="flex size-full flex-col items-center justify-center gap-1.5 bg-card p-3 text-muted-foreground"
                   aria-hidden="true"
                 >
-                  <span class="h-1.5 w-12 rounded-full bg-black/[0.08]"></span>
-                  <span class="h-1.5 w-16 rounded-full bg-black/[0.06]"></span>
-                  <span class="h-1.5 w-10 rounded-full bg-black/[0.06]"></span>
+                  <span class="h-1.5 w-12 rounded-full bg-foreground/[0.08]"></span>
+                  <span class="h-1.5 w-16 rounded-full bg-foreground/[0.06]"></span>
+                  <span class="h-1.5 w-10 rounded-full bg-foreground/[0.06]"></span>
                   <span
                     class="mt-1 rounded bg-muted px-1.5 py-0.5 text-[9px] font-medium tracking-wide"
                   >
@@ -431,7 +431,7 @@ onBeforeUnmount(() => {
 
     <button
       type="button"
-      class="thumb-toggle apple-frosted-white apple-overlay-shadow inline-flex size-8 items-center justify-center rounded-[10px] border border-black/[0.08] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-card hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.95] motion-reduce:active:scale-100"
+      class="thumb-toggle apple-frosted-white apple-overlay-shadow inline-flex size-8 items-center justify-center rounded-[10px] border border-foreground/[0.08] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-card hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.95] motion-reduce:active:scale-100"
       :aria-expanded="open"
       :aria-label="open ? '收起页面缩略图' : '展开页面缩略图'"
       :title="open ? '收起页面缩略图' : '展开页面缩略图'"

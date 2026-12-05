@@ -163,13 +163,13 @@ onBeforeUnmount(() => {
   <section class="grid gap-3.5" aria-label="签章与验签">
     <p
       v-if="signedByWorkbench"
-      class="rounded-md border border-emerald-600/20 bg-emerald-50/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-emerald-900"
+      class="rounded-md border border-emerald-600/20 bg-emerald-50/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-emerald-900 dark:border-emerald-400/30 dark:bg-emerald-500/12 dark:text-emerald-200"
     >
       当前 PDF 已在本次会话通过同步签章与验签门禁。
     </p>
     <p
       v-else-if="inspected.hasSignature"
-      class="rounded-md border border-amber-600/25 bg-amber-50/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-amber-900"
+      class="rounded-md border border-amber-600/25 bg-amber-50/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200"
     >
       当前 PDF 包含数字签名，字段已锁定为只读。
     </p>
@@ -241,7 +241,7 @@ onBeforeUnmount(() => {
     <Transition name="fade-soft">
       <div
         v-if="verification"
-        class="grid gap-3 rounded-md border border-black/[0.08] bg-background p-3.5"
+        class="grid gap-3 rounded-md border border-foreground/[0.08] bg-background p-3.5"
         aria-live="polite"
       >
         <div class="flex flex-wrap items-center gap-2">
@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
 
         <p
           v-if="verification.state === 'INTEGRITY_ONLY'"
-          class="text-[12px] leading-relaxed text-amber-900"
+          class="text-[12px] leading-relaxed text-amber-900 dark:text-amber-200"
         >
           文档内容未被篡改，但签章证书不在当前信任库中或已超出有效期。
         </p>
@@ -267,7 +267,7 @@ onBeforeUnmount(() => {
           <li
             v-for="(sig, index) in verification.signatures"
             :key="`${sig.fieldName}-${index}`"
-            class="grid gap-1.5 rounded-sm border border-black/[0.07] bg-card p-3 text-[12px]"
+            class="grid gap-1.5 rounded-sm border border-foreground/[0.07] bg-card p-3 text-[12px]"
           >
             <div class="flex flex-wrap items-center justify-between gap-1.5">
               <span class="font-semibold text-foreground break-all">
@@ -280,7 +280,11 @@ onBeforeUnmount(() => {
 
             <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
               <span
-                :class="sig.integrityValid ? 'text-emerald-700' : 'font-semibold text-amber-800'"
+                :class="
+                  sig.integrityValid
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'font-semibold text-amber-800 dark:text-amber-300'
+                "
               >
                 {{ sig.integrityValid ? "完整性校验通过" : "完整性校验未通过" }}
               </span>
@@ -329,7 +333,10 @@ onBeforeUnmount(() => {
               </div>
             </dl>
 
-            <p v-if="sig.failureReason" class="text-[11px] font-semibold text-amber-800">
+            <p
+              v-if="sig.failureReason"
+              class="text-[11px] font-semibold text-amber-800 dark:text-amber-300"
+            >
               {{ failureReasonLabel[sig.failureReason] ?? sig.failureReason }}
             </p>
           </li>

@@ -635,7 +635,7 @@ function updateZoom(value: unknown) {
   <section class="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="PDF 预览">
     <div
       v-if="placementEnabled"
-      class="shrink-0 grid gap-2 border-b border-black/[0.06] bg-secondary px-4 py-2.5"
+      class="shrink-0 grid gap-2 border-b border-foreground/[0.06] bg-secondary px-4 py-2.5"
     >
       <div class="flex flex-wrap items-center gap-2">
         <button
@@ -820,7 +820,7 @@ function updateZoom(value: unknown) {
           <div
             role="toolbar"
             aria-label="PDF 画布控制栏"
-            class="canvas-dock apple-frosted-white apple-overlay-shadow pointer-events-auto inline-flex max-w-full flex-wrap items-center justify-end gap-1 rounded-[14px] border border-black/[0.08] p-1.5"
+            class="canvas-dock apple-frosted-white apple-overlay-shadow pointer-events-auto inline-flex max-w-full flex-wrap items-center justify-end gap-1 rounded-[14px] border border-foreground/[0.08] p-1.5"
           >
             <div class="flex items-center gap-0.5">
               <button
@@ -828,7 +828,7 @@ function updateZoom(value: unknown) {
                 aria-label="上一页"
                 title="上一页"
                 :disabled="pageNumber <= 1 || resolvedPageCount <= 0"
-                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-black/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
+                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
                 @click="jumpToPage(pageNumber - 1)"
               >
                 <ChevronLeft class="size-3.5" />
@@ -843,7 +843,7 @@ function updateZoom(value: unknown) {
                   :max="Math.max(1, resolvedPageCount)"
                   :value="pageNumber"
                   :disabled="resolvedPageCount <= 0"
-                  class="dock-page-input h-7 w-11 rounded-[6px] border border-black/[0.08] bg-card/90 px-1.5 text-center text-[12px] tabular-nums text-foreground transition-[border-color] duration-150 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-45"
+                  class="dock-page-input h-7 w-11 rounded-[6px] border border-foreground/[0.08] bg-card/90 px-1.5 text-center text-[12px] tabular-nums text-foreground transition-[border-color] duration-150 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-45"
                   @change="commitPageInput($event.target as HTMLInputElement)"
                   @keydown.enter.prevent="commitPageInput($event.target as HTMLInputElement)"
                 />
@@ -856,14 +856,14 @@ function updateZoom(value: unknown) {
                 aria-label="下一页"
                 title="下一页"
                 :disabled="resolvedPageCount <= 0 || pageNumber >= resolvedPageCount"
-                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-black/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
+                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
                 @click="jumpToPage(pageNumber + 1)"
               >
                 <ChevronRight class="size-3.5" />
               </button>
             </div>
 
-            <span class="mx-0.5 h-4 w-px shrink-0 bg-black/[0.08]" aria-hidden="true"></span>
+            <span class="mx-0.5 h-4 w-px shrink-0 bg-foreground/[0.08]" aria-hidden="true"></span>
 
             <div class="flex items-center gap-1">
               <button
@@ -875,7 +875,7 @@ function updateZoom(value: unknown) {
                 :class="
                   showGuides
                     ? 'bg-primary text-primary-foreground hover:bg-primary-focus'
-                    : 'text-foreground hover:bg-black/[0.05]'
+                    : 'text-foreground hover:bg-foreground/[0.05]'
                 "
                 @click="toggleGuides"
               >
@@ -892,7 +892,7 @@ function updateZoom(value: unknown) {
                 :class="
                   pinGuidesEnabled
                     ? 'bg-primary text-primary-foreground hover:bg-primary-focus'
-                    : 'text-foreground hover:bg-black/[0.05]'
+                    : 'text-foreground hover:bg-foreground/[0.05]'
                 "
                 @click="pinGuidesEnabled = !pinGuidesEnabled"
               >
@@ -901,7 +901,7 @@ function updateZoom(value: unknown) {
               </button>
             </div>
 
-            <span class="mx-0.5 h-4 w-px shrink-0 bg-black/[0.08]" aria-hidden="true"></span>
+            <span class="mx-0.5 h-4 w-px shrink-0 bg-foreground/[0.08]" aria-hidden="true"></span>
 
             <div class="flex items-center gap-0.5">
               <button
@@ -909,14 +909,14 @@ function updateZoom(value: unknown) {
                 aria-label="缩小"
                 title="缩小"
                 :disabled="zoom <= MIN_ZOOM"
-                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-black/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
+                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
                 @click="zoom = stepZoom(zoom, -1)"
               >
                 <Minus class="size-3.5" />
               </button>
               <Select :model-value="String(zoom)" @update:model-value="updateZoom">
                 <SelectTrigger
-                  class="min-h-7 h-7 w-[92px] border-transparent bg-transparent px-2 py-0.5 text-[12px] tabular-nums hover:border-transparent hover:bg-black/[0.05]"
+                  class="min-h-7 h-7 w-[92px] border-transparent bg-transparent px-2 py-0.5 text-[12px] tabular-nums hover:border-transparent hover:bg-foreground/[0.05]"
                   aria-label="缩放比例"
                 >
                   <SelectValue>{{ formatZoomLabel(zoom) }}</SelectValue>
@@ -936,7 +936,7 @@ function updateZoom(value: unknown) {
                 aria-label="放大"
                 title="放大"
                 :disabled="zoom >= MAX_ZOOM"
-                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-black/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
+                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
                 @click="zoom = stepZoom(zoom, 1)"
               >
                 <Plus class="size-3.5" />

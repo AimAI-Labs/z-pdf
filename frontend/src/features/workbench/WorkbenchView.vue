@@ -786,7 +786,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="currentSnapshot"
-      class="apple-frosted shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.08] px-4 py-2.5 sm:px-5"
+      class="apple-frosted shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-foreground/[0.08] px-4 py-2.5 sm:px-5"
     >
       <div class="flex min-w-0 flex-wrap items-center gap-2.5">
         <h2 class="text-[16px] font-semibold tracking-[-0.018em] text-foreground break-words">
@@ -908,7 +908,7 @@ onBeforeUnmount(() => {
           class="flex h-full min-h-[24rem] flex-col items-center justify-center gap-4 bg-background px-6 py-16 text-center"
         >
           <div
-            class="flex size-12 items-center justify-center rounded-lg border border-black/[0.06] bg-card"
+            class="flex size-12 items-center justify-center rounded-lg border border-foreground/[0.06] bg-card"
           >
             <FileText class="size-6 stroke-[1.5] text-muted-foreground" />
           </div>
@@ -943,7 +943,7 @@ onBeforeUnmount(() => {
             }
           "
         >
-          <div class="shrink-0 border-b border-black/[0.06] bg-card px-3.5 py-2.5">
+          <div class="shrink-0 border-b border-foreground/[0.06] bg-card px-3.5 py-2.5">
             <TabsList aria-label="文档详情">
               <TabsTrigger value="fields" class="gap-1 px-2 text-[12px]">
                 <SlidersHorizontal class="size-3.5" />
@@ -1075,7 +1075,7 @@ onBeforeUnmount(() => {
       >
         <div class="flex max-w-xl flex-col items-center gap-5">
           <div
-            class="flex size-14 items-center justify-center rounded-lg border border-black/[0.06] bg-card"
+            class="flex size-14 items-center justify-center rounded-lg border border-foreground/[0.06] bg-card"
             aria-hidden="true"
           >
             <FileText class="size-7 stroke-[1.5] text-foreground/80" />

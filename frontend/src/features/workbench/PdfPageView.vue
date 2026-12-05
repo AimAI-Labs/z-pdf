@@ -630,7 +630,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
       <span v-else></span>
 
       <div
-        class="preview-page apple-product-shadow ring-1 ring-black/[0.06]"
+        class="preview-page apple-product-shadow ring-1 ring-foreground/[0.06]"
         :style="{ width: boxSize.width + 'px', height: boxSize.height + 'px' }"
         @click="handlePageClick"
         @contextmenu="toggleGuidePin"

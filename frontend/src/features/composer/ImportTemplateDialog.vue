@@ -134,7 +134,7 @@ function handleClose() {
   <dialog
     ref="dialogRef"
     aria-labelledby="import-template-title"
-    class="composer-dialog m-auto w-[min(48rem,calc(100%-2rem))] rounded-xl border border-black/[0.08] bg-card p-0 text-card-foreground apple-overlay-shadow"
+    class="composer-dialog m-auto w-[min(48rem,calc(100%-2rem))] rounded-xl border border-foreground/[0.08] bg-card p-0 text-card-foreground apple-overlay-shadow"
     @close="handleClose"
   >
     <div v-if="template" class="flex max-h-[86dvh] flex-col">

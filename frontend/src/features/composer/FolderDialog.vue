@@ -71,7 +71,7 @@ function handleSubmit() {
   <dialog
     ref="dialogRef"
     aria-labelledby="folder-dialog-title"
-    class="composer-dialog m-auto w-[min(26rem,calc(100%-2rem))] rounded-xl border border-black/[0.08] bg-card p-0 text-card-foreground apple-overlay-shadow"
+    class="composer-dialog m-auto w-[min(26rem,calc(100%-2rem))] rounded-xl border border-foreground/[0.08] bg-card p-0 text-card-foreground apple-overlay-shadow"
     @close="handleClose"
   >
     <form class="flex flex-col gap-5 p-6" novalidate @submit.prevent="handleSubmit">

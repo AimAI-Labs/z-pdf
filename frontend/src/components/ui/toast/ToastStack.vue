@@ -27,11 +27,14 @@ const toastVariants = cva(
   {
     variants: {
       tone: {
-        default: "apple-frosted-white border-black/[0.08] text-card-foreground",
-        info: "border-primary/25 bg-blue-100 text-blue-900",
-        success: "border-emerald-600/25 bg-emerald-100 text-emerald-900",
-        warning: "border-amber-600/30 bg-amber-100 text-amber-900",
-        error: "border-destructive/30 bg-red-100 text-red-900",
+        default: "apple-frosted-white border-foreground/[0.08] text-card-foreground",
+        info: "border-primary/25 bg-blue-100 text-blue-900 dark:border-blue-400/30 dark:bg-blue-500/15 dark:text-blue-100",
+        success:
+          "border-emerald-600/25 bg-emerald-100 text-emerald-900 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-100",
+        warning:
+          "border-amber-600/30 bg-amber-100 text-amber-900 dark:border-amber-400/35 dark:bg-amber-500/15 dark:text-amber-100",
+        error:
+          "border-destructive/30 bg-red-100 text-red-900 dark:border-red-400/35 dark:bg-red-500/15 dark:text-red-100",
       },
     },
     defaultVariants: {
@@ -89,7 +92,7 @@ function resolveTone(status: string | undefined): ToastTone {
 
     <ToastClose
       aria-label="关闭通知"
-      class="absolute top-2.5 right-2.5 inline-flex size-6 items-center justify-center rounded-full transition-colors duration-150 hover:bg-black/[0.06] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+      class="absolute top-2.5 right-2.5 inline-flex size-6 items-center justify-center rounded-full transition-colors duration-150 hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
     >
       <X class="size-3.5" />
     </ToastClose>

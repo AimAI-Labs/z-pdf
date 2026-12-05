@@ -68,7 +68,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
       <Transition name="fade-soft">
         <span
           v-if="draft.size"
-          class="inline-flex items-center rounded-full border border-amber-600/25 bg-amber-50/90 px-2.5 py-0.5 text-[12px] font-normal text-amber-900"
+          class="inline-flex items-center rounded-full border border-amber-600/25 bg-amber-50/90 px-2.5 py-0.5 text-[12px] font-normal text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200"
           role="status"
         >
           {{ draft.size }} 项未应用
@@ -98,7 +98,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
       <template v-for="(field, index) in view.fields" :key="field.fullName">
         <section
           :id="`pdf-field-${index}`"
-          class="field-item border-t border-black/[0.06] px-2.5 py-3.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          class="field-item border-t border-foreground/[0.06] px-2.5 py-3.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
           :class="
             field.fullName === active
               ? 'rounded-sm bg-primary/[0.06] ring-1 ring-inset ring-primary/25'
@@ -112,7 +112,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
             <label :for="`pdf-input-${index}`" class="break-words">{{ field.fullName }}</label>
             <span
               v-if="field.readOnly"
-              class="shrink-0 rounded-full border border-black/[0.08] bg-background px-2 py-0.5 text-[11px] font-normal text-muted-foreground"
+              class="shrink-0 rounded-full border border-foreground/[0.08] bg-background px-2 py-0.5 text-[11px] font-normal text-muted-foreground"
             >
               只读
             </span>

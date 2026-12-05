@@ -309,7 +309,7 @@ function downloadXml() {
 
     <p
       v-if="loading"
-      class="rounded-md border border-black/[0.08] bg-background px-3 py-6 text-center text-[12px] text-muted-foreground"
+      class="rounded-md border border-foreground/[0.08] bg-background px-3 py-6 text-center text-[12px] text-muted-foreground"
       role="status"
     >
       正在解析原始 XFA XML 数据…
@@ -434,14 +434,15 @@ function downloadXml() {
 
         <div
           v-else
-          class="divide-y divide-black/[0.06] rounded-md border border-black/[0.08] bg-background"
+          class="divide-y divide-foreground/[0.06] rounded-md border border-foreground/[0.08] bg-background"
         >
           <div
             v-for="entry in visibleEntries"
             :key="entry.path"
             class="group flex items-start justify-between gap-2 px-3 py-2.5"
             :class="{
-              'bg-amber-50/80 ring-1 ring-inset ring-amber-500': locatedField?.path === entry.path,
+              'bg-amber-50/80 ring-1 ring-inset ring-amber-500 dark:bg-amber-500/10 dark:ring-amber-400/60':
+                locatedField?.path === entry.path,
             }"
           >
             <button
@@ -495,7 +496,10 @@ function downloadXml() {
               :aria-label="`复制 ${entry.path} 的值`"
               @click="copyValue(entry.value, entry.path, `已复制 ${entry.name} 的值`)"
             >
-              <Check v-if="copiedKey === entry.path" class="size-3.5 text-emerald-600" />
+              <Check
+                v-if="copiedKey === entry.path"
+                class="size-3.5 text-emerald-600 dark:text-emerald-400"
+              />
               <Copy v-else class="size-3.5" />
             </button>
           </div>
@@ -570,7 +574,7 @@ function downloadXml() {
             <Button type="button" variant="ghost" size="xs" @click="copyXml">
               <Check
                 v-if="copiedKey === `xml:${activeSource.value}`"
-                class="size-3 text-emerald-600"
+                class="size-3 text-emerald-600 dark:text-emerald-400"
               />
               <Copy v-else class="size-3" />
               复制原文

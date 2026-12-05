@@ -827,7 +827,7 @@ function closeConfirm(accept: boolean) {
 
     <!-- 顶部操作栏 -->
     <header
-      class="apple-frosted shrink-0 flex flex-wrap items-center justify-between gap-2.5 border-b border-black/[0.08] px-4 py-2.5"
+      class="apple-frosted shrink-0 flex flex-wrap items-center justify-between gap-2.5 border-b border-foreground/[0.08] px-4 py-2.5"
     >
       <div class="flex min-w-0 flex-wrap items-center gap-2.5">
         <RouterLink
@@ -1025,7 +1025,7 @@ function closeConfirm(accept: boolean) {
           class="flex min-h-0 flex-1 flex-col"
           @update:model-value="libraryTab = String($event)"
         >
-          <div class="shrink-0 border-b border-black/[0.06] px-3.5 pt-3 pb-2.5 space-y-2.5">
+          <div class="shrink-0 border-b border-foreground/[0.06] px-3.5 pt-3 pb-2.5 space-y-2.5">
             <TabsList aria-label="控件来源" class="w-full">
               <TabsTrigger value="project" class="flex-1 gap-1 text-[12px]">
                 <FolderOpen class="size-3.5" />
@@ -1054,7 +1054,7 @@ function closeConfirm(accept: boolean) {
           <!-- 项目文件夹与拆分复用控件 -->
           <TabsContent value="project" class="flex min-h-0 flex-1 flex-col">
             <!-- 文件夹列表 -->
-            <div class="shrink-0 border-b border-black/[0.06] bg-secondary/50 p-3 space-y-2">
+            <div class="shrink-0 border-b border-foreground/[0.06] bg-secondary/50 p-3 space-y-2">
               <div class="flex items-center justify-between">
                 <span
                   class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
@@ -1096,7 +1096,7 @@ function closeConfirm(accept: boolean) {
                   >
                     <button
                       type="button"
-                      class="flex size-5 items-center justify-center rounded hover:bg-black/[0.06]"
+                      class="flex size-5 items-center justify-center rounded hover:bg-foreground/[0.06]"
                       title="重命名文件夹"
                       aria-label="重命名文件夹"
                       @click="openRenameFolder(folder)"
@@ -1122,7 +1122,7 @@ function closeConfirm(accept: boolean) {
             <div class="flex min-h-0 flex-1 flex-col">
               <div
                 v-if="folderControls.length > 0"
-                class="flex shrink-0 items-center justify-between border-b border-black/[0.05] px-3.5 py-2"
+                class="flex shrink-0 items-center justify-between border-b border-foreground/[0.05] px-3.5 py-2"
               >
                 <span class="text-[11px] text-muted-foreground tabular-nums">
                   共 {{ filteredFolderControls.length }} 个控件

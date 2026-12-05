@@ -16,47 +16,56 @@ export const CONTROL_KIND_META: Record<ControlKind, ControlKindMeta> = {
   TEXT: {
     label: "单行文本",
     shortLabel: "文本",
-    badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
+    badgeClass:
+      "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:border-sky-400/30",
   },
   TEXTAREA: {
     label: "多行文本域",
     shortLabel: "多行",
-    badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    badgeClass:
+      "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-200 dark:border-indigo-400/30",
   },
   DATE: {
     label: "日期输入",
     shortLabel: "日期",
-    badgeClass: "bg-cyan-50 text-cyan-700 border-cyan-200",
+    badgeClass:
+      "bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-200 dark:border-cyan-400/30",
   },
   CHECKBOX: {
     label: "复选框",
     shortLabel: "复选",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    badgeClass:
+      "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-400/30",
   },
   RADIO: {
     label: "单选组",
     shortLabel: "单选",
-    badgeClass: "bg-teal-50 text-teal-700 border-teal-200",
+    badgeClass:
+      "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-500/15 dark:text-teal-200 dark:border-teal-400/30",
   },
   SELECT: {
     label: "下拉选择",
     shortLabel: "下拉",
-    badgeClass: "bg-violet-50 text-violet-700 border-violet-200",
+    badgeClass:
+      "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/15 dark:text-violet-200 dark:border-violet-400/30",
   },
   SIGNATURE: {
     label: "电子签章域",
     shortLabel: "签章",
-    badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
+    badgeClass:
+      "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-200 dark:border-blue-400/30",
   },
   LABEL: {
     label: "静态标题/文本",
     shortLabel: "标题",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+    badgeClass:
+      "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:border-amber-400/30",
   },
   DIVIDER: {
     label: "水平分隔线",
     shortLabel: "分隔线",
-    badgeClass: "bg-zinc-100 text-zinc-700 border-zinc-200",
+    badgeClass:
+      "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-500/15 dark:text-zinc-200 dark:border-zinc-400/30",
   },
 };
 

@@ -1,7 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
+  color-scheme: light;
   /* Apple Design System tokens (from frontend/DESIGN.md) */
   --background: #f5f5f7;
   --foreground: #1d1d1f;
@@ -38,6 +41,49 @@
   --apple-frosted-white: rgb(255 255 255 / 86%);
   --apple-product-shadow: 3px 5px 30px 0 rgb(0 0 0 / 16%);
   --apple-overlay-shadow: 0 12px 32px rgb(0 0 0 / 12%), 0 0 0 1px rgb(0 0 0 / 6%);
+
+  --scrollbar-thumb: rgb(29 29 31 / 20%);
+}
+
+/* 黑夜主题：遵循 Apple 暗色表面层级，纸面（PDF / 表单画布）仍保持白色。 */
+.dark {
+  color-scheme: dark;
+
+  --background: #000000;
+  --foreground: #f5f5f7;
+  --card: #1c1c1e;
+  --card-foreground: #f5f5f7;
+  --popover: #1c1c1e;
+  --popover-foreground: #f5f5f7;
+  --primary: #0a84ff;
+  --primary-foreground: #ffffff;
+  --primary-focus: #409cff;
+  --primary-on-dark: #2997ff;
+  --secondary: #161618;
+  --secondary-foreground: #f5f5f7;
+  --muted: #232325;
+  --muted-foreground: #a1a1a6;
+  --accent: #2c2c2e;
+  --accent-foreground: #f5f5f7;
+  --destructive: #ff453a;
+  --destructive-foreground: #ffffff;
+  --border: rgb(255 255 255 / 12%);
+  --input: rgb(255 255 255 / 18%);
+  --ring: #409cff;
+
+  --apple-nav-bg: #161617;
+  --apple-nav-surface: #2c2c2e;
+  --apple-nav-border: rgb(255 255 255 / 16%);
+  --apple-ink-muted-80: #d2d2d7;
+  --apple-ink-muted-48: #98989d;
+  --apple-divider-soft: #2c2c2e;
+  --apple-hairline: rgb(255 255 255 / 10%);
+  --apple-frosted-parchment: rgb(18 18 19 / 82%);
+  --apple-frosted-white: rgb(28 28 30 / 86%);
+  --apple-product-shadow: 3px 5px 30px 0 rgb(0 0 0 / 55%);
+  --apple-overlay-shadow: 0 12px 32px rgb(0 0 0 / 55%), 0 0 0 1px rgb(255 255 255 / 8%);
+
+  --scrollbar-thumb: rgb(255 255 255 / 22%);
 }
 
 @theme inline {
@@ -117,7 +163,7 @@
   /* Subtle, Apple-like thin scrollbars inside scrollable regions */
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgb(29 29 31 / 20%) transparent;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
   }
 }
 
@@ -141,6 +187,33 @@
 
 .apple-overlay-shadow {
   box-shadow: var(--apple-overlay-shadow);
+}
+
+/* 主题切换：以点击位置为圆心的水滴扩散 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+  animation: theme-ripple 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes theme-ripple {
+  from {
+    clip-path: circle(0 at var(--theme-ripple-x, 50%) var(--theme-ripple-y, 50%));
+  }
+  to {
+    clip-path: circle(
+      var(--theme-ripple-radius, 150vmax) at var(--theme-ripple-x, 50%) var(--theme-ripple-y, 50%)
+    );
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -194,6 +267,11 @@
 
 /* Respect reduced motion: remove spatial translation/scaling while keeping gentle opacity feedback */
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+
   .animate-in,
   .animate-out {
     --tw-enter-scale: 1 !important;

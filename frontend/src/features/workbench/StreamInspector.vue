@@ -352,7 +352,7 @@ async function copyText(value: string, successMessage: string) {
   <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3.5">
     <p
       v-if="loading"
-      class="rounded-md border border-black/[0.08] bg-background px-3 py-6 text-center text-[12px] text-muted-foreground"
+      class="rounded-md border border-foreground/[0.08] bg-background px-3 py-6 text-center text-[12px] text-muted-foreground"
       role="status"
     >
       正在解析整份 PDF 数据流…
@@ -373,10 +373,10 @@ async function copyText(value: string, successMessage: string) {
     <template v-else-if="stream">
       <div
         v-if="stream.eventsTruncated"
-        class="flex shrink-0 items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900"
+        class="flex shrink-0 items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100"
         role="status"
       >
-        <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700" />
+        <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
         <span>
           页面对象数量或路径段数超过单文档上限。已返回
           {{ stream.totalEvents.toLocaleString() }} 条对象记录，部分数据已截断。
@@ -384,7 +384,7 @@ async function copyText(value: string, successMessage: string) {
       </div>
 
       <section
-        class="shrink-0 space-y-2.5 rounded-md border border-black/[0.08] bg-background p-3"
+        class="shrink-0 space-y-2.5 rounded-md border border-foreground/[0.08] bg-background p-3"
         aria-label="关键字定位排查"
       >
         <label
@@ -415,7 +415,7 @@ async function copyText(value: string, successMessage: string) {
             v-if="keyword"
             type="button"
             aria-label="清空关键字"
-            class="absolute right-2 inline-flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+            class="absolute right-2 inline-flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
             @click="emit('update:keyword', '')"
           >
             <X class="size-3.5" />
@@ -457,9 +457,11 @@ async function copyText(value: string, successMessage: string) {
               </div>
             </div>
 
-            <div class="rounded-sm border border-amber-600/25 bg-amber-50/75 p-2.5 text-[11px]">
+            <div
+              class="rounded-sm border border-amber-600/25 bg-amber-50/75 p-2.5 text-[11px] dark:border-amber-400/30 dark:bg-amber-500/10"
+            >
               <div class="flex items-center justify-between gap-2">
-                <span class="font-semibold text-amber-950">
+                <span class="font-semibold text-amber-950 dark:text-amber-100">
                   基线坐标（第 {{ focusedMatch.pageNumber }} 页 · #{{ focusedMatch.eventIndex }}）
                 </span>
                 <Button
@@ -474,7 +476,7 @@ async function copyText(value: string, successMessage: string) {
                 </Button>
               </div>
               <dl
-                class="mt-1.5 grid grid-cols-5 gap-1 font-mono text-[11px] tabular-nums text-amber-950"
+                class="mt-1.5 grid grid-cols-5 gap-1 font-mono text-[11px] tabular-nums text-amber-950 dark:text-amber-100"
               >
                 <div class="rounded-[5px] bg-card px-1.5 py-1">
                   <dt class="text-[10px] text-muted-foreground">x</dt>
@@ -502,11 +504,11 @@ async function copyText(value: string, successMessage: string) {
 
           <div
             v-else-if="splitPages.length > 0"
-            class="space-y-1.5 rounded-sm border border-amber-600/25 bg-amber-50/75 px-2.5 py-2 text-[12px] text-amber-950"
+            class="space-y-1.5 rounded-sm border border-amber-600/25 bg-amber-50/75 px-2.5 py-2 text-[12px] text-amber-950 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100"
             role="status"
           >
             <p class="font-semibold">单条 RENDER_TEXT 片段未完整命中，但拼接后存在该关键字：</p>
-            <p class="text-[11px] text-amber-900">
+            <p class="text-[11px] text-amber-900 dark:text-amber-200">
               说明关键字在以下页面的 PDF 内容流中被拆分，导致 <code>text.contains()</code>
               无法直接匹配。
             </p>
@@ -643,19 +645,19 @@ async function copyText(value: string, successMessage: string) {
                 :class="
                   item.key === selectedKey
                     ? item.event.type === 'IMAGE'
-                      ? 'border-cyan-600 bg-cyan-50/75'
+                      ? 'border-cyan-600 bg-cyan-50/75 dark:border-cyan-400/60 dark:bg-cyan-500/10'
                       : item.event.type === 'LINE' || item.event.type === 'PATH'
-                        ? 'border-violet-600 bg-violet-50/75'
-                        : 'border-amber-600 bg-amber-50/80'
+                        ? 'border-violet-600 bg-violet-50/75 dark:border-violet-400/60 dark:bg-violet-500/10'
+                        : 'border-amber-600 bg-amber-50/80 dark:border-amber-400/60 dark:bg-amber-500/10'
                     : item.key === hoveredKey
                       ? item.event.type === 'IMAGE'
-                        ? 'border-cyan-500/80 bg-cyan-50/45'
+                        ? 'border-cyan-500/80 bg-cyan-50/45 dark:border-cyan-400/50 dark:bg-cyan-500/8'
                         : item.event.type === 'LINE' || item.event.type === 'PATH'
-                          ? 'border-violet-500/80 bg-violet-50/45'
-                          : 'border-amber-500/80 bg-amber-50/55'
+                          ? 'border-violet-500/80 bg-violet-50/45 dark:border-violet-400/50 dark:bg-violet-500/8'
+                          : 'border-amber-500/80 bg-amber-50/55 dark:border-amber-400/50 dark:bg-amber-500/8'
                       : item.matched
-                        ? 'border-amber-400/75 bg-amber-50/35 hover:bg-amber-50/60'
-                        : 'border-black/[0.08] bg-card hover:bg-background'
+                        ? 'border-amber-400/75 bg-amber-50/35 hover:bg-amber-50/60 dark:border-amber-400/40 dark:bg-amber-500/8 dark:hover:bg-amber-500/12'
+                        : 'border-foreground/[0.08] bg-card hover:bg-background'
                 "
                 @click="selectEvent(item.pageNumber, item.event)"
                 @mouseenter="hoverEvent(item.pageNumber, item.event)"
@@ -674,10 +676,10 @@ async function copyText(value: string, successMessage: string) {
                       class="rounded-[5px] px-1.5 py-0.5 text-[10px] font-semibold"
                       :class="
                         item.event.type === 'TEXT'
-                          ? 'bg-amber-100/85 text-amber-900'
+                          ? 'bg-amber-100/85 text-amber-900 dark:bg-amber-400/20 dark:text-amber-100'
                           : item.event.type !== 'IMAGE'
-                            ? 'bg-violet-100/85 text-violet-900'
-                            : 'bg-cyan-100/85 text-cyan-900'
+                            ? 'bg-violet-100/85 text-violet-900 dark:bg-violet-400/20 dark:text-violet-100'
+                            : 'bg-cyan-100/85 text-cyan-900 dark:bg-cyan-400/20 dark:text-cyan-100'
                       "
                     >
                       {{ eventLabels[item.event.type] }}
@@ -730,7 +732,7 @@ async function copyText(value: string, successMessage: string) {
                       <template v-for="(seg, segIdx) in item.segments" :key="segIdx">
                         <mark
                           v-if="seg.matched"
-                          class="rounded-[3px] bg-amber-300/85 px-0.5 text-foreground"
+                          class="rounded-[3px] bg-amber-300/85 px-0.5 text-foreground dark:bg-amber-400/25 dark:text-amber-100"
                           >{{ seg.text }}</mark
                         >
                         <span v-else>{{ seg.text }}</span>
@@ -749,7 +751,7 @@ async function copyText(value: string, successMessage: string) {
                     </span>
                     <span
                       v-if="item.edgeWhitespace"
-                      class="rounded-[5px] bg-background px-1.5 py-0.5 font-sans text-[10px] text-amber-800"
+                      class="rounded-[5px] bg-background px-1.5 py-0.5 font-sans text-[10px] text-amber-800 dark:text-amber-300"
                     >
                       含首尾/纯空白
                     </span>
@@ -775,7 +777,9 @@ async function copyText(value: string, successMessage: string) {
                       <span class="text-muted-foreground">·</span>
                       <span>线宽 {{ formatNumber(item.event.lineWidth) }}</span>
                     </template>
-                    <span v-if="item.event.segmentsTruncated" class="text-amber-800"
+                    <span
+                      v-if="item.event.segmentsTruncated"
+                      class="text-amber-800 dark:text-amber-300"
                       >· 线段已截断</span
                     >
                   </div>
@@ -824,10 +828,10 @@ async function copyText(value: string, successMessage: string) {
 
           <div
             v-if="currentPage?.contentStreamTruncated"
-            class="flex shrink-0 items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900"
+            class="flex shrink-0 items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100"
             role="status"
           >
-            <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700" />
+            <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
             <span v-if="currentPage.contentStreamByteLength === null">
               已达到整份 PDF 原始流 512 KiB 展示上限，已跳过第
               {{ pageNumber }} 页源码展开以保护内存。

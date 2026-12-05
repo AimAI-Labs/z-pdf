@@ -26,12 +26,12 @@ const noticeVariants = cva("flex items-start gap-2 text-[12px] leading-relaxed",
     {
       variant: "banner",
       tone: "neutral",
-      class: "border-black/[0.06] bg-card text-muted-foreground",
+      class: "border-foreground/[0.06] bg-card text-muted-foreground",
     },
     {
       variant: "box",
       tone: "neutral",
-      class: "border-black/[0.08] bg-background text-muted-foreground",
+      class: "border-foreground/[0.08] bg-background text-muted-foreground",
     },
     {
       variant: "banner",
@@ -46,12 +46,14 @@ const noticeVariants = cva("flex items-start gap-2 text-[12px] leading-relaxed",
     {
       variant: "banner",
       tone: "warn",
-      class: "border-amber-600/20 bg-amber-50/80 text-amber-900",
+      class:
+        "border-amber-600/20 bg-amber-50/80 text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200",
     },
     {
       variant: "box",
       tone: "warn",
-      class: "border-amber-600/25 bg-amber-50/85 text-amber-900",
+      class:
+        "border-amber-600/25 bg-amber-50/85 text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200",
     },
     {
       variant: "banner",
@@ -75,7 +77,7 @@ const iconVariants = cva("mt-[2px] size-3.5 shrink-0", {
     tone: {
       neutral: "text-muted-foreground",
       info: "text-primary",
-      warn: "text-amber-700",
+      warn: "text-amber-700 dark:text-amber-300",
       danger: "text-destructive",
     },
   },

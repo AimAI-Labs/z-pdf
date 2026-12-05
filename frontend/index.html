@@ -5,7 +5,23 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/vendor/pdfjs/6.5.438/web/xfa-layer.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>ZPDF 工作台</title>
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("zpdf.theme");
+          var mode = stored === "light" || stored === "dark" ? stored : "system";
+          var dark =
+            mode === "dark" ||
+            (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", dark);
+          document.documentElement.style.colorScheme = dark ? "dark" : "light";
+        } catch (error) {
+          /* 读取失败时保持默认浅色，由应用启动后接管。 */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

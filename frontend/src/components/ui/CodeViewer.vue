@@ -3,6 +3,7 @@ import { Search } from "@lucide/vue";
 import type { editor } from "monaco-editor";
 import { onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
+import { resolvedTheme } from "@/lib/theme";
 
 const props = defineProps<{
   text: string;
@@ -27,6 +28,10 @@ function updateModel() {
   previous?.dispose();
   instance.setPosition({ lineNumber: 1, column: 1 });
   instance.setScrollPosition({ scrollTop: 0, scrollLeft: 0 });
+}
+
+function applyEditorTheme() {
+  editorApi?.setTheme(resolvedTheme.value === "dark" ? "vs-dark" : "vs");
 }
 
 function updateLineNumbers() {
@@ -63,6 +68,7 @@ onMounted(async () => {
       links: false,
       fontSize: 12,
     });
+    applyEditorTheme();
     updateModel();
     updateLineNumbers();
     ready.value = true;
@@ -73,6 +79,7 @@ onMounted(async () => {
 
 watch(() => [props.text, props.language] as const, updateModel);
 watch(() => props.lineNumbers, updateLineNumbers);
+watch(resolvedTheme, applyEditorTheme);
 watch(
   () => props.title,
   (ariaLabel) => instance?.updateOptions({ ariaLabel }),

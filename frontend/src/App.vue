@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RouterView } from "vue-router";
+import ThemeToggle from "@/components/ThemeToggle.vue";
 import { Toaster } from "@/components/ui/toast";
 </script>
 
@@ -9,5 +10,8 @@ import { Toaster } from "@/components/ui/toast";
   >
     <RouterView />
     <Toaster />
+    <div class="fixed right-4 bottom-4 z-40 sm:right-5 sm:bottom-5">
+      <ThemeToggle />
+    </div>
   </div>
 </template>
