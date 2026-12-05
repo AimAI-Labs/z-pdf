@@ -220,6 +220,9 @@ importers:
       vue-router:
         specifier: 4.6.5
         version: 4.6.5(vue@3.5.47(typescript@5.9.3))
+      xml-formatter:
+        specifier: 3.7.0
+        version: 3.7.0
     devDependencies:
       '@tailwindcss/vite':
         specifier: 4.3.5
@@ -1508,6 +1511,14 @@ packages:
       utf-8-validate:
         optional: true
 
+  xml-formatter@3.7.0:
+    resolution: {integrity: sha512-+8qTc3zv2UcJ1v9IsSIce37Dl4MQG14Cp7tWrwmy202UaI1wqRukw5QMX1JHsV+DX64yw77EgGsj2s5wGvuMbQ==}
+    engines: {node: '>= 16'}
+
+  xml-parser-xo@4.1.6:
+    resolution: {integrity: sha512-mXbSNSM+rIwndoxSwmFa83bOdeP8G/cOGr7XvxA67X7ebCzoAuVez9JYDCDub3zRDNBZxIbfjuXLSsamr7NfwQ==}
+    engines: {node: '>= 20'}
+
   yuku@0.29.0:
     resolution: {integrity: sha512-OH6BnKyiWne+Wl66epz46J1+QfmX1MGu238R/NUsMqsLA06xz2XiaTnFpa93w2y/iT7m39Z3nntSPCbMIH53Iw==}
     engines: {node: '>=16.4.0'}
@@ -2515,6 +2526,12 @@ snapshots:
   why-is-node-running@3.2.1: {}
 
   ws@8.23.1: {}
+
+  xml-formatter@3.7.0:
+    dependencies:
+      xml-parser-xo: 4.1.6
+
+  xml-parser-xo@4.1.6: {}
 
   yuku@0.29.0:
     optionalDependencies:

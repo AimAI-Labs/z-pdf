@@ -28,7 +28,9 @@ import type {
   StreamEvent,
   StreamHighlight,
   StreamPage,
+  XfaEntry,
 } from "./api";
+import { findXfaPageField, type XfaPageField } from "./xfaLocate";
 import {
   loadDocument,
   loadPdfModule,
@@ -68,6 +70,7 @@ const props = defineProps<{
   streamPages?: readonly StreamPage[];
   streamSyncEnabled?: boolean;
   streamScrollToken?: number;
+  xfaTarget?: XfaPageField & { token: number };
 }>();
 const emit = defineEmits<{
   page: [number];
@@ -86,6 +89,17 @@ const containerVisible = ref(false);
 const width = ref(0);
 const zoom = ref(1);
 const pdfDocument = shallowRef<PdfDocument>();
+async function locateXfaField(entry: XfaEntry, snapshotKey: string, isCurrent: () => boolean) {
+  const document = pdfDocument.value;
+  if (!document?.isPureXfa || snapshotKey !== props.snapshotKey) return;
+  return findXfaPageField(
+    document,
+    entry,
+    () => props.snapshotKey === snapshotKey && pdfDocument.value === document && isCurrent(),
+  );
+}
+
+defineExpose({ locateXfaField });
 const loadError = ref("");
 const xfaFallback = ref(false);
 const hasAcroForm = ref(false);
@@ -784,6 +798,7 @@ function updateZoom(value: unknown) {
                 :stream-events="streamEventsByPage.get(num)"
                 :stream-sync-enabled="streamSyncEnabled"
                 :stream-scroll-token="streamHighlight?.pageNumber === num ? streamScrollToken : 0"
+                :xfa-target="xfaTarget?.pageNumber === num ? xfaTarget : undefined"
                 @viewport="handlePageViewport"
                 @field="emit('field', $event)"
                 @pick-corner="handlePickCorner"

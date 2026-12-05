@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { Check, Code2, Copy, Download, ListTree, RefreshCw, Search, X } from "@lucide/vue";
+import {
+  Check,
+  Code2,
+  Copy,
+  Crosshair,
+  Download,
+  ListTree,
+  RefreshCw,
+  Search,
+  WrapText,
+  X,
+} from "@lucide/vue";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
@@ -12,7 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
-import type { PdfXfaResult } from "./api";
+import type { PdfXfaResult, XfaEntry } from "./api";
 
 const ENTRIES_PER_PAGE = 75;
 const MAX_FIELD_PREVIEW_LENGTH = 240;
@@ -23,10 +34,13 @@ const props = defineProps<{
   error: string;
   filename: string;
   active: boolean;
+  locatingPath?: string;
+  locatedField?: { path: string; page: number };
 }>();
 
 const emit = defineEmits<{
   retry: [];
+  locate: [XfaEntry];
 }>();
 
 const mode = ref<"entries" | "xml">("entries");
@@ -38,6 +52,10 @@ const xmlQuery = ref("");
 const onlyMatchingLines = ref(false);
 const filteredXml = shallowRef<{ text: string; lineNumbers: number[] }>();
 const filterError = ref(false);
+const formattedXml = ref<string>();
+const showFormatted = ref(false);
+const formatting = ref(false);
+let formatter: Worker | undefined;
 const copiedKey = ref<string | null>(null);
 let copiedTimer: number | undefined;
 
@@ -62,6 +80,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  formatter?.terminate();
   if (copiedTimer) {
     window.clearTimeout(copiedTimer);
     copiedTimer = undefined;
@@ -108,6 +127,54 @@ const activeSource = computed(
   () =>
     sourceOptions.value.find((item) => item.value === xmlSource.value) ?? sourceOptions.value[0],
 );
+const displayedXml = computed(() =>
+  showFormatted.value ? formattedXml.value : activeSource.value?.xml,
+);
+
+watch(activeSource, () => {
+  formatter?.terminate();
+  formatter = undefined;
+  formattedXml.value = undefined;
+  showFormatted.value = false;
+  formatting.value = false;
+});
+
+function toggleXmlFormat() {
+  if (formattedXml.value !== undefined) {
+    showFormatted.value = !showFormatted.value;
+    return;
+  }
+  const source = activeSource.value;
+  if (!source?.xml || source.truncated || formatting.value) return;
+
+  try {
+    const worker = new Worker(new URL("./xmlFormat.worker.ts", import.meta.url), {
+      type: "module",
+    });
+    formatter = worker;
+    formatting.value = true;
+    const finish = (text: string | null) => {
+      worker.terminate();
+      if (formatter !== worker) return;
+      formatter = undefined;
+      formatting.value = false;
+      if (text === null) {
+        toast.error("此分包无法格式化，仍可查看原始 XML。");
+        return;
+      }
+      formattedXml.value = text;
+      showFormatted.value = true;
+    };
+    worker.onmessage = (event: MessageEvent<{ text: string | null }>) => finish(event.data.text);
+    worker.onerror = () => finish(null);
+    worker.postMessage(source.xml);
+  } catch {
+    formatter?.terminate();
+    formatter = undefined;
+    formatting.value = false;
+    toast.error("无法启动 XML 格式化。");
+  }
+}
 
 const filteredEntries = computed(() => {
   const list = props.xfa?.entries ?? [];
@@ -142,7 +209,7 @@ watch(
       props.active,
       mode.value,
       xmlFilterActive.value,
-      activeSource.value?.xml,
+      displayedXml.value,
       xmlQuery.value.trim().toLowerCase(),
     ] as const,
   ([panelActive, viewMode, active, text, keyword], _, onCleanup) => {
@@ -177,7 +244,7 @@ watch(
 );
 
 const xmlText = computed(() =>
-  xmlFilterActive.value ? (filteredXml.value?.text ?? "") : (activeSource.value?.xml ?? ""),
+  xmlFilterActive.value ? (filteredXml.value?.text ?? "") : (displayedXml.value ?? ""),
 );
 
 function copyXml() {
@@ -373,16 +440,39 @@ function downloadXml() {
             v-for="entry in visibleEntries"
             :key="entry.path"
             class="group flex items-start justify-between gap-2 px-3 py-2.5"
+            :class="{
+              'bg-amber-50/80 ring-1 ring-inset ring-amber-500': locatedField?.path === entry.path,
+            }"
           >
-            <div class="min-w-0 flex-1 space-y-1">
-              <p class="font-mono text-[11px] leading-snug break-all text-muted-foreground">
+            <button
+              type="button"
+              class="min-w-0 flex-1 space-y-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              :aria-label="`定位 ${entry.path}`"
+              :aria-busy="locatingPath === entry.path"
+              @click="emit('locate', entry)"
+            >
+              <span
+                class="block font-mono text-[11px] leading-snug break-all text-muted-foreground"
+              >
                 {{ entry.path }}
-              </p>
-              <p class="text-[13px] leading-snug break-words text-foreground">
+              </span>
+              <span class="block text-[13px] leading-snug break-words text-foreground">
                 {{ entry.value === "" ? "—" : entry.value.slice(0, MAX_FIELD_PREVIEW_LENGTH) }}
                 <template v-if="entry.value.length > MAX_FIELD_PREVIEW_LENGTH">…</template>
-              </p>
-            </div>
+              </span>
+              <span
+                class="flex items-center gap-1 text-[11px] text-muted-foreground group-hover:text-foreground"
+              >
+                <Crosshair class="size-3" />
+                {{
+                  locatingPath === entry.path
+                    ? "定位中…"
+                    : locatedField?.path === entry.path
+                      ? `第 ${locatedField.page} 页`
+                      : "定位"
+                }}
+              </span>
+            </button>
             <CodePreview
               v-if="entry.value.length > MAX_FIELD_PREVIEW_LENGTH"
               :text="entry.value"
@@ -466,6 +556,17 @@ function downloadXml() {
             :line-numbers="xmlFilterActive ? filteredXml?.lineNumbers : undefined"
             language="xml"
           >
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              :disabled="formatting || activeSource.truncated"
+              :aria-pressed="showFormatted"
+              @click="toggleXmlFormat"
+            >
+              <WrapText class="size-3" />
+              {{ formatting ? "格式化中…" : showFormatted ? "查看原文" : "格式化" }}
+            </Button>
             <Button type="button" variant="ghost" size="xs" @click="copyXml">
               <Check
                 v-if="copiedKey === `xml:${activeSource.value}`"

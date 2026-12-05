@@ -8,6 +8,9 @@ import {
   DialogRoot,
   DialogTitle,
   DialogTrigger,
+  SplitterGroup,
+  SplitterPanel,
+  SplitterResizeHandle,
 } from "reka-ui";
 import { useTemplateRef } from "vue";
 import { Button } from "@/components/ui/button";
@@ -44,17 +47,37 @@ const drawerBody = useTemplateRef<HTMLDivElement>("drawerBody");
       />
       <DialogContent
         :aria-describedby="undefined"
-        class="fixed inset-y-0 right-0 z-50 flex w-full flex-col gap-3 border-l border-border bg-card p-4 shadow-2xl outline-none sm:w-[min(80vw,90rem)] motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out motion-safe:slide-in-from-right-full motion-safe:slide-out-to-right-full motion-safe:duration-200"
+        class="group/drawer pointer-events-none! fixed inset-0 z-50 outline-none motion-safe:data-[state=closed]:animate-out motion-safe:fade-out-0 motion-safe:duration-200"
       >
-        <div class="flex shrink-0 items-center justify-between gap-3">
-          <DialogTitle class="min-w-0 truncate text-base font-semibold">{{ title }}</DialogTitle>
-          <DialogClose as-child>
-            <Button type="button" variant="ghost" size="icon" aria-label="关闭文本抽屉">
-              <X class="size-4" />
-            </Button>
-          </DialogClose>
-        </div>
-        <div ref="drawerBody" class="flex min-h-0 min-w-0 flex-1 flex-col" />
+        <SplitterGroup direction="horizontal" class="h-full">
+          <SplitterPanel :default-size="50" :min-size="5" :max-size="65" class="max-md:hidden" />
+          <SplitterResizeHandle
+            aria-label="调整文本抽屉宽度"
+            class="pointer-events-auto z-10 w-2 touch-none cursor-col-resize bg-border/70 outline-none hover:bg-ring focus-visible:bg-ring max-md:hidden"
+          />
+          <SplitterPanel
+            :default-size="50"
+            :min-size="35"
+            :max-size="95"
+            class="max-md:flex-[1_1_0%]!"
+          >
+            <div
+              class="pointer-events-auto flex h-full min-w-0 flex-col gap-3 bg-card p-4 shadow-2xl motion-safe:group-data-[state=open]/drawer:animate-in motion-safe:group-data-[state=closed]/drawer:animate-out motion-safe:slide-in-from-right-full motion-safe:slide-out-to-right-full motion-safe:duration-200"
+            >
+              <div class="flex shrink-0 items-center justify-between gap-3">
+                <DialogTitle class="min-w-0 truncate text-base font-semibold">{{
+                  title
+                }}</DialogTitle>
+                <DialogClose as-child>
+                  <Button type="button" variant="ghost" size="icon" aria-label="关闭文本抽屉">
+                    <X class="size-4" />
+                  </Button>
+                </DialogClose>
+              </div>
+              <div ref="drawerBody" class="flex min-h-0 min-w-0 flex-1 flex-col" />
+            </div>
+          </SplitterPanel>
+        </SplitterGroup>
       </DialogContent>
     </DialogPortal>
 

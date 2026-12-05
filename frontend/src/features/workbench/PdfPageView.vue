@@ -30,6 +30,7 @@ const props = defineProps<{
   streamEvents?: readonly StreamEvent[];
   streamSyncEnabled?: boolean;
   streamScrollToken?: number;
+  xfaTarget?: { elementId: string; token: number };
 }>();
 
 const emit = defineEmits<{
@@ -66,6 +67,25 @@ const GUIDE_GUTTER = 30;
 const GUIDE_BAND = 20;
 let lastHoveredStreamIndex: number | undefined;
 let pendingStreamScrollToken = 0;
+let scrolledXfaToken = 0;
+
+watch(
+  [paper, pageReady, () => props.xfaTarget],
+  ([target, ready, field], _, onCleanup) => {
+    if (!target || !ready || !field) return;
+    const element = target.querySelector<HTMLElement>(
+      `[data-element-id="${CSS.escape(field.elementId)}"]`,
+    );
+    if (!element) return;
+    element.classList.add("xfa-located-field");
+    if (field.token !== scrolledXfaToken) {
+      element.scrollIntoView({ block: "nearest", inline: "nearest" });
+      scrolledXfaToken = field.token;
+    }
+    onCleanup(() => element.classList.remove("xfa-located-field"));
+  },
+  { flush: "post" },
+);
 
 // 在页面尚未渲染或被移出渲染缓冲区时维持稳定占位高度，避免滚动条跳动。
 const boxSize = computed(() => {
@@ -803,6 +823,12 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
   position: absolute;
   inset: 0;
   --xfa-unfocused-field-background: none;
+}
+
+.preview-paper :deep(.xfa-located-field) {
+  outline: 2px solid var(--color-amber-600);
+  outline-offset: 2px;
+  background-color: color-mix(in oklab, var(--color-amber-200) 45%, transparent);
 }
 .preview-paper :deep(.pdf-text) {
   position: absolute;

@@ -41,6 +41,7 @@ import PdfPreview from "./PdfPreview.vue";
 import SigningPanel from "./SigningPanel.vue";
 import StreamInspector from "./StreamInspector.vue";
 import XfaInspector from "./XfaInspector.vue";
+import { findStaticXfaField, type XfaPageField } from "./xfaLocate";
 import {
   api,
   editPdf,
@@ -55,6 +56,7 @@ import {
   type InspectResult,
   type PdfStreamResult,
   type PdfXfaResult,
+  type XfaEntry,
   type SignaturePlacement,
   type StreamHighlight,
 } from "./api";
@@ -77,6 +79,7 @@ const route = useRoute();
 const router = useRouter();
 const fileInput = useTemplateRef<HTMLInputElement>("fileInput");
 const base64Drawer = useTemplateRef<InstanceType<typeof Base64Drawer>>("base64Drawer");
+const pdfPreview = useTemplateRef<InstanceType<typeof PdfPreview>>("pdfPreview");
 
 const health = shallowRef<Health>();
 const originalSnapshot = shallowRef<PdfSnapshot>();
@@ -97,6 +100,14 @@ const streamKeyword = ref("");
 const xfaCache = shallowRef<{ snapshotKey: string; data: PdfXfaResult }>();
 const xfaLoading = ref(false);
 const xfaError = ref("");
+const locatingXfaPath = ref<string>();
+const locatedXfa = shallowRef<{
+  path: string;
+  page: number;
+  field?: XfaPageField & { token: number };
+  highlight?: StreamHighlight;
+}>();
+let xfaLocateToken = 0;
 const activeStreamItem = shallowRef<StreamHighlight & { key: string }>();
 const hoveredStreamItem = shallowRef<StreamHighlight & { key: string }>();
 const streamRevealToken = ref(0);
@@ -161,8 +172,8 @@ const streamSyncEnabled = computed(
 );
 const displayedMarkers = computed(() => (streamSyncEnabled.value ? [] : markers.value));
 const displayedStreamHighlight = computed(() => {
-  if (!streamSyncEnabled.value) return undefined;
-  return activeStreamItem.value;
+  if (streamSyncEnabled.value) return activeStreamItem.value;
+  if (xfaActive.value) return locatedXfa.value?.highlight;
 });
 const displayedStreamHover = computed(() => {
   if (!streamSyncEnabled.value) return undefined;
@@ -229,6 +240,9 @@ function resetEditingState() {
   hoveredStreamItem.value = undefined;
   streamError.value = "";
   xfaError.value = "";
+  xfaLocateToken++;
+  locatingXfaPath.value = undefined;
+  locatedXfa.value = undefined;
   cancelStreamRequest();
   cancelXfaRequest();
   if (streamCache.value?.snapshotKey !== currentSnapshot.value?.key) {
@@ -272,6 +286,47 @@ function retryXfa() {
   const snapshot = currentSnapshot.value;
   if (snapshot?.inspected) {
     void loadXfa(snapshot, true);
+  }
+}
+
+async function locateXfa(entry: XfaEntry) {
+  const snapshot = currentSnapshot.value;
+  if (!snapshot || locatingXfaPath.value === entry.path) return;
+  const token = ++xfaLocateToken;
+  locatingXfaPath.value = entry.path;
+  locatedXfa.value = undefined;
+  const isCurrent = () =>
+    token === xfaLocateToken &&
+    currentSnapshot.value?.key === snapshot.key &&
+    xfaActive.value &&
+    !lifetime.signal.aborted;
+  try {
+    let field: XfaPageField | undefined;
+    let highlight: StreamHighlight | undefined;
+    if (dynamicXfa.value) {
+      field = await pdfPreview.value?.locateXfaField(entry, snapshot.key, isCurrent);
+    } else {
+      if (!currentStream.value) await loadStream(snapshot, streamLoading.value);
+      if (isCurrent()) highlight = findStaticXfaField(currentStream.value?.pages ?? [], entry);
+    }
+    if (!isCurrent()) return;
+    const targetPage = field?.pageNumber ?? highlight?.pageNumber;
+    if (!targetPage) {
+      toast.info("页面中没有可唯一定位的对应控件或文字。");
+      return;
+    }
+    locatedXfa.value = {
+      path: entry.path,
+      page: targetPage,
+      highlight,
+      field: field && { ...field, token },
+    };
+    page.value = targetPage;
+    if (highlight) streamScrollToken.value++;
+  } catch {
+    if (isCurrent()) toast.error("读取页面位置失败，请重试。");
+  } finally {
+    if (token === xfaLocateToken) locatingXfaPath.value = undefined;
   }
 }
 
@@ -821,6 +876,7 @@ onBeforeUnmount(() => {
     <main class="workbench-main min-h-0 flex-1">
       <div v-if="currentSnapshot || base64Open" class="reading-layout">
         <PdfPreview
+          ref="pdfPreview"
           v-if="currentSnapshot"
           :key="currentSnapshot.key"
           :snapshot-key="currentSnapshot.key"
@@ -839,6 +895,7 @@ onBeforeUnmount(() => {
           :stream-pages="streamSyncEnabled ? currentStream?.pages : undefined"
           :stream-sync-enabled="streamSyncEnabled"
           :stream-scroll-token="streamScrollToken"
+          :xfa-target="xfaActive ? locatedXfa?.field : undefined"
           @loaded="handlePreviewLoaded"
           @placement="signaturePlacement = $event"
           @page="page = $event"
@@ -910,7 +967,10 @@ onBeforeUnmount(() => {
               :error="xfaError"
               :filename="currentSnapshot.filename"
               :active="tab === 'fields'"
+              :locating-path="locatingXfaPath"
+              :located-field="locatedXfa"
               @retry="retryXfa"
+              @locate="locateXfa"
             />
             <FieldEditor
               v-else
