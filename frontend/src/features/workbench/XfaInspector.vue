@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, Code2, Copy, Download, ListTree, RefreshCw, Search, X } from "@lucide/vue";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import CodePreview from "@/components/ui/CodePreview.vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,13 +14,15 @@ import {
 import { toast } from "@/components/ui/toast";
 import type { PdfXfaResult } from "./api";
 
-const MAX_LINE_RENDER_THRESHOLD = 3000;
+const ENTRIES_PER_PAGE = 75;
+const MAX_FIELD_PREVIEW_LENGTH = 240;
 
 const props = defineProps<{
   xfa?: PdfXfaResult;
   loading: boolean;
   error: string;
   filename: string;
+  active: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -29,9 +32,12 @@ const emit = defineEmits<{
 const mode = ref<"entries" | "xml">("entries");
 const entryQuery = ref("");
 const hideEmpty = ref(false);
+const entryPage = ref(1);
 const xmlSource = ref("data");
 const xmlQuery = ref("");
 const onlyMatchingLines = ref(false);
+const filteredXml = shallowRef<{ text: string; lineNumbers: number[] }>();
+const filterError = ref(false);
 const copiedKey = ref<string | null>(null);
 let copiedTimer: number | undefined;
 
@@ -117,47 +123,72 @@ const filteredEntries = computed(() => {
   });
 });
 
-const xmlLines = computed(() => {
-  const text = activeSource.value?.xml ?? "";
-  return text ? text.split(/\r?\n/) : [];
+watch([entryQuery, hideEmpty, () => props.xfa], () => {
+  entryPage.value = 1;
 });
 
-const matchingLineCount = computed(() => {
-  const keyword = xmlQuery.value.trim().toLowerCase();
-  if (!keyword) return 0;
-  let count = 0;
-  for (const line of xmlLines.value) {
-    if (line.toLowerCase().includes(keyword)) count += 1;
-  }
-  return count;
-});
-
-const displayedXmlLines = computed(() => {
-  const keyword = xmlQuery.value.trim().toLowerCase();
-  const lines = xmlLines.value;
-  if (!onlyMatchingLines.value || !keyword) {
-    return lines.map((text, index) => ({
-      lineNumber: index + 1,
-      text,
-      matched: Boolean(keyword) && text.toLowerCase().includes(keyword),
-    }));
-  }
-  const result: { lineNumber: number; text: string; matched: boolean }[] = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    const text = lines[i] ?? "";
-    if (text.toLowerCase().includes(keyword)) {
-      result.push({ lineNumber: i + 1, text, matched: true });
-    }
-  }
-  return result;
-});
-
-const usePlainCodeBlock = computed(
-  () =>
-    !onlyMatchingLines.value &&
-    !xmlQuery.value.trim() &&
-    xmlLines.value.length > MAX_LINE_RENDER_THRESHOLD,
+const entryPageCount = computed(() =>
+  Math.max(1, Math.ceil(filteredEntries.value.length / ENTRIES_PER_PAGE)),
 );
+const visibleEntries = computed(() => {
+  const start = (entryPage.value - 1) * ENTRIES_PER_PAGE;
+  return filteredEntries.value.slice(start, start + ENTRIES_PER_PAGE);
+});
+
+const xmlFilterActive = computed(() => onlyMatchingLines.value && Boolean(xmlQuery.value.trim()));
+watch(
+  () =>
+    [
+      props.active,
+      mode.value,
+      xmlFilterActive.value,
+      activeSource.value?.xml,
+      xmlQuery.value.trim().toLowerCase(),
+    ] as const,
+  ([panelActive, viewMode, active, text, keyword], _, onCleanup) => {
+    filteredXml.value = undefined;
+    filterError.value = false;
+    if (!panelActive || viewMode !== "xml" || !active || !text) return;
+    let worker: Worker | undefined;
+    const timer = window.setTimeout(() => {
+      try {
+        worker = new Worker(new URL("./xmlLineFilter.worker.ts", import.meta.url), {
+          type: "module",
+        });
+      } catch {
+        filterError.value = true;
+        return;
+      }
+      worker.onmessage = (event: MessageEvent<{ text: string; lineNumbers: number[] }>) => {
+        filteredXml.value = event.data;
+        worker?.terminate();
+      };
+      worker.onerror = () => {
+        filterError.value = true;
+        worker?.terminate();
+      };
+      worker.postMessage({ text, keyword });
+    }, 150);
+    onCleanup(() => {
+      window.clearTimeout(timer);
+      worker?.terminate();
+    });
+  },
+);
+
+const xmlText = computed(() =>
+  xmlFilterActive.value ? (filteredXml.value?.text ?? "") : (activeSource.value?.xml ?? ""),
+);
+
+function copyXml() {
+  if (activeSource.value) {
+    void copyValue(
+      activeSource.value.xml,
+      `xml:${activeSource.value.value}`,
+      "已复制 XML 到剪贴板",
+    );
+  }
+}
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -296,6 +327,32 @@ function downloadXml() {
           </div>
         </div>
 
+        <nav
+          v-if="entryPageCount > 1"
+          class="flex items-center justify-end gap-2 text-xs"
+          aria-label="XFA 字段分页"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            :disabled="entryPage === 1"
+            @click="entryPage--"
+          >
+            上一页
+          </Button>
+          <span aria-live="polite">{{ entryPage }} / {{ entryPageCount }}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            :disabled="entryPage === entryPageCount"
+            @click="entryPage++"
+          >
+            下一页
+          </Button>
+        </nav>
+
         <InfoNotice
           v-if="xfa.entries.length === 0"
           tone="neutral"
@@ -313,8 +370,8 @@ function downloadXml() {
           class="divide-y divide-black/[0.06] rounded-md border border-black/[0.08] bg-background"
         >
           <div
-            v-for="(entry, index) in filteredEntries"
-            :key="`${entry.path}-${index}`"
+            v-for="entry in visibleEntries"
+            :key="entry.path"
             class="group flex items-start justify-between gap-2 px-3 py-2.5"
           >
             <div class="min-w-0 flex-1 space-y-1">
@@ -322,16 +379,33 @@ function downloadXml() {
                 {{ entry.path }}
               </p>
               <p class="text-[13px] leading-snug break-words text-foreground">
-                {{ entry.value === "" ? "—" : entry.value }}
+                {{ entry.value === "" ? "—" : entry.value.slice(0, MAX_FIELD_PREVIEW_LENGTH) }}
+                <template v-if="entry.value.length > MAX_FIELD_PREVIEW_LENGTH">…</template>
               </p>
             </div>
+            <CodePreview
+              v-if="entry.value.length > MAX_FIELD_PREVIEW_LENGTH"
+              :text="entry.value"
+              :title="`字段 ${entry.name}`"
+              language="plaintext"
+              drawer-only
+            >
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                @click="copyValue(entry.value, entry.path, '已复制字段值')"
+              >
+                <Copy class="size-3" /> 复制完整值
+              </Button>
+            </CodePreview>
             <button
               type="button"
               class="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-75 transition-colors hover:bg-card hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
               :aria-label="`复制 ${entry.path} 的值`"
-              @click="copyValue(entry.value, `entry:${index}`, `已复制 ${entry.name} 的值`)"
+              @click="copyValue(entry.value, entry.path, `已复制 ${entry.name} 的值`)"
             >
-              <Check v-if="copiedKey === `entry:${index}`" class="size-3.5 text-emerald-600" />
+              <Check v-if="copiedKey === entry.path" class="size-3.5 text-emerald-600" />
               <Copy v-else class="size-3.5" />
             </button>
           </div>
@@ -339,136 +413,83 @@ function downloadXml() {
       </template>
 
       <template v-else>
-        <div class="space-y-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <Select v-model="xmlSource" :disabled="sourceOptions.length === 0">
-              <SelectTrigger
-                class="h-8 min-w-0 flex-1 bg-background text-[12px]"
-                aria-label="选择 XFA XML 来源"
-              >
-                <SelectValue placeholder="选择 XML 分包" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem
-                  v-for="option in sourceOptions"
-                  :key="option.value"
-                  :value="option.value"
-                  class="text-[12px]"
-                >
-                  {{ option.label }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              :disabled="!activeSource?.xml"
-              @click="
-                activeSource &&
-                copyValue(activeSource.xml, `xml:${activeSource.value}`, '已复制 XML 到剪贴板')
-              "
+        <div class="flex flex-wrap items-center gap-2">
+          <Select v-model="xmlSource" :disabled="sourceOptions.length === 0">
+            <SelectTrigger
+              class="h-8 min-w-0 flex-1 bg-background text-[12px]"
+              aria-label="选择 XFA XML 来源"
             >
+              <SelectValue placeholder="选择 XML 分包" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem
+                v-for="option in sourceOptions"
+                :key="option.value"
+                :value="option.value"
+                class="text-[12px]"
+              >
+                {{ option.label }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <InfoNotice v-if="activeSource?.truncated" tone="warn">
+          该 XML 内容超过展示长度上限，已截断尾部内容。
+        </InfoNotice>
+        <div
+          v-if="activeSource?.xml"
+          class="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground"
+        >
+          <label class="inline-flex items-center gap-1.5">
+            <input v-model="onlyMatchingLines" type="checkbox" class="accent-primary" />
+            仅显示匹配行
+          </label>
+          <input
+            v-if="onlyMatchingLines"
+            v-model="xmlQuery"
+            type="search"
+            placeholder="筛选 XML 行…"
+            aria-label="筛选 XML 行"
+            class="h-7 min-w-0 flex-1 rounded-sm border border-input bg-background px-2"
+          />
+        </div>
+
+        <div
+          v-if="activeSource?.xml"
+          class="flex h-[min(29rem,58vh)] min-h-60 flex-col gap-2 [&>button]:self-end"
+        >
+          <CodePreview
+            v-if="active"
+            :text="xmlText"
+            :title="`原始 XML · ${activeSource.label}`"
+            :line-numbers="xmlFilterActive ? filteredXml?.lineNumbers : undefined"
+            language="xml"
+          >
+            <Button type="button" variant="ghost" size="xs" @click="copyXml">
               <Check
-                v-if="activeSource && copiedKey === `xml:${activeSource.value}`"
+                v-if="copiedKey === `xml:${activeSource.value}`"
                 class="size-3 text-emerald-600"
               />
               <Copy v-else class="size-3" />
-              复制 XML
+              复制原文
             </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              :disabled="!activeSource?.xml"
-              @click="downloadXml"
-            >
+            <Button type="button" variant="ghost" size="xs" @click="downloadXml">
               <Download class="size-3" />
               下载 .xml
             </Button>
-          </div>
-
-          <InfoNotice v-if="activeSource?.truncated" tone="warn">
-            该 XML 内容超过展示长度上限，已截断尾部内容。
-          </InfoNotice>
-
-          <div class="relative flex items-center">
-            <Search
-              class="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <input
-              v-model="xmlQuery"
-              type="text"
-              placeholder="搜索 XML 内容…"
-              aria-label="搜索 XML 内容"
-              class="h-8 w-full rounded-sm border border-input bg-background pr-7 pl-8 text-[12px] text-foreground transition-[border-color] duration-150 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring"
-            />
-            <button
-              v-if="xmlQuery"
-              type="button"
-              class="absolute right-1.5 inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
-              aria-label="清除搜索"
-              @click="xmlQuery = ''"
-            >
-              <X class="size-3" />
-            </button>
-          </div>
-
-          <div
-            class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground"
-          >
-            <label class="inline-flex cursor-pointer items-center gap-1.5 select-none">
-              <input
-                v-model="onlyMatchingLines"
-                type="checkbox"
-                class="accent-primary"
-                :disabled="!xmlQuery.trim()"
-              />
-              仅显示匹配行
-            </label>
-            <span class="tabular-nums">
-              <template v-if="xmlQuery.trim()">匹配 {{ matchingLineCount }} 行 · </template>
-              共 {{ xmlLines.length }} 行
+            <span v-if="xmlFilterActive" role="status" class="text-[11px] text-muted-foreground">
+              {{
+                filterError
+                  ? "筛选失败"
+                  : filteredXml
+                    ? `匹配 ${filteredXml.lineNumbers.length} 行`
+                    : "正在筛选…"
+              }}
             </span>
-          </div>
+          </CodePreview>
         </div>
-
-        <InfoNotice v-if="!activeSource?.xml" tone="neutral" description="所选分包为空。" />
-
-        <div
-          v-else-if="usePlainCodeBlock"
-          class="max-h-[32rem] overflow-auto rounded-md border border-black/[0.08] bg-background p-2.5"
-        >
-          <pre class="font-mono text-[11px] leading-[1.55] whitespace-pre text-foreground">{{
-            activeSource.xml
-          }}</pre>
-        </div>
-
-        <InfoNotice
-          v-else-if="onlyMatchingLines && xmlQuery.trim() && displayedXmlLines.length === 0"
-          tone="neutral"
-          description="没有匹配的 XML 行。"
-        />
-
-        <div
-          v-else
-          class="max-h-[32rem] overflow-auto rounded-md border border-black/[0.08] bg-background py-1.5"
-        >
-          <div
-            v-for="line in displayedXmlLines"
-            :key="line.lineNumber"
-            class="grid grid-cols-[3rem_minmax(0,1fr)] gap-2 px-2.5 py-0.5 font-mono text-[11px] leading-[1.5]"
-            :class="line.matched ? 'bg-amber-100/70' : ''"
-          >
-            <span class="select-none text-right tabular-nums text-muted-foreground/70">
-              {{ line.lineNumber }}
-            </span>
-            <span class="whitespace-pre text-foreground">{{ line.text }}</span>
-          </div>
-        </div>
+        <InfoNotice v-else tone="neutral" description="所选分包为空。" />
       </template>
     </template>
   </div>

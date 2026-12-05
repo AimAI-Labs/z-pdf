@@ -13,6 +13,7 @@ import {
 } from "@lucide/vue";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
+import CodePreview from "@/components/ui/CodePreview.vue";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
 import type { PdfStreamResult, StreamEvent, StreamHighlight } from "./api";
@@ -107,6 +108,7 @@ const props = defineProps<{
   hoveredKey?: string | null;
   revealToken?: number;
   keyword: string;
+  active: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -818,16 +820,6 @@ async function copyText(value: string, successMessage: string) {
                 （{{ formatByteLength(currentPage.contentStreamByteLength) }}）
               </template>
             </span>
-            <Button
-              v-if="currentPage?.contentStream"
-              type="button"
-              variant="outline"
-              size="xs"
-              @click="copyText(currentPage.contentStream, `已复制第 ${pageNumber} 页原始流源码。`)"
-            >
-              <Copy class="size-3" />
-              复制源码
-            </Button>
           </div>
 
           <div
@@ -848,11 +840,29 @@ async function copyText(value: string, successMessage: string) {
             </span>
           </div>
 
-          <pre
+          <div
             v-if="currentPage?.contentStream"
-            class="min-h-0 overflow-auto overscroll-contain rounded-md border border-black/[0.08] bg-background p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground"
-            tabindex="0"
-          ><code>{{ currentPage.contentStream }}</code></pre>
+            class="flex min-h-0 flex-1 flex-col gap-2 [&>button]:self-end"
+          >
+            <CodePreview
+              v-if="active && subTab === 'raw'"
+              :text="currentPage.contentStream"
+              :title="`第 ${pageNumber} 页原始 Content Stream`"
+              language="plaintext"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                @click="
+                  copyText(currentPage.contentStream, `已复制第 ${pageNumber} 页原始流源码。`)
+                "
+              >
+                <Copy class="size-3" />
+                复制源码
+              </Button>
+            </CodePreview>
+          </div>
           <p
             v-else
             class="rounded-md border border-dashed border-input px-3 py-6 text-center text-[12px] text-muted-foreground"

@@ -902,6 +902,7 @@ onBeforeUnmount(() => {
               :loading="xfaLoading"
               :error="xfaError"
               :filename="currentSnapshot.filename"
+              :active="tab === 'fields'"
               @retry="retryXfa"
             />
             <FieldEditor
@@ -951,6 +952,7 @@ onBeforeUnmount(() => {
               :hovered-key="hoveredStreamItem?.key ?? null"
               :reveal-token="streamRevealToken"
               :keyword="streamKeyword"
+              :active="tab === 'stream'"
               @update:keyword="streamKeyword = $event"
               @retry="retryStream"
               @select="handleSelectStreamEvent"
