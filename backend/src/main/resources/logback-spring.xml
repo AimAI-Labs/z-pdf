@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+
+	<!--
+		控制台日志布局：
+		  - 时间戳淡色，级别按等级分别着色，traceId 品红，类名青色，便于横向扫读。
+		  - 消息中的 result= / status= / reason= 取值由 StatusMessageConverter 语义着色。
+		  - %clr 与自定义转换器仅在检测到 ANSI 终端时输出转义序列；
+		    重定向到文件、CI 或 docker（无 TTY）时自动退化为纯文本。
+		  - 强制开关：SPRING_OUTPUT_ANSI_ENABLED=always|never（application.yml 中 APP_LOG_ANSI）。
+	-->
+	<include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+	<conversionRule conversionWord="lvl"
+					class="io.github.aimailabs.zpdf.config.logging.LevelColorConverter"/>
+	<conversionRule conversionWord="trace"
+					class="io.github.aimailabs.zpdf.config.logging.TraceIdConverter"/>
+	<conversionRule conversionWord="zmsg"
+					class="io.github.aimailabs.zpdf.config.logging.StatusMessageConverter"/>
+
+	<property name="ZPDF_CONSOLE_PATTERN"
+			  value="%clr(%d{yyyy-MM-dd HH:mm:ss.SSS}){faint} %lvl %trace%clr(%logger{0}){cyan} %clr(:){faint} %zmsg%n%wEx"/>
+
+	<appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+		<encoder>
+			<pattern>${ZPDF_CONSOLE_PATTERN}</pattern>
+			<charset>UTF-8</charset>
+		</encoder>
+	</appender>
+
+	<root level="INFO">
+		<appender-ref ref="CONSOLE"/>
+	</root>
+
+</configuration>
