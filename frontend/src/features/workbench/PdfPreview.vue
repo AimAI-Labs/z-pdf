@@ -1,15 +1,5 @@
 <script setup lang="ts">
-import {
-  ChevronLeft,
-  ChevronRight,
-  Crosshair,
-  Minus,
-  PanelLeft,
-  Pin,
-  Plus,
-  Ruler,
-  X,
-} from "@lucide/vue";
+import { ChevronLeft, ChevronRight, Crosshair, Minus, Pin, Plus, Ruler, X } from "@lucide/vue";
 import {
   computed,
   nextTick,
@@ -637,13 +627,14 @@ function updateZoom(value: unknown) {
       }}
     </p>
 
-    <div class="preview-body relative flex min-h-0 min-w-0 flex-1">
+    <div class="preview-body relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <PdfThumbnailRail
         :pdf-document="pdfDocument"
         :page-count="resolvedPageCount"
         :active-page="pageNumber"
         :open="thumbnailsOpen"
         @select="handleSelectThumbnail"
+        @toggle="thumbnailsOpen = !thumbnailsOpen"
         @close="thumbnailsOpen = false"
       />
 
@@ -719,24 +710,6 @@ function updateZoom(value: unknown) {
             aria-label="PDF 画布控制栏"
             class="canvas-dock apple-frosted-white apple-overlay-shadow pointer-events-auto inline-flex max-w-full flex-wrap items-center justify-end gap-1 rounded-[14px] border border-black/[0.08] p-1.5"
           >
-            <button
-              type="button"
-              :aria-pressed="thumbnailsOpen"
-              aria-label="切换页面缩略图"
-              title="显示/隐藏页面缩略图"
-              class="inline-flex size-7 items-center justify-center rounded-[8px] transition-[color,background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.95] motion-reduce:active:scale-100"
-              :class="
-                thumbnailsOpen
-                  ? 'bg-primary/12 text-primary hover:bg-primary/18'
-                  : 'text-foreground hover:bg-black/[0.05]'
-              "
-              @click="thumbnailsOpen = !thumbnailsOpen"
-            >
-              <PanelLeft class="size-3.5" />
-            </button>
-
-            <span class="mx-0.5 h-4 w-px shrink-0 bg-black/[0.08]" aria-hidden="true"></span>
-
             <div class="flex items-center gap-0.5">
               <button
                 type="button"

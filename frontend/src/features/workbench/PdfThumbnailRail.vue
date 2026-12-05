@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PanelLeftClose } from "@lucide/vue";
+import { PanelLeftClose, PanelLeftOpen } from "@lucide/vue";
 import {
   computed,
   nextTick,
@@ -22,6 +22,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [pageNumber: number];
+  toggle: [];
   close: [];
 }>();
 
@@ -86,11 +87,15 @@ function releaseCanvas(canvas: HTMLCanvasElement) {
   canvas.remove();
 }
 
-function clearRenderedThumbs() {
+function pauseRenderQueue() {
   renderToken += 1;
   activeTask?.cancel();
   activeTask = undefined;
   rendering = false;
+}
+
+function clearRenderedThumbs() {
+  pauseRenderQueue();
   for (const canvas of renderedCanvases.values()) {
     releaseCanvas(canvas);
   }
@@ -297,7 +302,7 @@ watch(
   () => props.open,
   (open) => {
     if (!open) {
-      clearRenderedThumbs();
+      pauseRenderQueue();
       return;
     }
     void nextTick(() => {
@@ -327,10 +332,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <template v-if="open">
-    <div class="thumb-backdrop" aria-hidden="true" @click="emit('close')"></div>
+  <div
+    class="thumb-backdrop"
+    :class="{ 'is-open': open }"
+    aria-hidden="true"
+    @click="emit('close')"
+  ></div>
+
+  <div class="thumb-drawer" :class="{ 'is-open': open }">
     <aside
-      class="thumb-rail flex h-full w-[152px] shrink-0 flex-col border-r border-black/[0.06] bg-secondary"
+      class="thumb-panel apple-frosted-white apple-overlay-shadow flex h-full w-full flex-col overflow-hidden rounded-[14px] border border-black/[0.08]"
+      :inert="!open"
+      :aria-hidden="!open"
       aria-label="页面缩略图"
     >
       <div
@@ -342,15 +355,6 @@ onBeforeUnmount(() => {
             {{ pageCount }}
           </span>
         </div>
-        <button
-          type="button"
-          class="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-black/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.95] motion-reduce:active:scale-100"
-          aria-label="收起页面缩略图"
-          title="收起页面缩略图"
-          @click="emit('close')"
-        >
-          <PanelLeftClose class="size-3.5" />
-        </button>
       </div>
 
       <div
@@ -383,7 +387,7 @@ onBeforeUnmount(() => {
               class="relative block overflow-hidden rounded-[5px] bg-card transition-shadow duration-150"
               :class="
                 num === activePage
-                  ? 'ring-2 ring-primary ring-offset-2 ring-offset-secondary'
+                  ? 'ring-2 ring-primary ring-offset-2 ring-offset-card'
                   : 'ring-1 ring-black/[0.08] group-hover:ring-black/25'
               "
               :style="{ width: `${THUMB_WIDTH}px`, height: `${thumbHeight(num)}px` }"
@@ -422,12 +426,66 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </aside>
-  </template>
+
+    <button
+      type="button"
+      class="thumb-toggle apple-frosted-white apple-overlay-shadow inline-flex size-8 items-center justify-center rounded-[10px] border border-black/[0.08] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-card hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.95] motion-reduce:active:scale-100"
+      :aria-expanded="open"
+      :aria-label="open ? '收起页面缩略图' : '展开页面缩略图'"
+      :title="open ? '收起页面缩略图' : '展开页面缩略图'"
+      @click="emit('toggle')"
+    >
+      <PanelLeftClose v-if="open" class="size-4" />
+      <PanelLeftOpen v-else class="size-4" />
+    </button>
+  </div>
 </template>
 
 <style scoped>
 .thumb-backdrop {
   display: none;
+}
+
+.thumb-drawer {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 12px;
+  width: 148px;
+  z-index: 25;
+  pointer-events: none;
+  transform: translate3d(calc(-100% - 12px), 0, 0);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.thumb-drawer.is-open {
+  transform: translate3d(0, 0, 0);
+}
+
+.thumb-panel {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 200ms ease,
+    visibility 0s linear 280ms;
+}
+
+.thumb-drawer.is-open .thumb-panel {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 220ms ease,
+    visibility 0s linear 0s;
+}
+
+.thumb-toggle {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 12px);
+  pointer-events: auto;
 }
 
 .thumb-paper :deep(canvas) {
@@ -448,13 +506,22 @@ onBeforeUnmount(() => {
     inset: 0;
     z-index: 20;
     background: rgb(29 29 31 / 20%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 220ms ease;
   }
 
-  .thumb-rail {
-    position: absolute;
-    inset: 0 auto 0 0;
-    z-index: 30;
-    box-shadow: var(--apple-overlay-shadow);
+  .thumb-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb-drawer,
+  .thumb-panel,
+  .thumb-backdrop {
+    transition: none;
   }
 }
 </style>
