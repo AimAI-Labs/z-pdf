@@ -22,6 +22,7 @@ import {
 } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
+import ThemeToggle from "@/components/ThemeToggle.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import {
   AlertDialog,
@@ -827,7 +828,7 @@ function closeConfirm(accept: boolean) {
 
     <!-- 顶部操作栏 -->
     <header
-      class="apple-frosted shrink-0 flex flex-wrap items-center justify-between gap-2.5 border-b border-foreground/[0.08] py-2.5 pr-14 pl-4 sm:pr-16"
+      class="apple-frosted relative flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-foreground/[0.08] py-2.5 pr-14 pl-4 sm:pr-16"
     >
       <div class="flex min-w-0 flex-wrap items-center gap-2.5">
         <RouterLink
@@ -1011,6 +1012,10 @@ function closeConfirm(accept: boolean) {
           <Download class="size-3.5" />
           {{ busyExporting ? "正在生成…" : `导出 PDF (${totalCanvasControls})` }}
         </Button>
+      </div>
+
+      <div class="absolute top-2.5 right-4 sm:right-5">
+        <ThemeToggle />
       </div>
     </header>
 

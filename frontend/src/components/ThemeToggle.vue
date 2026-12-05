@@ -32,13 +32,13 @@ async function selectMode(id: ThemeMode, event: MouseEvent) {
     <PopoverTrigger as-child>
       <button
         type="button"
-        class="apple-frosted-white apple-overlay-shadow inline-flex size-10 items-center justify-center rounded-full border border-foreground/[0.08] text-foreground transition-[color,background-color,transform] duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.94] motion-reduce:active:scale-100"
+        class="inline-flex size-8 shrink-0 items-center justify-center rounded-sm border border-input bg-card text-foreground transition-[color,background-color,border-color] duration-150 hover:bg-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.96] motion-reduce:active:scale-100"
         :aria-label="`切换主题，当前为${current.label}`"
         :title="`切换主题（当前：${current.label}）`"
       >
-        <Sun v-if="current.id === 'light'" class="size-[18px]" aria-hidden="true" />
-        <Moon v-else-if="current.id === 'dark'" class="size-[18px]" aria-hidden="true" />
-        <Monitor v-else class="size-[18px]" aria-hidden="true" />
+        <Sun v-if="current.id === 'light'" class="size-4" aria-hidden="true" />
+        <Moon v-else-if="current.id === 'dark'" class="size-4" aria-hidden="true" />
+        <Monitor v-else class="size-4" aria-hidden="true" />
       </button>
     </PopoverTrigger>
 

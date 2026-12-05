@@ -22,6 +22,7 @@ import {
   watch,
 } from "vue";
 import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from "vue-router";
+import ThemeToggle from "@/components/ThemeToggle.vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import {
@@ -786,7 +787,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="currentSnapshot"
-      class="apple-frosted shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-foreground/[0.08] py-2.5 pr-14 pl-4 sm:pr-16 sm:pl-5"
+      class="apple-frosted relative flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-foreground/[0.08] py-2.5 pr-14 pl-4 sm:pr-16 sm:pl-5"
     >
       <div class="flex min-w-0 flex-wrap items-center gap-2.5">
         <h2 class="text-[16px] font-semibold tracking-[-0.018em] text-foreground break-words">
@@ -871,6 +872,18 @@ onBeforeUnmount(() => {
           下载当前 PDF
         </Button>
       </div>
+
+      <div class="absolute top-2.5 right-4 sm:right-5">
+        <ThemeToggle />
+      </div>
+    </div>
+
+    <div
+      v-else
+      class="apple-frosted flex shrink-0 items-center justify-between border-b border-foreground/[0.08] px-4 py-2.5 sm:px-5"
+    >
+      <span class="text-[13px] font-semibold tracking-[-0.01em] text-foreground">ZPDF 工作台</span>
+      <ThemeToggle />
     </div>
 
     <main class="workbench-main min-h-0 flex-1">
