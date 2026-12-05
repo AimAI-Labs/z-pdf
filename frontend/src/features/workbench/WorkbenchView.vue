@@ -744,7 +744,7 @@ onBeforeUnmount(() => {
           :bytes="currentSnapshot.bytes"
           :page-number="page"
           :page-count="currentSnapshot.pageCount"
-          :xfa-format="inspected?.format === 'XFA' || inspected?.format === 'HYBRID_XFA'"
+          :pdf-format="inspected?.format"
           :markers="displayedMarkers"
           :active-field="active"
           :placement="displayedPlacement"

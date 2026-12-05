@@ -31,6 +31,12 @@ export interface PdfDocument {
   numPages: number;
   isPureXfa: boolean;
   getPage(pageNumber: number): Promise<PdfPage>;
+  getMetadata(): Promise<{
+    info?: {
+      IsAcroFormPresent?: boolean;
+      IsXFAPresent?: boolean;
+    };
+  }>;
 }
 
 export interface LoadingTask {
@@ -98,6 +104,6 @@ export function loadDocument(pdf: PdfModule, bytes: Uint8Array, enableXfa = true
     enableWebGPU: false,
     canvasMaxAreaInBytes: 24 * 1024 * 1024,
     maxImageSize: 30_000_000,
-    verbosity: 0,
+    verbosity: import.meta.env.DEV ? 1 : 0,
   });
 }

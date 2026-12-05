@@ -223,8 +223,13 @@ watch(
         cancelText = undefined;
       } catch (error) {
         if (!cancelled) {
-          if (import.meta.env.DEV && !document.isPureXfa) {
-            console.error("[PdfPageView] render failed", error);
+          if (import.meta.env.DEV) {
+            console.error(
+              document.isPureXfa
+                ? "[PdfPageView] XFA render failed"
+                : "[PdfPageView] render failed",
+              error,
+            );
           }
           pageReady.value = false;
           renderError.value = document.isPureXfa ? "此动态 XFA 页面无法预览。" : "此页无法预览。";

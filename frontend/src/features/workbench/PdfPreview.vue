@@ -21,7 +21,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
-import type { SignaturePlacement, StreamEvent, StreamHighlight, StreamPage } from "./api";
+import type {
+  PdfFormat,
+  SignaturePlacement,
+  StreamEvent,
+  StreamHighlight,
+  StreamPage,
+} from "./api";
 import {
   loadDocument,
   loadPdfModule,
@@ -51,7 +57,7 @@ const props = defineProps<{
   snapshotKey: string;
   pageNumber: number;
   pageCount?: number;
-  xfaFormat?: boolean;
+  pdfFormat?: PdfFormat;
   markers?: readonly PageMarker[];
   activeField?: string | null;
   placement?: SignaturePlacement;
@@ -80,6 +86,8 @@ const width = ref(0);
 const zoom = ref(1);
 const pdfDocument = shallowRef<PdfDocument>();
 const loadError = ref("");
+const xfaFallback = ref(false);
+const hasAcroForm = ref(false);
 const picking = ref(false);
 const firstCorner = shallowRef<{ pageNumber: number; coords: readonly [number, number] }>();
 const showGuides = ref(true);
@@ -221,6 +229,8 @@ watch(
   (snapshotKey, _, onCleanup) => {
     pdfDocument.value = undefined;
     loadError.value = "";
+    xfaFallback.value = false;
+    hasAcroForm.value = false;
     visiblePages.value = new Set();
     pageStates.value = new Map();
     fallbackSize.value = undefined;
@@ -240,13 +250,23 @@ watch(
         const pdf = await loadPdfModule();
         if (cancelled) return;
         task = loadDocument(pdf, bytes);
+        let fallback = false;
+        let xfaError: unknown;
         let loaded = await task.promise.catch((error: unknown) => {
           if (!(error instanceof Error) || error.name !== "UnknownErrorException") throw error;
+          xfaError = error;
           return undefined;
         });
         if (cancelled) return;
         if (!loaded || (loaded.isPureXfa && loaded.numPages === 0)) {
           // PDF.js can reject an unsupported XFA layout before returning the built-in pages.
+          fallback = true;
+          if (import.meta.env.DEV) {
+            console.warn(
+              "[PdfPreview] XFA layout fallback to built-in pages",
+              xfaError ?? "PDF.js produced 0 XFA pages",
+            );
+          }
           destroying = task.destroy().catch(() => undefined);
           task = undefined;
           await destroying;
@@ -255,7 +275,23 @@ watch(
           loaded = await task.promise;
         }
         if (!cancelled) {
+          xfaFallback.value = fallback;
           pdfDocument.value = loaded;
+          if (!loaded.isPureXfa && !fallback) {
+            void loaded
+              .getMetadata()
+              .then((meta) => {
+                if (cancelled) return;
+                hasAcroForm.value = Boolean(meta?.info?.IsAcroFormPresent);
+                if (import.meta.env.DEV && meta?.info?.IsXFAPresent) {
+                  console.info("[PdfPreview] XFA document rendered as built-in pages", {
+                    isAcroFormPresent: Boolean(meta.info.IsAcroFormPresent),
+                    isPureXfa: loaded.isPureXfa,
+                  });
+                }
+              })
+              .catch(() => undefined);
+          }
           emit("loaded", snapshotKey, loaded.numPages, loaded.isPureXfa);
           if (props.pageNumber > 1) {
             void nextTick(() => scrollToPage(props.pageNumber));
@@ -293,6 +329,19 @@ onBeforeUnmount(() => {
 });
 
 const resolvedPageCount = computed(() => pdfDocument.value?.numPages ?? props.pageCount ?? 0);
+const xfaNotice = computed(() => {
+  const doc = pdfDocument.value;
+  if (!doc || loadError.value) return "";
+  if (doc.isPureXfa) return "动态 XFA 表单 · 只读预览";
+  if (xfaFallback.value) return "此文件的动态 XFA 版式无法渲染，当前显示 PDF 内置页面（只读）。";
+  if (props.pdfFormat === "HYBRID_XFA" || (props.pdfFormat === "XFA" && hasAcroForm.value)) {
+    return "混合 XFA 表单 · 当前显示 PDF 内置页面（只读）。";
+  }
+  if (props.pdfFormat === "XFA") {
+    return "XFA 表单 · 未启用动态版式（静态 XFA 或版式不受支持），当前显示 PDF 内置页面（只读）。";
+  }
+  return "";
+});
 const pageNumbers = computed(() =>
   Array.from({ length: resolvedPageCount.value }, (_, index) => index + 1),
 );
@@ -647,15 +696,11 @@ function updateZoom(value: unknown) {
     </div>
 
     <p
-      v-if="pdfDocument && (pdfDocument.isPureXfa || xfaFormat) && !loadError"
+      v-if="xfaNotice"
       class="shrink-0 border-b border-black/[0.06] bg-card px-4 py-2 text-[12px] text-muted-foreground"
       role="status"
     >
-      {{
-        pdfDocument.isPureXfa
-          ? "动态 XFA 表单 · 只读预览"
-          : "此文件的 XFA 版式无法渲染，当前显示 PDF 内置页面。"
-      }}
+      {{ xfaNotice }}
     </p>
 
     <div class="preview-body relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
