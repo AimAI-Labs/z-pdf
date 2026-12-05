@@ -19,6 +19,8 @@ import {
   RequestError,
   writeHeaders,
   type Session,
+  type SignaturePlacement,
+  type SigningAttempt,
   type Version,
 } from "./api";
 
@@ -41,11 +43,6 @@ interface SignRequest {
   traceId: string;
 }
 
-interface Attempt {
-  key: string;
-  versionId: string;
-}
-
 interface Verification {
   state: "VERIFIED" | "SIGNATURE_DETECTED" | "UNSIGNED";
   verifiedAt: string | null;
@@ -60,11 +57,12 @@ const props = defineProps<{
   enabled: boolean;
   blocked: boolean;
   unsaved: boolean;
-  attempt?: Attempt;
+  placement?: SignaturePlacement;
+  attempt?: SigningAttempt;
 }>();
 
 const emit = defineEmits<{
-  attempt: [documentId: string, value: Attempt | undefined];
+  attempt: [documentId: string, value: SigningAttempt | undefined];
   submitting: [boolean];
   changed: [documentId: string];
   openResult: [versionId: string];
@@ -98,6 +96,7 @@ const details: Partial<Record<string, string>> = {
   SIGN_RECHECK_SCHEDULED: "已安排按原请求重新核对。",
   SIGN_REVIEW_CONFLICT: "此请求状态暂不允许该复核操作。",
   SIGNING_DISABLED: "签章服务暂未开放。",
+  INVALID_SIGN_PLACEMENT: "章位超出页面边界，或签章平台暂不支持指定章位。",
   IDEMPOTENCY_CONFLICT: "无法确认原请求，请凭追踪号联系管理员。",
   VERSION_CONFLICT: "文档已有新版本，请核对后再提交签章。",
 };
@@ -230,7 +229,11 @@ async function query(requestId?: string) {
 
 async function submit() {
   if (!canSubmit.value || querying.value) return;
-  const attempt = props.attempt ?? { key: crypto.randomUUID(), versionId: props.version.versionId };
+  const attempt = props.attempt ?? {
+    key: crypto.randomUUID(),
+    versionId: props.version.versionId,
+    placement: props.placement,
+  };
   const documentId = props.documentId;
   const isRetry = Boolean(props.attempt);
   emit("attempt", documentId, attempt);
@@ -243,7 +246,7 @@ async function submit() {
     const result = await api<SignRequest>(path.value, {
       method: "POST",
       headers,
-      body: JSON.stringify({ inputVersionId: attempt.versionId }),
+      body: JSON.stringify({ inputVersionId: attempt.versionId, placement: attempt.placement }),
       signal: lifetime.signal,
     });
     if (!lifetime.signal.aborted) {
@@ -364,9 +367,11 @@ onBeforeUnmount(() => {
           <AlertDialogOverlay class="signing-overlay" />
           <AlertDialogContent class="signing-dialog">
             <AlertDialogTitle>为版本 {{ version.versionNo }} 提交签章？</AlertDialogTitle>
-            <AlertDialogDescription
-              >提交后会冻结此文档，结果将在验签通过后发布。</AlertDialogDescription
-            >
+            <AlertDialogDescription>
+              {{
+                placement ? `章位在第 ${placement.pageIndex + 1} 页。` : "使用平台默认章位。"
+              }}提交后会冻结此文档，结果将在验签通过后发布。
+            </AlertDialogDescription>
             <div class="signing-actions">
               <AlertDialogCancel as-child><button type="button">取消</button></AlertDialogCancel>
               <AlertDialogAction as-child

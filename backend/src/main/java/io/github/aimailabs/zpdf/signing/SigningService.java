@@ -174,12 +174,12 @@ class SigningService {
         return new Created(view(request), true);
     }
 
-    private static SigningGateway.Placement normalize(SigningGateway.Placement placement) {
+    private static SigningGateway.Placement normalize(PlacementInput placement) {
         if (placement == null) {
             return null;
         }
         var coordinates = placement.rect();
-        if (placement.pageIndex() < 0 || coordinates == null || coordinates.size() != 4
+        if (placement.pageIndex() == null || placement.pageIndex() < 0 || coordinates == null || coordinates.size() != 4
                 || coordinates.stream().anyMatch(value -> value == null || !Double.isFinite(value))) {
             throw invalidPlacement();
         }
@@ -214,7 +214,10 @@ class SigningService {
                 request.code(), request.traceId(), request.createdAt());
     }
 
-    public record Create(UUID inputVersionId, SigningGateway.Placement placement) {
+    public record Create(UUID inputVersionId, PlacementInput placement) {
+    }
+
+    public record PlacementInput(Integer pageIndex, List<Double> rect) {
     }
 
     public enum ReviewAction {

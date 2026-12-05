@@ -3,6 +3,7 @@ export interface Viewport {
   height: number;
   scale: number;
   userUnit: number;
+  viewBox: readonly [number, number, number, number];
   convertToViewportRectangle(rect: readonly number[]): number[];
   convertToPdfPoint(x: number, y: number): number[];
 }

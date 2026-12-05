@@ -19,7 +19,24 @@ export interface DocumentSummary {
   createdAt: string;
   format: Version["format"];
   currentVersion: Version;
-  capabilities: { canRead: boolean; canEdit: boolean; canSign: boolean; canVerify: boolean };
+  capabilities: {
+    canRead: boolean;
+    canEdit: boolean;
+    canSign: boolean;
+    canVerify: boolean;
+    canPlaceSignature: boolean;
+  };
+}
+
+export interface SignaturePlacement {
+  pageIndex: number;
+  rect: readonly [number, number, number, number];
+}
+
+export interface SigningAttempt {
+  key: string;
+  versionId: string;
+  placement?: SignaturePlacement;
 }
 
 export interface Session {

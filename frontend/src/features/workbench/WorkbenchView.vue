@@ -39,6 +39,8 @@ import {
   type Health,
   type Page,
   type Session,
+  type SignaturePlacement,
+  type SigningAttempt,
   type Version,
 } from "./api";
 
@@ -66,7 +68,8 @@ const detailError = ref("");
 const conflict = shallowRef<FieldView>();
 const conflictVersion = ref("");
 const confirmation = shallowRef<{ accept: () => void; cancel?: () => void }>();
-const signingAttempts = ref(new Map<string, { key: string; versionId: string }>());
+const signingAttempts = ref(new Map<string, SigningAttempt>());
+const signaturePlacement = shallowRef<SignaturePlacement>();
 let returnFocus: HTMLElement | null = null;
 let listRequest: AbortController | undefined;
 let openRequest: AbortController | undefined;
@@ -82,6 +85,20 @@ const markers = computed(
     ) ?? [],
 );
 const dirty = computed(() => draft.value.size > 0);
+const signingAttempt = computed(
+  () => selectedDocument.value && signingAttempts.value.get(selectedDocument.value.documentId),
+);
+const supportsPlacement = computed(
+  () =>
+    selectedDocument.value?.capabilities.canPlaceSignature === true &&
+    selectedDocument.value.versionId === version.value?.versionId,
+);
+const displayedPlacement = computed(() => {
+  if (tab.value !== "signing") return undefined;
+  const attempt = signingAttempt.value;
+  if (attempt?.versionId === version.value?.versionId) return attempt?.placement;
+  return supportsPlacement.value ? signaturePlacement.value : undefined;
+});
 const contentUrl = computed(() =>
   selectedDocument.value && version.value
     ? `/api/v1${documentPath(selectedDocument.value.documentId, version.value.versionId)}/content`
@@ -118,6 +135,7 @@ function reportFailure(failure: unknown, target = detailError) {
     documentCursor.value = null;
     versionCursor.value = null;
     signingAttempts.value.clear();
+    signaturePlacement.value = undefined;
     listing.value = false;
     opening.value = false;
     status.value = "";
@@ -235,6 +253,7 @@ async function openDocument(documentId: string, chosenVersion?: Version) {
   selectedDocument.value = undefined;
   version.value = undefined;
   fields.value = undefined;
+  signaturePlacement.value = undefined;
   versions.value = [];
   versionCursor.value = null;
   conflict.value = undefined;
@@ -330,7 +349,7 @@ function openSelected(documentId: string, selected?: Version) {
   });
 }
 
-function rememberSignAttempt(documentId: string, attempt?: { key: string; versionId: string }) {
+function rememberSignAttempt(documentId: string, attempt?: SigningAttempt) {
   if (attempt) signingAttempts.value.set(documentId, attempt);
   else signingAttempts.value.delete(documentId);
 }
@@ -731,6 +750,17 @@ onBeforeUnmount(() => {
             :page-count="version.pageCount"
             :markers="markers"
             :active-field="active"
+            :placement="displayedPlacement"
+            :placement-enabled="
+              tab === 'signing' &&
+              supportsPlacement &&
+              !signingAttempt &&
+              !busy &&
+              !opening &&
+              !dirty &&
+              !conflictVersion
+            "
+            @placement="signaturePlacement = $event"
             @page="page = $event"
             @field="selectField"
           />
@@ -778,7 +808,8 @@ onBeforeUnmount(() => {
                 :enabled="health?.features.signingEnabled === true"
                 :blocked="busy || opening"
                 :unsaved="dirty || Boolean(conflictVersion)"
-                :attempt="signingAttempts.get(selectedDocument.documentId)"
+                :placement="supportsPlacement ? signaturePlacement : undefined"
+                :attempt="signingAttempt"
                 @attempt="rememberSignAttempt"
                 @submitting="busy = $event"
                 @changed="refreshSigningState"

@@ -308,12 +308,13 @@ public class Documents {
 
     private DocumentView view(DocumentStore.Current document) {
         var version = view(document.version());
+        var gateway = signing.activeGateway();
         boolean canSign = document.canSign() && !document.locked() && !document.version().integrityIssue() && !version.hasSignature()
                 && (version.format() == PdfInspection.Format.ACROFORM || version.format() == PdfInspection.Format.PLAIN)
-                && signing.activeGateway() != null;
+                && gateway != null;
         return new DocumentView(document.id(), version.versionId(), document.name(), document.createdAt(),
                 version.format(), version, new Capabilities(true, readOnlyReason(document, document.version()) == null,
-                        canSign, document.canVerify()));
+                        canSign, document.canVerify(), canSign && gateway.acceptsPlacement()));
     }
 
     private record TimeCursor(Instant time, UUID id) {
@@ -338,7 +339,8 @@ public class Documents {
     public record Save(UUID baseVersionId, List<PdfFields.Change> changes) {
     }
 
-    public record Capabilities(boolean canRead, boolean canEdit, boolean canSign, boolean canVerify) {
+    public record Capabilities(boolean canRead, boolean canEdit, boolean canSign, boolean canVerify,
+            boolean canPlaceSignature) {
     }
 
     public record Content(Path path, long length, String name) {
