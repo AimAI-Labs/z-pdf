@@ -272,7 +272,7 @@ async function copyText(value: string, successMessage: string) {
 </script>
 
 <template>
-  <div class="min-w-0 space-y-3.5">
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3.5">
     <p
       v-if="loading"
       class="rounded-md border border-black/[0.08] bg-background px-3 py-6 text-center text-[12px] text-muted-foreground"
@@ -296,7 +296,7 @@ async function copyText(value: string, successMessage: string) {
     <template v-else-if="stream">
       <div
         v-if="stream.eventsTruncated"
-        class="flex items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900"
+        class="flex shrink-0 items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900"
         role="status"
       >
         <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700" />
@@ -306,7 +306,7 @@ async function copyText(value: string, successMessage: string) {
       </div>
 
       <section
-        class="space-y-2.5 rounded-md border border-black/[0.08] bg-background p-3"
+        class="shrink-0 space-y-2.5 rounded-md border border-black/[0.08] bg-background p-3"
         aria-label="关键字定位排查"
       >
         <label
@@ -456,14 +456,14 @@ async function copyText(value: string, successMessage: string) {
         :model-value="subTab"
         activation-mode="manual"
         :unmount-on-hide="false"
-        class="space-y-2.5"
+        class="flex min-h-0 flex-1 flex-col gap-2.5"
         @update:model-value="
           (value) => {
             subTab = String(value);
           }
         "
       >
-        <TabsList aria-label="数据流视图">
+        <TabsList aria-label="数据流视图" class="shrink-0">
           <TabsTrigger value="events" class="px-2 text-[12px]">
             <Layers class="size-3.5" />
             渲染事件流
@@ -474,8 +474,11 @@ async function copyText(value: string, successMessage: string) {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="events" class="space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <TabsContent
+          value="events"
+          class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex"
+        >
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-1.5">
             <div class="inline-flex items-center gap-1" role="group" aria-label="事件类型筛选">
               <Button
                 type="button"
@@ -533,7 +536,7 @@ async function copyText(value: string, successMessage: string) {
             </div>
           </div>
 
-          <p class="text-[11px] tabular-nums text-muted-foreground">
+          <p class="shrink-0 text-[11px] tabular-nums text-muted-foreground">
             <template v-if="scope === 'MATCHES' && keyword && matches.length > 0">
               跨页命中 {{ displayedEvents.length }} 条 · 点击卡片可跳转并高亮预览
             </template>
@@ -554,7 +557,7 @@ async function copyText(value: string, successMessage: string) {
           <ol
             v-else
             ref="eventList"
-            class="m-0 list-none space-y-1.5 p-0"
+            class="m-0 min-h-0 list-none space-y-1.5 overflow-y-auto overscroll-contain scroll-p-1 p-1 [scrollbar-gutter:stable]"
             @mouseleave="emit('hover', undefined)"
           >
             <li
@@ -684,8 +687,8 @@ async function copyText(value: string, successMessage: string) {
           </ol>
         </TabsContent>
 
-        <TabsContent value="raw" class="space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+        <TabsContent value="raw" class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex">
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[12px]">
             <span class="text-muted-foreground">
               第 {{ pageNumber }} 页原始流
               <template v-if="currentPage?.contentStreamByteLength !== null && currentPage">
@@ -706,7 +709,7 @@ async function copyText(value: string, successMessage: string) {
 
           <div
             v-if="currentPage?.contentStreamTruncated"
-            class="flex items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900"
+            class="flex shrink-0 items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900"
             role="status"
           >
             <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700" />
@@ -724,7 +727,8 @@ async function copyText(value: string, successMessage: string) {
 
           <pre
             v-if="currentPage?.contentStream"
-            class="max-h-[46vh] overflow-auto rounded-md border border-black/[0.08] bg-background p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground"
+            class="min-h-0 overflow-auto overscroll-contain rounded-md border border-black/[0.08] bg-background p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground"
+            tabindex="0"
           ><code>{{ currentPage.contentStream }}</code></pre>
           <p
             v-else
