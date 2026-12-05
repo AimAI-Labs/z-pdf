@@ -360,9 +360,30 @@ onBeforeUnmount(() => {
 
         <div
           v-if="!pdfDocument || pageCount <= 0"
-          class="flex flex-1 items-center justify-center px-3 text-center text-[12px] text-muted-foreground"
+          class="flex flex-1 flex-col items-center gap-3 overflow-hidden px-2.5 py-3"
+          role="status"
+          aria-label="加载页面中"
         >
-          加载页面中…
+          <span class="sr-only">加载页面中…</span>
+          <div
+            v-for="idx in 3"
+            :key="idx"
+            class="flex w-full flex-col items-center gap-1.5 p-1"
+            aria-hidden="true"
+          >
+            <div
+              class="flex h-[147px] w-[104px] flex-col justify-between rounded-[5px] bg-card p-3 ring-1 ring-foreground/[0.08]"
+            >
+              <div class="space-y-1.5">
+                <div class="h-2 w-12 rounded bg-foreground/[0.08] motion-safe:animate-pulse" />
+                <div class="h-1.5 w-full rounded bg-foreground/[0.05] motion-safe:animate-pulse" />
+                <div class="h-1.5 w-4/5 rounded bg-foreground/[0.05] motion-safe:animate-pulse" />
+                <div class="h-1.5 w-3/5 rounded bg-foreground/[0.05] motion-safe:animate-pulse" />
+              </div>
+              <div class="h-6 w-full rounded bg-foreground/[0.04] motion-safe:animate-pulse" />
+            </div>
+            <div class="h-4 w-6 rounded-full bg-foreground/[0.06] motion-safe:animate-pulse" />
+          </div>
         </div>
         <div
           v-else
