@@ -887,10 +887,9 @@ onBeforeUnmount(() => {
     </div>
 
     <main class="workbench-main min-h-0 flex-1">
-      <div v-if="currentSnapshot || base64Open" class="reading-layout">
+      <div v-if="currentSnapshot" class="reading-layout">
         <PdfPreview
           ref="pdfPreview"
-          v-if="currentSnapshot"
           :key="currentSnapshot.key"
           :snapshot-key="currentSnapshot.key"
           :bytes="currentSnapshot.bytes"
@@ -919,36 +918,9 @@ onBeforeUnmount(() => {
           @stream-hover="handleHoverStreamEvent"
           @stream-select="handlePreviewSelectStreamEvent"
         />
-        <div
-          v-else
-          class="flex h-full min-h-[24rem] flex-col items-center justify-center gap-4 bg-background px-6 py-16 text-center"
-        >
-          <div
-            class="flex size-12 items-center justify-center rounded-lg border border-foreground/[0.06] bg-card"
-          >
-            <FileText class="size-6 stroke-[1.5] text-muted-foreground" />
-          </div>
-          <p class="max-w-sm text-[15px] leading-relaxed tracking-[-0.014em] text-muted-foreground">
-            在右侧粘贴 Base64 解码，或选择 / 拖入本地 PDF 后，将在此实时离线预览。
-          </p>
-        </div>
 
-        <Base64Drawer
-          v-if="base64Open"
-          ref="base64Drawer"
-          class="details min-h-0 min-w-0 border-l border-border"
-          :filename="currentSnapshot?.filename"
-          :bytes="currentSnapshot?.bytes"
-          :inspected="Boolean(inspected)"
-          :busy="busy || inspecting"
-          :confirm-replace="askDiscard"
-          @close="setBase64Open(false)"
-          @loaded-local="handleLocalPreviewLoaded"
-          @inspect="inspectCurrentSnapshot"
-          @download="downloadCurrent"
-        />
         <Tabs
-          v-else-if="currentSnapshot && inspected"
+          v-if="inspected"
           :model-value="tab"
           activation-mode="manual"
           :unmount-on-hide="false"
@@ -1045,7 +1017,7 @@ onBeforeUnmount(() => {
           </TabsContent>
         </Tabs>
         <div
-          v-else-if="currentSnapshot"
+          v-else
           class="details flex min-h-0 min-w-0 flex-col items-start justify-center gap-3.5 border-l border-border bg-card p-7"
         >
           <StatusBadge tone="ok">仅本地预览</StatusBadge>
@@ -1161,6 +1133,20 @@ onBeforeUnmount(() => {
       </div>
     </main>
 
+    <Base64Drawer
+      ref="base64Drawer"
+      :open="base64Open"
+      :filename="currentSnapshot?.filename"
+      :bytes="currentSnapshot?.bytes"
+      :inspected="Boolean(inspected)"
+      :busy="busy || inspecting"
+      :confirm-replace="askDiscard"
+      @close="setBase64Open(false)"
+      @loaded-local="handleLocalPreviewLoaded"
+      @inspect="inspectCurrentSnapshot"
+      @download="downloadCurrent"
+    />
+
     <AlertDialog
       :open="Boolean(confirmation)"
       @update:open="
@@ -1169,7 +1155,21 @@ onBeforeUnmount(() => {
         }
       "
     >
-      <AlertDialogContent
+      <Base64Drawer
+      ref="base64Drawer"
+      :open="base64Open"
+      :filename="currentSnapshot?.filename"
+      :bytes="currentSnapshot?.bytes"
+      :inspected="Boolean(inspected)"
+      :busy="busy || inspecting"
+      :confirm-replace="askDiscard"
+      @close="setBase64Open(false)"
+      @loaded-local="handleLocalPreviewLoaded"
+      @inspect="inspectCurrentSnapshot"
+      @download="downloadCurrent"
+    />
+
+    <AlertDialogContent
         @close-auto-focus="
           (event) => {
             event.preventDefault();
@@ -1179,17 +1179,59 @@ onBeforeUnmount(() => {
         "
       >
         <div class="space-y-2">
-          <AlertDialogTitle class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
+          <Base64Drawer
+      ref="base64Drawer"
+      :open="base64Open"
+      :filename="currentSnapshot?.filename"
+      :bytes="currentSnapshot?.bytes"
+      :inspected="Boolean(inspected)"
+      :busy="busy || inspecting"
+      :confirm-replace="askDiscard"
+      @close="setBase64Open(false)"
+      @loaded-local="handleLocalPreviewLoaded"
+      @inspect="inspectCurrentSnapshot"
+      @download="downloadCurrent"
+    />
+
+    <AlertDialogTitle class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
             {{ confirmation?.title }}
           </AlertDialogTitle>
-          <AlertDialogDescription
+          <Base64Drawer
+      ref="base64Drawer"
+      :open="base64Open"
+      :filename="currentSnapshot?.filename"
+      :bytes="currentSnapshot?.bytes"
+      :inspected="Boolean(inspected)"
+      :busy="busy || inspecting"
+      :confirm-replace="askDiscard"
+      @close="setBase64Open(false)"
+      @loaded-local="handleLocalPreviewLoaded"
+      @inspect="inspectCurrentSnapshot"
+      @download="downloadCurrent"
+    />
+
+    <AlertDialogDescription
             class="text-[14px] leading-relaxed tracking-[-0.01em] text-muted-foreground"
           >
             {{ confirmation?.description }}
           </AlertDialogDescription>
         </div>
         <div class="flex justify-end gap-2.5">
-          <AlertDialogCancel as-child>
+          <Base64Drawer
+      ref="base64Drawer"
+      :open="base64Open"
+      :filename="currentSnapshot?.filename"
+      :bytes="currentSnapshot?.bytes"
+      :inspected="Boolean(inspected)"
+      :busy="busy || inspecting"
+      :confirm-replace="askDiscard"
+      @close="setBase64Open(false)"
+      @loaded-local="handleLocalPreviewLoaded"
+      @inspect="inspectCurrentSnapshot"
+      @download="downloadCurrent"
+    />
+
+    <AlertDialogCancel as-child>
             <Button type="button" variant="outline" size="sm">继续编辑</Button>
           </AlertDialogCancel>
           <Button type="button" variant="default" size="sm" @click="closeDialog(true)">
