@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
+import { useFileDrop } from "@/lib/fileDrop";
 import FieldEditor from "./FieldEditor.vue";
 import PdfPreview from "./PdfPreview.vue";
 import SigningPanel from "./SigningPanel.vue";
@@ -145,15 +146,27 @@ function triggerFilePick() {
   fileInput.value?.click();
 }
 
+function requestOpenFile(file: File) {
+  askDiscard("放弃未应用的修改？", "打开新 PDF 后，当前字段草稿将被清空。", () => {
+    void openLocalFile(file);
+  });
+}
+
 function onFileSelected(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
   if (!file) return;
-  askDiscard("放弃未应用的修改？", "打开新 PDF 后，当前字段草稿将被清空。", () => {
-    void openLocalFile(file);
-  });
+  requestOpenFile(file);
 }
+
+const { dragging, handlers: dropHandlers } = useFileDrop({
+  disabled: () => busy.value || inspecting.value || Boolean(confirmation.value),
+  onFile: requestOpenFile,
+  onError: (message) => {
+    toast.error(message);
+  },
+});
 
 async function openLocalFile(file: File) {
   if (busy.value || inspecting.value) return;
@@ -383,7 +396,26 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div class="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+    <div
+      class="relative min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs transition-colors duration-150"
+      :class="dragging ? 'border-primary ring-2 ring-primary/25' : 'border-border'"
+      v-on="dropHandlers"
+    >
+      <div
+        v-if="dragging"
+        class="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-card/90 backdrop-blur-[2px]"
+        aria-hidden="true"
+      >
+        <div
+          class="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary bg-primary/5 px-8 py-6 text-center"
+        >
+          <Upload class="size-7 text-primary" />
+          <p class="text-sm font-medium text-foreground">
+            {{ currentSnapshot ? "松开鼠标以打开新的 PDF 文件" : "松开鼠标以载入本地 PDF 文件" }}
+          </p>
+          <p class="text-xs text-muted-foreground">单个 PDF 文件，上限 25 MiB</p>
+        </div>
+      </div>
       <div
         v-if="currentSnapshot && inspected"
         class="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3.5"
@@ -509,7 +541,8 @@ onBeforeUnmount(() => {
       >
         <FileText class="size-9 stroke-[1.5] opacity-45" />
         <p class="max-w-md text-sm">
-          选择一份本地 PDF（≤ 25 MiB）开始离线预览、解析与编辑 AcroForm 字段，或执行签章与验签。
+          点击选择或直接拖入一份本地 PDF（≤ 25 MiB）开始离线预览、解析与编辑 AcroForm
+          字段，或执行签章与验签。
         </p>
         <Button
           type="button"

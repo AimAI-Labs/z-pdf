@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { Check, Copy, Download, FileCode2, FileDown, Trash2 } from "@lucide/vue";
-import { onMounted, onUnmounted, ref } from "vue";
+import { Check, Copy, Download, FileCode2, FileDown, Trash2, Upload } from "@lucide/vue";
+import { onMounted, onUnmounted, ref, shallowRef } from "vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
+import { useFileDrop } from "@/lib/fileDrop";
 import { decodePdf, encodePdf, maxInputLength, maxPdfBytes } from "./pdfBase64";
 
 const fileInput = ref<HTMLInputElement | null>(null);
 const textInput = ref<HTMLTextAreaElement | null>(null);
-const hasFile = ref(false);
+const selectedFile = shallowRef<File | null>(null);
 const hasText = ref(false);
 const dataUrl = ref(false);
 const reading = ref(false);
@@ -31,10 +32,46 @@ function resetResult() {
   }
 }
 
-function fileChanged() {
-  resetResult();
-  hasFile.value = !!fileInput.value?.files?.length;
+function triggerFilePick() {
+  if (reading.value) return;
+  fileInput.value?.click();
 }
+
+function selectFile(file: File) {
+  if (file.size === 0) {
+    toast.error("请选择非空的 PDF 文件。");
+    return;
+  }
+  if (file.size > maxPdfBytes) {
+    toast.error("PDF 文件超过 8 MiB。");
+    return;
+  }
+  resetResult();
+  selectedFile.value = file;
+}
+
+function fileChanged() {
+  const input = fileInput.value;
+  const file = input?.files?.[0];
+  if (input) {
+    input.value = "";
+  }
+  if (!file) return;
+  selectFile(file);
+}
+
+const { dragging, handlers: dropHandlers } = useFileDrop({
+  disabled: () => reading.value,
+  onFile: (file) => {
+    if (fileInput.value) {
+      fileInput.value.value = "";
+    }
+    selectFile(file);
+  },
+  onError: (issue) => {
+    toast.error(issue);
+  },
+});
 
 function textChanged() {
   resetResult();
@@ -61,7 +98,7 @@ function checkPaste(event: ClipboardEvent) {
 
 function encodeFile() {
   resetResult();
-  const file = fileInput.value?.files?.[0];
+  const file = selectedFile.value;
   if (!file?.size) {
     toast.error("请选择非空的 PDF 文件。");
     return;
@@ -161,7 +198,7 @@ function clear() {
   if (textInput.value) {
     textInput.value.value = "";
   }
-  hasFile.value = false;
+  selectedFile.value = null;
   hasText.value = false;
 }
 
@@ -174,33 +211,70 @@ onUnmounted(() => {
 
 <template>
   <section
-    class="grid gap-4 rounded-xl border border-border bg-card p-6 shadow-xs"
+    class="relative grid gap-4 overflow-hidden rounded-xl border bg-card p-6 shadow-xs transition-colors duration-150"
+    :class="dragging ? 'border-primary ring-2 ring-primary/25' : 'border-border'"
     aria-labelledby="base64-title"
+    v-on="dropHandlers"
   >
+    <div
+      v-if="dragging"
+      class="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-card/90 backdrop-blur-[2px]"
+      aria-hidden="true"
+    >
+      <div
+        class="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary bg-primary/5 px-8 py-6 text-center"
+      >
+        <Upload class="size-7 text-primary" />
+        <p class="text-sm font-medium text-foreground">松开鼠标以选择本地 PDF 文件</p>
+        <p class="text-xs text-muted-foreground">单个 PDF 文件，上限 8 MiB</p>
+      </div>
+    </div>
+
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="space-y-1">
         <h1 id="base64-title" class="text-lg font-semibold tracking-tight text-foreground">
           本地 PDF ⇄ Base64 工具
         </h1>
         <p class="text-sm text-muted-foreground">
-          支持纯 Base64 和 PDF Data URL，PDF 上限为 8 MiB。
+          支持纯 Base64 和 PDF Data URL，支持点击选择或拖入 PDF，上限为 8 MiB。
         </p>
       </div>
       <StatusBadge tone="ok">仅在当前浏览器处理</StatusBadge>
     </header>
 
     <div
-      class="flex flex-wrap items-center gap-3 rounded-lg border border-border/80 bg-muted/40 p-3.5"
+      class="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border/90 bg-muted/40 p-3.5"
     >
-      <label for="base64-file" class="text-sm font-medium text-foreground">选择 PDF 文件</label>
       <input
         id="base64-file"
         ref="fileInput"
         type="file"
         accept="application/pdf,.pdf"
-        class="max-w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border file:border-input file:bg-card file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-foreground file:transition-colors file:duration-150 hover:file:bg-accent"
+        aria-label="选择 PDF 文件"
+        class="sr-only"
         @change="fileChanged"
       />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        :disabled="reading"
+        @click="triggerFilePick"
+      >
+        <Upload class="size-3.5" />
+        选择 PDF 文件
+      </Button>
+      <span
+        v-if="selectedFile"
+        class="min-w-0 max-w-full truncate text-sm font-medium text-foreground"
+        :title="selectedFile.name"
+      >
+        {{ selectedFile.name }}
+        <span class="font-normal text-muted-foreground">
+          （{{ formatBytes(selectedFile.size) }} 字节）
+        </span>
+      </span>
+      <span v-else class="text-sm text-muted-foreground">未选择文件，可点击选择或拖入 PDF</span>
       <label
         class="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground select-none"
       >
@@ -212,7 +286,12 @@ onUnmounted(() => {
         />
         输出 PDF Data URL
       </label>
-      <Button type="button" variant="default" :disabled="!hasFile || reading" @click="encodeFile">
+      <Button
+        type="button"
+        variant="default"
+        :disabled="!selectedFile || reading"
+        @click="encodeFile"
+      >
         <FileCode2 class="size-4" />
         编码为 Base64
       </Button>
