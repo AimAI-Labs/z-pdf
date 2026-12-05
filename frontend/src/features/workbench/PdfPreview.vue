@@ -105,8 +105,11 @@ watch(
         task = loadDocument(pdf, bytes);
         const loaded = await task.promise;
         if (!cancelled) pdfDocument.value = loaded;
-      } catch {
-        if (!cancelled) loadError.value = "PDF 加载失败。请检查文件完整性或同源预览资源。";
+      } catch (error) {
+        if (!cancelled) {
+          if (import.meta.env.DEV) console.error("[PdfPreview] load failed", error);
+          loadError.value = "PDF 加载失败。请检查文件完整性或同源预览资源。";
+        }
       }
     })();
   },
@@ -196,8 +199,9 @@ watch(
           text.replaceChildren();
         });
         cancelText = undefined;
-      } catch {
+      } catch (error) {
         if (!cancelled) {
+          if (import.meta.env.DEV) console.error("[PdfPreview] render failed", error);
           pageReady.value = false;
           renderError.value = "此页无法预览。";
         }

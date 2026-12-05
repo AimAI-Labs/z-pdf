@@ -1,8 +1,8 @@
 {
   "version": "6.5.438",
-  "variant": "modern",
-  "filename": "pdfjs-6.5.438-dist.zip",
-  "url": "https://github.com/mozilla/pdf.js/releases/download/v6.5.438/pdfjs-6.5.438-dist.zip",
-  "sha256": "fcbe9ba21d9911843e3502adc178a7f549a524a4055f887bedc942e5490c6ba1",
+  "variant": "legacy",
+  "filename": "pdfjs-6.5.438-legacy-dist.zip",
+  "url": "https://github.com/mozilla/pdf.js/releases/download/v6.5.438/pdfjs-6.5.438-legacy-dist.zip",
+  "sha256": "55138aa33b5f1f6f68809895338b947f395f344eb6381d424b2420d6daa6a844",
   "targetDir": "public/vendor/pdfjs/6.5.438"
 }

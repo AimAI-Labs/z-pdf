@@ -93,7 +93,12 @@ try {
   writeFileSync(resolve(prepared, marker), `${manifest.sha256}\n`);
   mkdirSync(dirname(target), { recursive: true });
   rmSync(target, { recursive: true, force: true });
-  renameSync(prepared, target);
+  try {
+    renameSync(prepared, target);
+  } catch (error) {
+    if (error?.code !== "EPERM" && error?.code !== "EBUSY" && error?.code !== "EXDEV") throw error;
+    cpSync(prepared, target, { recursive: true, force: true });
+  }
   console.log(`[pdfjs] 已准备同源预览资源 ${manifest.version}`);
 } finally {
   rmSync(work, { recursive: true, force: true });
