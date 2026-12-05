@@ -816,7 +816,7 @@ public class PdfContentStreamExtractor {
 
         private void addObject(String type, String subtype, String name, List<Float> rect) {
             if (canAddEvent()) {
-                events.add(new ObjectEvent(events.size(), type, null, rect, subtype, name, consumeRawContent()));
+                events.add(new ObjectEvent(events.size(), type, null, rect, subtype, name, null, consumeRawContent()));
             }
         }
 
@@ -838,7 +838,7 @@ public class PdfContentStreamExtractor {
                 if (PdfName.Widget.equals(subtype)) {
                     events.add(widgetEvent(annotation, rect));
                 } else {
-                    events.add(new ObjectEvent(events.size(), "ANNOTATION", null, rect, nameValue(subtype), null,
+                    events.add(new ObjectEvent(events.size(), "ANNOTATION", null, rect, nameValue(subtype), null, null,
                             budgetRawContent(formatPdfDictionary(annotation))));
                 }
             }
@@ -849,6 +849,7 @@ public class PdfContentStreamExtractor {
             var visited = new IdentityHashMap<PdfDictionary, Boolean>();
             PdfName fieldType = null;
             Integer flags = null;
+            String value = null;
             for (PdfDictionary field = widget; field != null && visited.size() < 64
                     && visited.put(field, Boolean.TRUE) == null; field = field.getAsDictionary(PdfName.Parent)) {
                 var title = field.getAsString(PdfName.T);
@@ -862,6 +863,9 @@ public class PdfContentStreamExtractor {
                 if (flags == null) {
                     flags = field.getAsInt(PdfName.Ff);
                 }
+                if (value == null) {
+                    value = extractFieldValue(field.get(PdfName.V, true));
+                }
             }
             int mask = flags == null ? 0 : flags;
             String kind = switch (fieldType == null ? "" : fieldType.getValue()) {
@@ -874,10 +878,40 @@ public class PdfContentStreamExtractor {
                 case "Sig" -> "Signature";
                 default -> nameValue(fieldType);
             };
+            if (value == null && ("CheckBox".equals(kind) || "RadioButton".equals(kind))) {
+                PdfName state = widget.getAsName(PdfName.AS);
+                if (state != null && !PdfName.OFF.equals(state)) {
+                    value = state.getValue();
+                }
+            }
+            String truncatedValue = value == null ? null : value.substring(0, Math.min(512, value.length()));
             String name = names.isEmpty() ? null : String.join(".", names.reversed());
             return new ObjectEvent(events.size(), "WIDGET", null, rect, kind,
                     name == null ? null : name.substring(0, Math.min(512, name.length())),
+                    truncatedValue,
                     budgetRawContent(formatPdfDictionary(widget)));
+        }
+
+        private static String extractFieldValue(PdfObject raw) {
+            if (raw instanceof PdfString str) {
+                return str.toUnicodeString();
+            }
+            if (raw instanceof PdfName name) {
+                return PdfName.OFF.equals(name) ? null : name.getValue();
+            }
+            if (raw instanceof PdfArray array) {
+                List<String> parts = new ArrayList<>();
+                for (int i = 0; i < Math.min(array.size(), 20); i++) {
+                    PdfObject item = array.get(i, true);
+                    if (item instanceof PdfString s) {
+                        parts.add(s.toUnicodeString());
+                    } else if (item instanceof PdfName n && !PdfName.OFF.equals(n)) {
+                        parts.add(n.getValue());
+                    }
+                }
+                return parts.isEmpty() ? null : String.join(", ", parts);
+            }
+            return null;
         }
 
         private LineEvent toPathEvent(int index, PathRenderInfo info) {
@@ -1065,7 +1099,7 @@ public class PdfContentStreamExtractor {
     }
 
     public record ObjectEvent(int index, String type, Baseline baseline, List<Float> rect,
-            String subtype, String name, String rawContent) implements StreamEvent {
+            String subtype, String name, String value, String rawContent) implements StreamEvent {
     }
 
     public record PageStream(int pageNumber, float width, float height, List<StreamEvent> events,

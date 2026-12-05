@@ -75,6 +75,7 @@ export interface StreamObjectEvent {
   rect: StreamHighlight["rect"] | null;
   subtype: string | null;
   name: string | null;
+  value?: string | null;
   rawContent?: string | null;
 }
 

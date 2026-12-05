@@ -349,7 +349,12 @@ async function locateXfa(entry: XfaEntry) {
       field = await pdfPreview.value?.locateXfaField(entry, snapshot.key, isCurrent);
     } else {
       if (!currentStream.value) await loadStream(snapshot, streamLoading.value);
-      if (isCurrent()) highlight = findStaticXfaField(currentStream.value?.pages ?? [], entry);
+      if (!isCurrent()) return;
+      if (!currentStream.value && streamError.value) {
+        toast.error("读取页面数据流失败，请重试。");
+        return;
+      }
+      highlight = findStaticXfaField(currentStream.value?.pages ?? [], entry, currentXfa.value);
     }
     if (!isCurrent()) return;
     const targetPage = field?.pageNumber ?? highlight?.pageNumber;
