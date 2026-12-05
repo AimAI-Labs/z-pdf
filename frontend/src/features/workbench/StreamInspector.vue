@@ -15,6 +15,7 @@ import {
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import CodePreview from "@/components/ui/CodePreview.vue";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
 import type { PdfStreamResult, StreamEvent, StreamHighlight } from "./api";
@@ -715,197 +716,201 @@ async function copyText(value: string, successMessage: string) {
               ]"
               @mouseenter="handleCardMouseEnter(item)"
             >
-              <button
-                type="button"
-                :data-stream-key="item.key"
-                class="w-full px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-                :aria-expanded="expandedKey === item.key"
-                @click="handleCardClick(item)"
-                @focus="handleCardFocus(item)"
-                @blur="handleCardBlur"
-              >
-                <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-mono text-muted-foreground">#{{ item.event.index }}</span>
-                    <span
-                      class="rounded-[5px] bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-                    >
-                      P{{ item.pageNumber }}
-                    </span>
-                    <span
-                      class="rounded-[5px] px-1.5 py-0.5 text-[10px] font-semibold"
-                      :class="
-                        item.event.type === 'TEXT'
-                          ? 'bg-amber-100/85 text-amber-900 dark:bg-amber-400/20 dark:text-amber-100'
-                          : item.event.type !== 'IMAGE'
-                            ? 'bg-violet-100/85 text-violet-900 dark:bg-violet-400/20 dark:text-violet-100'
-                            : 'bg-cyan-100/85 text-cyan-900 dark:bg-cyan-400/20 dark:text-cyan-100'
-                      "
-                    >
-                      {{ eventLabels[item.event.type] }}
-                    </span>
+              <Collapsible :open="expandedKey === item.key && Boolean(item.event.rawContent)">
+                <button
+                  type="button"
+                  :data-stream-key="item.key"
+                  class="w-full px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                  :aria-expanded="expandedKey === item.key"
+                  @click="handleCardClick(item)"
+                  @focus="handleCardFocus(item)"
+                  @blur="handleCardBlur"
+                >
+                  <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                    <div class="flex items-center gap-1.5">
+                      <span class="font-mono text-muted-foreground">#{{ item.event.index }}</span>
+                      <span
+                        class="rounded-[5px] bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                      >
+                        P{{ item.pageNumber }}
+                      </span>
+                      <span
+                        class="rounded-[5px] px-1.5 py-0.5 text-[10px] font-semibold"
+                        :class="
+                          item.event.type === 'TEXT'
+                            ? 'bg-amber-100/85 text-amber-900 dark:bg-amber-400/20 dark:text-amber-100'
+                            : item.event.type !== 'IMAGE'
+                              ? 'bg-violet-100/85 text-violet-900 dark:bg-violet-400/20 dark:text-violet-100'
+                              : 'bg-cyan-100/85 text-cyan-900 dark:bg-cyan-400/20 dark:text-cyan-100'
+                        "
+                      >
+                        {{ eventLabels[item.event.type] }}
+                      </span>
+                    </div>
+
+                    <div class="flex min-w-0 items-center gap-1">
+                      <span
+                        v-if="
+                          item.event.type === 'TEXT' && (item.event.fontName || item.event.fontSize)
+                        "
+                        class="max-w-[10rem] truncate text-[10px] text-muted-foreground"
+                        :title="item.event.fontName ?? undefined"
+                      >
+                        {{ item.event.fontName ?? "未知字体" }}
+                        <template v-if="item.event.fontSize !== null">
+                          · {{ item.event.fontSize.toFixed(1) }}pt
+                        </template>
+                      </span>
+                      <span
+                        v-else-if="item.event.type === 'IMAGE'"
+                        class="truncate text-[10px] text-muted-foreground"
+                      >
+                        {{
+                          item.event.inline ? "内联图片" : (item.event.resourceName ?? "图片资源")
+                        }}
+                      </span>
+                      <span
+                        v-else-if="'subtype' in item.event"
+                        class="truncate text-[10px] text-muted-foreground"
+                      >
+                        {{
+                          item.event.type === "WIDGET"
+                            ? (widgetLabels[item.event.subtype ?? ""] ??
+                              item.event.subtype ??
+                              "Widget")
+                            : item.event.type === "SHADING"
+                              ? (shadingLabels[item.event.subtype ?? ""] ?? item.event.subtype)
+                              : item.event.type === "ANNOTATION" && item.event.subtype
+                                ? (annotationLabels.get(item.event.subtype) ?? item.event.subtype)
+                                : item.event.subtype
+                        }}
+                        <template v-if="item.event.name"> · {{ item.event.name }}</template>
+                      </span>
+                      <ChevronDown
+                        v-if="item.event.rawContent"
+                        class="size-3 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none"
+                        :class="{ 'rotate-180': expandedKey === item.key }"
+                        aria-hidden="true"
+                      />
+                    </div>
                   </div>
 
-                  <div class="flex min-w-0 items-center gap-1">
-                    <span
-                      v-if="
-                        item.event.type === 'TEXT' && (item.event.fontName || item.event.fontSize)
-                      "
-                      class="max-w-[10rem] truncate text-[10px] text-muted-foreground"
-                      :title="item.event.fontName ?? undefined"
+                  <template v-if="item.event.type === 'TEXT'">
+                    <div
+                      class="mt-1.5 rounded-[5px] bg-background px-2 py-1 font-mono text-[12px] break-all whitespace-pre-wrap text-foreground"
                     >
-                      {{ item.event.fontName ?? "未知字体" }}
-                      <template v-if="item.event.fontSize !== null">
-                        · {{ item.event.fontSize.toFixed(1) }}pt
+                      <template v-if="item.event.text.length === 0">
+                        <span class="italic text-muted-foreground">（空字符串）</span>
                       </template>
-                    </span>
-                    <span
-                      v-else-if="item.event.type === 'IMAGE'"
-                      class="truncate text-[10px] text-muted-foreground"
+                      <template v-else>
+                        <template v-for="(seg, segIdx) in item.segments" :key="segIdx">
+                          <mark
+                            v-if="seg.matched"
+                            class="rounded-[3px] bg-amber-300/85 px-0.5 text-foreground dark:bg-amber-400/25 dark:text-amber-100"
+                            >{{ seg.text }}</mark
+                          >
+                          <span v-else>{{ seg.text }}</span>
+                        </template>
+                      </template>
+                    </div>
+                    <div
+                      class="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] tabular-nums text-muted-foreground"
                     >
-                      {{ item.event.inline ? "内联图片" : (item.event.resourceName ?? "图片资源") }}
-                    </span>
-                    <span
-                      v-else-if="'subtype' in item.event"
-                      class="truncate text-[10px] text-muted-foreground"
-                    >
-                      {{
-                        item.event.type === "WIDGET"
-                          ? (widgetLabels[item.event.subtype ?? ""] ??
-                            item.event.subtype ??
-                            "Widget")
-                          : item.event.type === "SHADING"
-                            ? (shadingLabels[item.event.subtype ?? ""] ?? item.event.subtype)
-                            : item.event.type === "ANNOTATION" && item.event.subtype
-                              ? (annotationLabels.get(item.event.subtype) ?? item.event.subtype)
-                              : item.event.subtype
-                      }}
-                      <template v-if="item.event.name"> · {{ item.event.name }}</template>
-                    </span>
-                    <ChevronDown
-                      v-if="item.event.rawContent"
-                      class="size-3 shrink-0 text-muted-foreground transition-transform duration-150"
-                      :class="{ 'rotate-180': expandedKey === item.key }"
-                      aria-hidden="true"
-                    />
-                  </div>
-                </div>
+                      <span>
+                        x={{ formatNumber(item.event.baseline.x) }}, y={{
+                          formatNumber(item.event.baseline.y)
+                        }}, w={{ formatNumber(item.event.baseline.width) }}, h={{
+                          formatNumber(item.event.baseline.height)
+                        }}
+                      </span>
+                      <span
+                        v-if="item.edgeWhitespace"
+                        class="rounded-[5px] bg-background px-1.5 py-0.5 font-sans text-[10px] text-amber-800 dark:text-amber-300"
+                      >
+                        含首尾/纯空白
+                      </span>
+                    </div>
+                  </template>
 
-                <template v-if="item.event.type === 'TEXT'">
-                  <div
-                    class="mt-1.5 rounded-[5px] bg-background px-2 py-1 font-mono text-[12px] break-all whitespace-pre-wrap text-foreground"
-                  >
-                    <template v-if="item.event.text.length === 0">
-                      <span class="italic text-muted-foreground">（空字符串）</span>
-                    </template>
-                    <template v-else>
-                      <template v-for="(seg, segIdx) in item.segments" :key="segIdx">
-                        <mark
-                          v-if="seg.matched"
-                          class="rounded-[3px] bg-amber-300/85 px-0.5 text-foreground dark:bg-amber-400/25 dark:text-amber-100"
-                          >{{ seg.text }}</mark
-                        >
-                        <span v-else>{{ seg.text }}</span>
+                  <template v-else-if="item.event.type === 'LINE' || item.event.type === 'PATH'">
+                    <div
+                      class="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-[5px] bg-background px-2 py-1 font-mono text-[11px] tabular-nums text-foreground"
+                    >
+                      <span>{{ item.event.segments.length }} 段</span>
+                      <span v-if="item.event.shape">· {{ pathLabels[item.event.shape] }}</span>
+                      <span v-if="item.event.stroke || item.event.fill"
+                        >· {{ linePaintLabel(item.event) }}</span
+                      >
+                      <span v-if="item.event.clip">· 裁剪路径</span>
+                      <span v-if="item.event.pattern">· 图案着色</span>
+                      <template v-if="item.event.closed">
+                        <span class="text-muted-foreground">·</span>
+                        <span>闭合</span>
                       </template>
-                    </template>
-                  </div>
+                      <template v-if="item.event.lineWidth !== null">
+                        <span class="text-muted-foreground">·</span>
+                        <span>线宽 {{ formatNumber(item.event.lineWidth) }}</span>
+                      </template>
+                      <span
+                        v-if="item.event.segmentsTruncated"
+                        class="text-amber-800 dark:text-amber-300"
+                        >· 线段已截断</span
+                      >
+                    </div>
+                  </template>
+
                   <div
+                    v-if="item.event.type !== 'TEXT'"
                     class="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] tabular-nums text-muted-foreground"
                   >
-                    <span>
-                      x={{ formatNumber(item.event.baseline.x) }}, y={{
-                        formatNumber(item.event.baseline.y)
-                      }}, w={{ formatNumber(item.event.baseline.width) }}, h={{
-                        formatNumber(item.event.baseline.height)
+                    <span v-if="item.metrics">
+                      x={{ formatNumber(item.metrics.x) }}, y={{ formatNumber(item.metrics.y) }},
+                      w={{ formatNumber(item.metrics.width) }}, h={{
+                        formatNumber(item.metrics.height)
                       }}
                     </span>
+                    <span v-else>无边界坐标</span>
+                    <span v-if="item.event.type === 'LINE' && item.event.segments[0]?.length === 4">
+                      ({{ formatNumber(item.event.segments[0][0] ?? 0) }},
+                      {{ formatNumber(item.event.segments[0][1] ?? 0) }}) → ({{
+                        formatNumber(item.event.segments[0][2] ?? 0)
+                      }}, {{ formatNumber(item.event.segments[0][3] ?? 0) }})
+                    </span>
                     <span
-                      v-if="item.edgeWhitespace"
-                      class="rounded-[5px] bg-background px-1.5 py-0.5 font-sans text-[10px] text-amber-800 dark:text-amber-300"
+                      v-if="
+                        item.event.type === 'IMAGE' &&
+                        item.event.pixelWidth !== null &&
+                        item.event.pixelHeight !== null
+                      "
                     >
-                      含首尾/纯空白
+                      {{ item.event.pixelWidth }} × {{ item.event.pixelHeight }} px
                     </span>
                   </div>
-                </template>
+                </button>
 
-                <template v-else-if="item.event.type === 'LINE' || item.event.type === 'PATH'">
-                  <div
-                    class="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-[5px] bg-background px-2 py-1 font-mono text-[11px] tabular-nums text-foreground"
-                  >
-                    <span>{{ item.event.segments.length }} 段</span>
-                    <span v-if="item.event.shape">· {{ pathLabels[item.event.shape] }}</span>
-                    <span v-if="item.event.stroke || item.event.fill"
-                      >· {{ linePaintLabel(item.event) }}</span
-                    >
-                    <span v-if="item.event.clip">· 裁剪路径</span>
-                    <span v-if="item.event.pattern">· 图案着色</span>
-                    <template v-if="item.event.closed">
-                      <span class="text-muted-foreground">·</span>
-                      <span>闭合</span>
-                    </template>
-                    <template v-if="item.event.lineWidth !== null">
-                      <span class="text-muted-foreground">·</span>
-                      <span>线宽 {{ formatNumber(item.event.lineWidth) }}</span>
-                    </template>
-                    <span
-                      v-if="item.event.segmentsTruncated"
-                      class="text-amber-800 dark:text-amber-300"
-                      >· 线段已截断</span
-                    >
+                <CollapsibleContent>
+                  <div v-if="item.event.rawContent" class="border-t border-foreground/[0.08] p-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] font-semibold text-foreground">
+                        #{{ item.event.index }} · 原始 Content
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        class="h-6 px-1.5 text-[11px]"
+                        @click="copyText(item.event.rawContent, '已复制原始 Content 信息。')"
+                      >
+                        <Copy class="size-3" />
+                        复制
+                      </Button>
+                    </div>
+                    <pre
+                      class="mt-1.5 max-h-72 overflow-auto rounded-[5px] bg-background p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground select-text"
+                    ><code>{{ item.event.rawContent }}</code></pre>
                   </div>
-                </template>
-
-                <div
-                  v-if="item.event.type !== 'TEXT'"
-                  class="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] tabular-nums text-muted-foreground"
-                >
-                  <span v-if="item.metrics">
-                    x={{ formatNumber(item.metrics.x) }}, y={{ formatNumber(item.metrics.y) }}, w={{
-                      formatNumber(item.metrics.width)
-                    }}, h={{ formatNumber(item.metrics.height) }}
-                  </span>
-                  <span v-else>无边界坐标</span>
-                  <span v-if="item.event.type === 'LINE' && item.event.segments[0]?.length === 4">
-                    ({{ formatNumber(item.event.segments[0][0] ?? 0) }},
-                    {{ formatNumber(item.event.segments[0][1] ?? 0) }}) → ({{
-                      formatNumber(item.event.segments[0][2] ?? 0)
-                    }}, {{ formatNumber(item.event.segments[0][3] ?? 0) }})
-                  </span>
-                  <span
-                    v-if="
-                      item.event.type === 'IMAGE' &&
-                      item.event.pixelWidth !== null &&
-                      item.event.pixelHeight !== null
-                    "
-                  >
-                    {{ item.event.pixelWidth }} × {{ item.event.pixelHeight }} px
-                  </span>
-                </div>
-              </button>
-
-              <div
-                v-if="expandedKey === item.key && item.event.rawContent"
-                class="border-t border-foreground/[0.08] p-2"
-              >
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold text-foreground">
-                    #{{ item.event.index }} · 原始 Content
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    class="h-6 px-1.5 text-[11px]"
-                    @click="copyText(item.event.rawContent, '已复制原始 Content 信息。')"
-                  >
-                    <Copy class="size-3" />
-                    复制
-                  </Button>
-                </div>
-                <pre
-                  class="mt-1.5 max-h-72 overflow-auto rounded-[5px] bg-background p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground select-text"
-                ><code>{{ item.event.rawContent }}</code></pre>
-              </div>
+                </CollapsibleContent>
+              </Collapsible>
             </li>
           </ol>
         </TabsContent>
