@@ -89,6 +89,9 @@ const streamLoading = ref(false);
 const streamError = ref("");
 const streamKeyword = ref("");
 const activeStreamItem = shallowRef<StreamHighlight & { key: string }>();
+const hoveredStreamItem = shallowRef<StreamHighlight & { key: string }>();
+const streamRevealToken = ref(0);
+const streamScrollToken = ref(0);
 const confirmation = shallowRef<{
   title: string;
   description: string;
@@ -128,9 +131,18 @@ const currentStream = computed(() => {
   const cached = streamCache.value;
   return key && cached?.snapshotKey === key ? cached.data : undefined;
 });
+const streamSyncEnabled = computed(() => !base64Open.value && tab.value === "stream");
+const displayedMarkers = computed(() => (streamSyncEnabled.value ? [] : markers.value));
+const currentPageStreamEvents = computed(
+  () => currentStream.value?.pages.find((item) => item.pageNumber === page.value)?.events ?? [],
+);
 const displayedStreamHighlight = computed(() => {
-  if (base64Open.value || tab.value !== "stream") return undefined;
+  if (!streamSyncEnabled.value) return undefined;
   return activeStreamItem.value;
+});
+const displayedStreamHover = computed(() => {
+  if (!streamSyncEnabled.value) return undefined;
+  return hoveredStreamItem.value;
 });
 
 function formatBytes(bytes: number) {
@@ -183,6 +195,7 @@ function resetEditingState() {
   signaturePlacement.value = undefined;
   active.value = null;
   activeStreamItem.value = undefined;
+  hoveredStreamItem.value = undefined;
   streamError.value = "";
   cancelStreamRequest();
   if (streamCache.value?.snapshotKey !== currentSnapshot.value?.key) {
@@ -227,6 +240,29 @@ function handleSelectStreamEvent(payload: StreamHighlight & { eventIndex: number
     kind: payload.kind,
   };
   page.value = payload.pageNumber;
+  streamScrollToken.value += 1;
+}
+
+function handlePreviewSelectStreamEvent(payload: StreamHighlight & { eventIndex: number }) {
+  activeStreamItem.value = {
+    key: streamEventKey(payload.pageNumber, payload.eventIndex),
+    pageNumber: payload.pageNumber,
+    rect: payload.rect,
+    kind: payload.kind,
+  };
+  page.value = payload.pageNumber;
+  streamRevealToken.value += 1;
+}
+
+function handleHoverStreamEvent(payload: (StreamHighlight & { eventIndex: number }) | undefined) {
+  hoveredStreamItem.value = payload
+    ? {
+        key: streamEventKey(payload.pageNumber, payload.eventIndex),
+        pageNumber: payload.pageNumber,
+        rect: payload.rect,
+        kind: payload.kind,
+      }
+    : undefined;
 }
 
 function retryStream() {
@@ -408,9 +444,7 @@ function restoreOriginal() {
 function downloadCurrent() {
   const snapshot = currentSnapshot.value;
   if (!snapshot) return;
-  const copy = new Uint8Array(snapshot.bytes.byteLength);
-  copy.set(snapshot.bytes);
-  const blob = new Blob([copy], { type: "application/pdf" });
+  const blob = new Blob([snapshot.bytes as BlobPart], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
   const link = window.document.createElement("a");
   link.href = url;
@@ -530,6 +564,10 @@ watch(
   },
   { immediate: true },
 );
+
+watch([tab, base64Open, page], () => {
+  hoveredStreamItem.value = undefined;
+});
 
 watch([tab, () => currentSnapshot.value?.key, base64Open], ([activeTab, , drawerOpen]) => {
   if (activeTab !== "stream" || drawerOpen) return;
@@ -717,17 +755,23 @@ onBeforeUnmount(() => {
           :bytes="currentSnapshot.bytes"
           :page-number="page"
           :page-count="inspected?.pageCount ?? currentSnapshot.pageCount"
-          :markers="markers"
+          :markers="displayedMarkers"
           :active-field="active"
           :placement="displayedPlacement"
           :placement-enabled="
             !base64Open && tab === 'signing' && supportsPlacement && !busy && !inspecting && !dirty
           "
           :stream-highlight="displayedStreamHighlight"
+          :stream-hover="displayedStreamHover"
+          :stream-events="streamSyncEnabled ? currentPageStreamEvents : undefined"
+          :stream-sync-enabled="streamSyncEnabled"
+          :stream-scroll-token="streamScrollToken"
           @loaded="handlePreviewLoaded(currentSnapshot.key, $event)"
           @placement="signaturePlacement = $event"
           @page="page = $event"
           @field="selectField"
+          @stream-hover="handleHoverStreamEvent"
+          @stream-select="handlePreviewSelectStreamEvent"
         />
         <div
           v-else
@@ -756,6 +800,8 @@ onBeforeUnmount(() => {
         <Tabs
           v-else-if="currentSnapshot && inspected"
           :model-value="tab"
+          activation-mode="manual"
+          :unmount-on-hide="false"
           class="details min-w-0 border-l border-border bg-card"
           @update:model-value="
             (value) => {
@@ -793,7 +839,6 @@ onBeforeUnmount(() => {
           </TabsContent>
           <TabsContent value="signing" class="detail-panel p-3.5">
             <SigningPanel
-              v-if="tab === 'signing'"
               :snapshot-key="currentSnapshot.key"
               :bytes="currentSnapshot.bytes"
               :filename="currentSnapshot.filename"
@@ -814,10 +859,13 @@ onBeforeUnmount(() => {
               :error="streamError"
               :page-number="page"
               :selected-key="activeStreamItem?.key ?? null"
+              :hovered-key="hoveredStreamItem?.key ?? null"
+              :reveal-token="streamRevealToken"
               :keyword="streamKeyword"
               @update:keyword="streamKeyword = $event"
               @retry="retryStream"
               @select="handleSelectStreamEvent"
+              @hover="handleHoverStreamEvent"
               @jump-page="page = $event"
             />
           </TabsContent>
@@ -925,15 +973,18 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* 右列定宽：避免滚动条显隐或内容高度变化导致列宽浮动，
+   进而连带 TabsList 宽度、flex-1 trigger 宽度与 TabsIndicator 测量值重排。 */
 .reading-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem);
+  grid-template-columns: minmax(0, 1fr) 26rem;
   align-items: start;
 }
 
 .detail-panel {
   max-height: 74vh;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 @media (max-width: 960px) {

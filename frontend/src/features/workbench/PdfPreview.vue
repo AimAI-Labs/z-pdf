@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Crosshair, X } from "@lucide/vue";
+import { ChevronLeft, ChevronRight, Crosshair, Ruler, X } from "@lucide/vue";
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -11,7 +11,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
-import type { SignaturePlacement, StreamHighlight } from "./api";
+import type { SignaturePlacement, StreamEvent, StreamHighlight } from "./api";
+import { hitTestStreamEvent } from "./streamSearch";
 import {
   loadDocument,
   loadPdfModule,
@@ -41,17 +42,24 @@ const props = defineProps<{
   activeField?: string | null;
   placement?: SignaturePlacement;
   placementEnabled?: boolean;
-  streamHighlight?: StreamHighlight;
+  streamHighlight?: StreamHighlight & { key?: string };
+  streamHover?: StreamHighlight & { key?: string };
+  streamEvents?: readonly StreamEvent[];
+  streamSyncEnabled?: boolean;
+  streamScrollToken?: number;
 }>();
 const emit = defineEmits<{
   page: [number];
   field: [string];
   placement: [SignaturePlacement | undefined];
   loaded: [number];
+  "stream-hover": [(StreamHighlight & { eventIndex: number }) | undefined];
+  "stream-select": [StreamHighlight & { eventIndex: number }];
 }>();
 
 const scrollArea = useTemplateRef<HTMLElement>("scrollArea");
 const paper = useTemplateRef<HTMLElement>("paper");
+const streamHighlightEl = useTemplateRef<HTMLElement>("streamHighlightEl");
 const placementToggle = ref<HTMLButtonElement | null>(null);
 const coordinateForm = useTemplateRef<HTMLFormElement>("coordinateForm");
 const coordinateOpen = ref(false);
@@ -65,12 +73,26 @@ const loadError = ref("");
 const renderError = ref("");
 const picking = ref(false);
 const firstCorner = shallowRef<readonly [number, number]>();
+const showGuides = ref(true);
+const cursor = shallowRef<{ x: number; y: number; px: number; py: number }>();
 const coordinateLabels = ["左边界 X", "下边界 Y", "右边界 X", "上边界 Y"];
+const GUIDE_GUTTER = 30;
+const GUIDE_BAND = 20;
 let destroying = Promise.resolve();
+let lastHoveredStreamIndex: number | undefined;
+let pendingStreamScrollToken = 0;
 
 watch([() => props.pageNumber, () => props.placementEnabled], () => {
   stopPicking();
   coordinateOpen.value = false;
+  cursor.value = undefined;
+});
+
+watch([() => props.pageNumber, () => props.streamSyncEnabled], () => {
+  if (lastHoveredStreamIndex !== undefined) {
+    lastHoveredStreamIndex = undefined;
+    emit("stream-hover", undefined);
+  }
 });
 
 watch(
@@ -146,12 +168,18 @@ watch(
 );
 
 watch(
-  [pdfDocument, () => props.pageNumber, zoom, width, paper, showPage],
-  ([document, pageNumber, magnification, availableWidth, target, visible], _, onCleanup) => {
+  [pdfDocument, () => props.pageNumber, zoom, width, paper, showPage, showGuides],
+  (
+    [document, pageNumber, magnification, availableWidth, target, visible, guides],
+    _,
+    onCleanup,
+  ) => {
     renderError.value = "";
     viewport.value = undefined;
     pageReady.value = false;
-    if (!document || !target || !visible || availableWidth <= 0) return;
+    cursor.value = undefined;
+    const usableWidth = availableWidth - (guides ? GUIDE_GUTTER * 2 : 0);
+    if (!document || !target || !visible || usableWidth <= 0) return;
     if (pageNumber < 1 || pageNumber > document.numPages) return;
 
     let cancelled = false;
@@ -180,7 +208,7 @@ watch(
         if (cancelled) return;
         const initial = page.getViewport({ scale: 1 });
         const maxDimension = Math.max(initial.width, initial.height);
-        const scale = Math.min(1.5, availableWidth / initial.width) * magnification;
+        const scale = Math.min(1.5, usableWidth / initial.width) * magnification;
         const view = page.getViewport({ scale: Math.min(scale, 6400 / maxDimension) });
         if (
           !Number.isFinite(view.width) ||
@@ -282,6 +310,42 @@ const streamBox = computed(() => {
     style: rectangleStyle(view, highlight.rect, 2),
   };
 });
+const streamHoverBox = computed(() => {
+  const view = viewport.value;
+  const hover = props.streamHover;
+  if (!view || !hover || hover.pageNumber !== props.pageNumber) return undefined;
+  if (
+    props.streamHighlight &&
+    props.streamHighlight.pageNumber === hover.pageNumber &&
+    props.streamHighlight.key &&
+    hover.key &&
+    props.streamHighlight.key === hover.key
+  ) {
+    return undefined;
+  }
+  return {
+    kind: hover.kind,
+    style: rectangleStyle(view, hover.rect, 2),
+  };
+});
+
+watch(
+  () => props.streamScrollToken,
+  (token) => {
+    if (token) pendingStreamScrollToken = token;
+  },
+);
+
+watch(
+  [() => props.streamScrollToken, pageReady, streamBox],
+  async ([token, ready, box]) => {
+    if (!token || token !== pendingStreamScrollToken || !ready || !box) return;
+    pendingStreamScrollToken = 0;
+    await nextTick();
+    streamHighlightEl.value?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  },
+  { flush: "post" },
+);
 
 function rectangleStyle(view: Viewport, rect: readonly number[], minSize = 0) {
   const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = rect;
@@ -293,6 +357,172 @@ function rectangleStyle(view: Viewport, rect: readonly number[], minSize = 0) {
     width: `${Math.max(minSize, Math.abs(right - left))}px`,
     height: `${Math.max(minSize, Math.abs(bottom - top))}px`,
   };
+}
+
+// 页面旋转后屏幕水平/垂直方向对应的 PDF 轴会互换，先按实际变换结果判定。
+const horizontalAxis = computed<"x" | "y">(() => {
+  const view = viewport.value;
+  if (!view) return "x";
+  const [minX = 0, minY = 0, maxX = 0, maxY = 0] = view.viewBox;
+  const origin = view.convertToViewportPoint(minX, minY)[0] ?? 0;
+  const alongX = view.convertToViewportPoint(maxX, minY)[0] ?? 0;
+  const alongY = view.convertToViewportPoint(minX, maxY)[0] ?? 0;
+  return Math.abs(alongX - origin) >= Math.abs(alongY - origin) ? "x" : "y";
+});
+
+interface Tick {
+  value: number;
+  pixel: number;
+  major: boolean;
+  label: string;
+}
+
+function formatTick(value: number) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function buildTicks(view: Viewport, axis: "x" | "y", component: 0 | 1): Tick[] {
+  const [minX = 0, minY = 0, maxX = 0, maxY = 0] = view.viewBox;
+  const min = axis === "x" ? minX : minY;
+  const max = axis === "x" ? maxX : maxY;
+  const span = max - min;
+  if (!Number.isFinite(span) || span <= 0) return [];
+  const perUnit = (component === 0 ? view.width : view.height) / span;
+  if (!Number.isFinite(perUnit) || perUnit <= 0) return [];
+
+  const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000];
+  const major = steps.find((step) => step * perUnit >= 64) ?? 1000;
+  const minor = [major / 5, major / 2].find((step) => step * perUnit >= 6) ?? major;
+
+  const ticks: Tick[] = [];
+  const start = Math.ceil(min / minor - 1e-9) * minor;
+  for (let value = start; value <= max + 1e-6 && ticks.length < 2000; value += minor) {
+    const point =
+      axis === "x"
+        ? view.convertToViewportPoint(value, minY)
+        : view.convertToViewportPoint(minX, value);
+    const pixel = point[component];
+    if (!Number.isFinite(pixel)) continue;
+    const ratio = value / major;
+    ticks.push({
+      value,
+      pixel,
+      major: Math.abs(ratio - Math.round(ratio)) < 1e-6,
+      label: formatTick(Number(value.toFixed(3))),
+    });
+  }
+  return ticks;
+}
+
+const horizontalTicks = computed(() => {
+  const view = viewport.value;
+  return view ? buildTicks(view, horizontalAxis.value, 0) : [];
+});
+
+const verticalTicks = computed(() => {
+  const view = viewport.value;
+  return view ? buildTicks(view, horizontalAxis.value === "x" ? "y" : "x", 1) : [];
+});
+
+const readoutStyle = computed(() => {
+  const point = cursor.value;
+  const view = viewport.value;
+  if (!point || !view) return {};
+  const flipX = point.px > view.width - 160;
+  const flipY = point.py > view.height - 40;
+  return {
+    left: `${point.px + (flipX ? -10 : 10)}px`,
+    top: `${point.py + (flipY ? -10 : 10)}px`,
+    transform: `translate(${flipX ? "-100%" : "0"}, ${flipY ? "-100%" : "0"})`,
+  };
+});
+
+const readoutText = computed(() => {
+  const point = cursor.value;
+  if (!point) return "";
+  return `X ${point.x.toFixed(1)} · Y ${point.y.toFixed(1)}`;
+});
+
+function pointerToPdf(event: MouseEvent) {
+  const view = viewport.value;
+  const bounds = paper.value?.getBoundingClientRect();
+  if (!view || !bounds?.width || !bounds.height || !pageReady.value) {
+    return undefined;
+  }
+  const px = ((event.clientX - bounds.left) * view.width) / bounds.width;
+  const py = ((event.clientY - bounds.top) * view.height) / bounds.height;
+  if (px < 0 || py < 0 || px > view.width || py > view.height) {
+    return undefined;
+  }
+  const [x, y] = view.convertToPdfPoint(px, py);
+  if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
+    return undefined;
+  }
+  return { x, y, px, py };
+}
+
+function clearStreamHover() {
+  if (lastHoveredStreamIndex !== undefined) {
+    lastHoveredStreamIndex = undefined;
+    emit("stream-hover", undefined);
+  }
+}
+
+function trackCursor(event: MouseEvent) {
+  if (!showGuides.value && !props.streamSyncEnabled) {
+    cursor.value = undefined;
+    clearStreamHover();
+    return;
+  }
+  const point = pointerToPdf(event);
+  cursor.value = showGuides.value ? point : undefined;
+
+  if (!props.streamSyncEnabled || !point || !props.streamEvents?.length) {
+    clearStreamHover();
+    return;
+  }
+  const hit = hitTestStreamEvent(props.streamEvents, point.x, point.y);
+  if (hit?.index === lastHoveredStreamIndex) return;
+  lastHoveredStreamIndex = hit?.index;
+  emit(
+    "stream-hover",
+    hit
+      ? {
+          pageNumber: props.pageNumber,
+          eventIndex: hit.index,
+          rect: hit.rect,
+          kind: hit.type,
+        }
+      : undefined,
+  );
+}
+
+function handleFrameMouseLeave() {
+  cursor.value = undefined;
+  clearStreamHover();
+}
+
+function handlePageClick(event: MouseEvent) {
+  if (!props.streamSyncEnabled || picking.value || !pageReady.value || renderError.value) return;
+  if (!props.streamEvents?.length) return;
+  const selection = window.getSelection();
+  if (selection && !selection.isCollapsed && selection.toString().length > 0) return;
+
+  const point = pointerToPdf(event);
+  if (!point) return;
+  const hit = hitTestStreamEvent(props.streamEvents, point.x, point.y);
+  if (!hit) return;
+  emit("stream-select", {
+    pageNumber: props.pageNumber,
+    eventIndex: hit.index,
+    rect: hit.rect,
+    kind: hit.type,
+  });
+}
+
+function toggleGuides() {
+  showGuides.value = !showGuides.value;
+  cursor.value = undefined;
 }
 
 function stopPicking() {
@@ -438,6 +668,20 @@ function updateZoom(value: unknown) {
       </div>
 
       <div class="flex items-center gap-2">
+        <button
+          type="button"
+          :aria-pressed="showGuides"
+          class="inline-flex h-7.5 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-[color,background-color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          :class="
+            showGuides
+              ? 'border-primary bg-primary text-primary-foreground shadow-xs'
+              : 'border-input bg-card text-foreground shadow-2xs hover:bg-accent'
+          "
+          @click="toggleGuides"
+        >
+          <Ruler class="size-3.5" />
+          坐标线
+        </button>
         <span class="text-xs font-medium text-muted-foreground">缩放</span>
         <Select :model-value="String(zoom)" @update:model-value="updateZoom">
           <SelectTrigger class="h-7.5 w-28 text-xs" aria-label="缩放比例">
@@ -549,49 +793,158 @@ function updateZoom(value: unknown) {
       </p>
       <!-- PDF 图层与章位坐标遵循红线：禁止任何位移动画或缩放过渡 -->
       <div
-        class="preview-page shadow-sm ring-1 ring-slate-950/8"
-        :style="viewport ? { width: viewport.width + 'px', height: viewport.height + 'px' } : {}"
+        class="preview-frame"
+        :style="
+          viewport ? { '--page-w': viewport.width + 'px', '--page-h': viewport.height + 'px' } : {}
+        "
+        @mousemove="trackCursor"
+        @mouseleave="handleFrameMouseLeave"
       >
-        <div ref="paper" class="preview-paper"></div>
-        <div v-if="!renderError && !picking" class="marker-layer">
-          <button
-            v-for="marker in overlays"
-            :key="marker.key"
-            type="button"
-            :aria-label="`定位字段 ${marker.name}`"
-            :class="{ selected: marker.name === activeField }"
-            :style="marker.style"
-            @click="selectMarker(marker, $event)"
-          ></button>
+        <span class="ruler-corner"></span>
+        <svg
+          v-if="showGuides && viewport"
+          class="ruler ruler-top"
+          :width="viewport.width"
+          :height="GUIDE_BAND"
+          aria-hidden="true"
+        >
+          <g v-for="tick in horizontalTicks" :key="tick.value">
+            <line
+              :x1="tick.pixel"
+              :x2="tick.pixel"
+              :y1="GUIDE_BAND"
+              :y2="GUIDE_BAND - (tick.major ? 12 : 6)"
+            />
+            <text v-if="tick.major" :x="tick.pixel + 3" :y="GUIDE_BAND - 14">{{ tick.label }}</text>
+          </g>
+        </svg>
+        <span v-else></span>
+        <span class="ruler-corner"></span>
+
+        <svg
+          v-if="showGuides && viewport"
+          class="ruler ruler-left"
+          :width="GUIDE_GUTTER"
+          :height="viewport.height"
+          aria-hidden="true"
+        >
+          <g v-for="tick in verticalTicks" :key="tick.value">
+            <line
+              :x1="GUIDE_GUTTER"
+              :x2="GUIDE_GUTTER - (tick.major ? 12 : 6)"
+              :y1="tick.pixel"
+              :y2="tick.pixel"
+            />
+            <text v-if="tick.major" :x="3" :y="tick.pixel - 3">{{ tick.label }}</text>
+          </g>
+        </svg>
+        <span v-else></span>
+
+        <div
+          class="preview-page shadow-sm ring-1 ring-slate-950/8"
+          :style="viewport ? { width: viewport.width + 'px', height: viewport.height + 'px' } : {}"
+          @click="handlePageClick"
+        >
+          <div ref="paper" class="preview-paper"></div>
+          <div v-if="!renderError && !picking" class="marker-layer">
+            <button
+              v-for="marker in overlays"
+              :key="marker.key"
+              type="button"
+              :aria-label="`定位字段 ${marker.name}`"
+              :class="{ selected: marker.name === activeField }"
+              :style="marker.style"
+              @click="selectMarker(marker, $event)"
+            ></button>
+          </div>
+          <template v-if="pageReady && !renderError">
+            <span
+              v-if="streamHoverBox"
+              class="stream-hover"
+              :class="
+                streamHoverBox.kind === 'IMAGE' ? 'stream-hover-image' : 'stream-hover-text'
+              "
+              :style="streamHoverBox.style"
+              aria-hidden="true"
+            ></span>
+            <span
+              v-if="streamBox"
+              ref="streamHighlightEl"
+              class="stream-highlight"
+              :class="
+                streamBox.kind === 'IMAGE' ? 'stream-highlight-image' : 'stream-highlight-text'
+              "
+              :style="streamBox.style"
+              aria-hidden="true"
+            ></span>
+            <span v-if="stamp" class="signature-placement" :style="stamp" aria-hidden="true"></span>
+            <span
+              v-if="pickedCorner"
+              class="placement-corner"
+              :style="pickedCorner"
+              aria-hidden="true"
+            ></span>
+            <template v-if="showGuides && cursor">
+              <span
+                class="guide-line guide-h"
+                :style="{ top: cursor.py + 'px' }"
+                aria-hidden="true"
+              ></span>
+              <span
+                class="guide-line guide-v"
+                :style="{ left: cursor.px + 'px' }"
+                aria-hidden="true"
+              ></span>
+              <span class="guide-readout" :style="readoutStyle" aria-hidden="true">{{
+                readoutText
+              }}</span>
+            </template>
+            <button
+              v-if="picking"
+              type="button"
+              class="placement-surface"
+              tabindex="-1"
+              aria-label="选取章位角点"
+              @click="selectCorner"
+              @keydown.esc.stop.prevent="
+                stopPicking();
+                placementToggle?.focus();
+              "
+            ></button>
+          </template>
         </div>
-        <template v-if="pageReady && !renderError">
-          <span
-            v-if="streamBox"
-            class="stream-highlight"
-            :class="streamBox.kind === 'IMAGE' ? 'stream-highlight-image' : 'stream-highlight-text'"
-            :style="streamBox.style"
-            aria-hidden="true"
-          ></span>
-          <span v-if="stamp" class="signature-placement" :style="stamp" aria-hidden="true"></span>
-          <span
-            v-if="pickedCorner"
-            class="placement-corner"
-            :style="pickedCorner"
-            aria-hidden="true"
-          ></span>
-          <button
-            v-if="picking"
-            type="button"
-            class="placement-surface"
-            tabindex="-1"
-            aria-label="选取章位角点"
-            @click="selectCorner"
-            @keydown.esc.stop.prevent="
-              stopPicking();
-              placementToggle?.focus();
-            "
-          ></button>
-        </template>
+
+        <svg
+          v-if="showGuides && viewport"
+          class="ruler ruler-right"
+          :width="GUIDE_GUTTER"
+          :height="viewport.height"
+          aria-hidden="true"
+        >
+          <g v-for="tick in verticalTicks" :key="tick.value">
+            <line :x1="0" :x2="tick.major ? 12 : 6" :y1="tick.pixel" :y2="tick.pixel" />
+            <text v-if="tick.major" :x="GUIDE_GUTTER - 3" :y="tick.pixel - 3" text-anchor="end">
+              {{ tick.label }}
+            </text>
+          </g>
+        </svg>
+        <span v-else></span>
+
+        <span class="ruler-corner"></span>
+        <svg
+          v-if="showGuides && viewport"
+          class="ruler ruler-bottom"
+          :width="viewport.width"
+          :height="GUIDE_BAND"
+          aria-hidden="true"
+        >
+          <g v-for="tick in horizontalTicks" :key="tick.value">
+            <line :x1="tick.pixel" :x2="tick.pixel" :y1="0" :y2="tick.major ? 12 : 6" />
+            <text v-if="tick.major" :x="tick.pixel + 3" :y="GUIDE_BAND - 4">{{ tick.label }}</text>
+          </g>
+        </svg>
+        <span v-else></span>
+        <span class="ruler-corner"></span>
       </div>
     </div>
   </section>
@@ -606,8 +959,61 @@ function updateZoom(value: unknown) {
 }
 .preview-page {
   position: relative;
-  margin-inline: auto;
   background: white;
+}
+.preview-frame {
+  display: grid;
+  grid-template-columns: 30px var(--page-w, auto) 30px;
+  grid-template-rows: 20px var(--page-h, auto) 20px;
+  width: max-content;
+  margin-inline: auto;
+}
+.preview-frame > * {
+  min-width: 0;
+  min-height: 0;
+}
+.ruler {
+  display: block;
+  overflow: visible;
+  color: var(--muted-foreground);
+}
+.ruler line {
+  stroke: currentColor;
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.ruler text {
+  font-size: 9px;
+  line-height: 1;
+  fill: currentColor;
+  font-variant-numeric: tabular-nums;
+}
+.guide-line {
+  position: absolute;
+  pointer-events: none;
+  background: rgb(37 99 235 / 70%);
+}
+.guide-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.guide-v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.guide-readout {
+  position: absolute;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  background: rgb(15 23 42 / 88%);
+  color: #f8fafc;
 }
 .preview-paper,
 .marker-layer {
@@ -677,14 +1083,24 @@ function updateZoom(value: unknown) {
 }
 .signature-placement,
 .stream-highlight,
+.stream-hover,
 .placement-corner,
 .placement-surface {
   position: absolute;
 }
 .signature-placement,
 .stream-highlight,
+.stream-hover,
 .placement-corner {
   pointer-events: none;
+}
+.stream-hover-text {
+  border: 1.5px dashed #d97706;
+  background: rgb(245 158 11 / 10%);
+}
+.stream-hover-image {
+  border: 1.5px dashed #0891b2;
+  background: rgb(6 182 212 / 10%);
 }
 .stream-highlight-text {
   border: 2px solid #d97706;

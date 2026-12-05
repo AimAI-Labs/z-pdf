@@ -13,7 +13,7 @@ import {
   Type,
   X,
 } from "@lucide/vue";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
@@ -26,6 +26,7 @@ import {
   splitHighlightSegments,
   streamEventKey,
   type KeywordMatch,
+  type TextSegment,
 } from "./streamSearch";
 
 type EventFilter = "ALL" | "TEXT" | "IMAGE";
@@ -37,15 +38,20 @@ const props = defineProps<{
   error: string;
   pageNumber: number;
   selectedKey: string | null;
+  hoveredKey?: string | null;
+  revealToken?: number;
   keyword: string;
 }>();
 
 const emit = defineEmits<{
   retry: [];
   select: [payload: StreamHighlight & { eventIndex: number }];
+  hover: [payload: (StreamHighlight & { eventIndex: number }) | undefined];
   "jump-page": [pageNumber: number];
   "update:keyword": [value: string];
 }>();
+
+const eventList = useTemplateRef<HTMLOListElement>("eventList");
 
 const subTab = ref("events");
 const typeFilter = ref<EventFilter>("ALL");
@@ -57,7 +63,9 @@ const currentPage = computed(() =>
   pages.value.find((item) => item.pageNumber === props.pageNumber),
 );
 const matches = computed(() => findKeywordMatches(pages.value, props.keyword));
-const splitPages = computed(() => findSplitKeywordPages(pages.value, props.keyword));
+const splitPages = computed(() =>
+  findSplitKeywordPages(pages.value, props.keyword, matches.value.length > 0),
+);
 
 const matchedPageCount = computed(
   () => new Set(matches.value.map((match) => match.pageNumber)).size,
@@ -95,18 +103,39 @@ interface DisplayEventItem {
   pageNumber: number;
   event: StreamEvent;
   matched: boolean;
+  /** 预计算的高亮分段，避免模板内每帧重算 splitHighlightSegments。 */
+  segments: TextSegment[];
+  /** 预计算的首尾/纯空白标记。 */
+  edgeWhitespace: boolean;
+  /** 预计算的矩形度量，供 IMAGE 事件展示。 */
+  metrics: { x: number; y: number; width: number; height: number };
+}
+
+function toDisplayItem(
+  key: string,
+  pageNumber: number,
+  event: StreamEvent,
+  matched: boolean,
+  keyword: string,
+): DisplayEventItem {
+  const text = event.type === "TEXT" ? event.text : "";
+  return {
+    key,
+    pageNumber,
+    event,
+    matched,
+    segments: event.type === "TEXT" ? splitHighlightSegments(text, keyword) : [],
+    edgeWhitespace: event.type === "TEXT" ? hasEdgeWhitespace(text) : false,
+    metrics: event.type === "IMAGE" ? rectMetrics(event.rect) : { x: 0, y: 0, width: 0, height: 0 },
+  };
 }
 
 const displayedEvents = computed<DisplayEventItem[]>(() => {
-  if (scope.value === "MATCHES" && props.keyword && matches.value.length > 0) {
+  const keyword = props.keyword;
+  if (scope.value === "MATCHES" && keyword && matches.value.length > 0) {
     return matches.value
       .filter(() => typeFilter.value !== "IMAGE")
-      .map((match) => ({
-        key: match.key,
-        pageNumber: match.pageNumber,
-        event: match.event,
-        matched: true,
-      }));
+      .map((match) => toDisplayItem(match.key, match.pageNumber, match.event, true, keyword));
   }
 
   const page = currentPage.value;
@@ -114,13 +143,15 @@ const displayedEvents = computed<DisplayEventItem[]>(() => {
   const list: DisplayEventItem[] = [];
   for (const event of page.events) {
     if (typeFilter.value !== "ALL" && event.type !== typeFilter.value) continue;
-    list.push({
-      key: streamEventKey(page.pageNumber, event.index),
-      pageNumber: page.pageNumber,
-      event,
-      matched:
-        Boolean(props.keyword) && event.type === "TEXT" && event.text.includes(props.keyword),
-    });
+    list.push(
+      toDisplayItem(
+        streamEventKey(page.pageNumber, event.index),
+        page.pageNumber,
+        event,
+        Boolean(keyword) && event.type === "TEXT" && event.text.includes(keyword),
+        keyword,
+      ),
+    );
   }
   return list;
 });
@@ -163,6 +194,52 @@ function selectEvent(pageNumber: number, event: StreamEvent) {
     kind: event.type,
   });
 }
+
+function hoverEvent(pageNumber: number, event: StreamEvent) {
+  emit("hover", {
+    pageNumber,
+    eventIndex: event.index,
+    rect: event.rect,
+    kind: event.type,
+  });
+}
+
+watch(
+  () => props.revealToken,
+  async (token) => {
+    const targetKey = props.selectedKey;
+    if (!token || !targetKey) return;
+
+    if (subTab.value !== "events") {
+      subTab.value = "events";
+    }
+    if (
+      scope.value === "MATCHES" &&
+      !matches.value.some((match) => match.key === targetKey)
+    ) {
+      scope.value = "PAGE";
+    }
+    if (typeFilter.value !== "ALL") {
+      const targetEvent = currentPage.value?.events.find(
+        (event) => streamEventKey(props.pageNumber, event.index) === targetKey,
+      );
+      if (targetEvent && targetEvent.type !== typeFilter.value) {
+        typeFilter.value = "ALL";
+      }
+    }
+
+    await nextTick();
+    if (props.selectedKey !== targetKey) return;
+    const targetEl = eventList.value?.querySelector<HTMLElement>(
+      `[data-stream-key="${CSS.escape(targetKey)}"]`,
+    );
+    targetEl?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  },
+);
+
+watch([subTab, typeFilter, scope], () => {
+  emit("hover", undefined);
+});
 
 function jumpToMatch(index: number) {
   const count = matches.value.length;
@@ -378,6 +455,8 @@ async function copyText(value: string, successMessage: string) {
 
       <Tabs
         :model-value="subTab"
+        activation-mode="manual"
+        :unmount-on-hide="false"
         class="space-y-2.5"
         @update:model-value="
           (value) => {
@@ -470,7 +549,12 @@ async function copyText(value: string, successMessage: string) {
             当前筛选条件下没有渲染事件。
           </p>
 
-          <ol v-else class="m-0 list-none space-y-1.5 p-0">
+          <ol
+            v-else
+            ref="eventList"
+            class="m-0 list-none space-y-1.5 p-0"
+            @mouseleave="emit('hover', undefined)"
+          >
             <li
               v-for="(item, listIndex) in displayedEvents"
               :key="item.key"
@@ -478,17 +562,25 @@ async function copyText(value: string, successMessage: string) {
             >
               <button
                 type="button"
+                :data-stream-key="item.key"
                 class="w-full rounded-md border px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                 :class="
                   item.key === selectedKey
                     ? item.event.type === 'IMAGE'
                       ? 'border-cyan-500 bg-cyan-50/70'
                       : 'border-amber-500 bg-amber-50/75'
-                    : item.matched
-                      ? 'border-amber-300/80 bg-amber-50/35 hover:bg-amber-50/60'
-                      : 'border-border/80 bg-card hover:bg-muted/40'
+                    : item.key === hoveredKey
+                      ? item.event.type === 'IMAGE'
+                        ? 'border-cyan-400/90 bg-cyan-50/45'
+                        : 'border-amber-400/90 bg-amber-50/55'
+                      : item.matched
+                        ? 'border-amber-300/80 bg-amber-50/35 hover:bg-amber-50/60'
+                        : 'border-border/80 bg-card hover:bg-muted/40'
                 "
                 @click="selectEvent(item.pageNumber, item.event)"
+                @mouseenter="hoverEvent(item.pageNumber, item.event)"
+                @focus="hoverEvent(item.pageNumber, item.event)"
+                @blur="emit('hover', undefined)"
               >
                 <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                   <div class="flex items-center gap-1.5">
@@ -538,10 +630,7 @@ async function copyText(value: string, successMessage: string) {
                       <span class="italic text-muted-foreground">（空字符串）</span>
                     </template>
                     <template v-else>
-                      <template
-                        v-for="(seg, segIdx) in splitHighlightSegments(item.event.text, keyword)"
-                        :key="segIdx"
-                      >
+                      <template v-for="(seg, segIdx) in item.segments" :key="segIdx">
                         <mark
                           v-if="seg.matched"
                           class="rounded-xs bg-amber-300/85 px-0.5 text-foreground"
@@ -562,7 +651,7 @@ async function copyText(value: string, successMessage: string) {
                       }}
                     </span>
                     <span
-                      v-if="hasEdgeWhitespace(item.event.text)"
+                      v-if="item.edgeWhitespace"
                       class="rounded bg-muted px-1 py-0.5 font-sans text-[10px] text-amber-800"
                     >
                       含首尾/纯空白
@@ -575,10 +664,10 @@ async function copyText(value: string, successMessage: string) {
                     class="mt-1.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[11px] text-foreground"
                   >
                     <span>
-                      x={{ formatNumber(rectMetrics(item.event.rect).x) }}, y={{
-                        formatNumber(rectMetrics(item.event.rect).y)
-                      }}, w={{ formatNumber(rectMetrics(item.event.rect).width) }}, h={{
-                        formatNumber(rectMetrics(item.event.rect).height)
+                      x={{ formatNumber(item.metrics.x) }}, y={{
+                        formatNumber(item.metrics.y)
+                      }}, w={{ formatNumber(item.metrics.width) }}, h={{
+                        formatNumber(item.metrics.height)
                       }}
                     </span>
                     <span

@@ -1,4 +1,4 @@
-import type { StreamPage, StreamTextEvent } from "./api";
+import type { StreamEvent, StreamPage, StreamTextEvent } from "./api";
 
 export interface KeywordMatch {
   key: string;
@@ -34,9 +34,18 @@ export function findKeywordMatches(pages: readonly StreamPage[], keyword: string
   return matches;
 }
 
-export function findSplitKeywordPages(pages: readonly StreamPage[], keyword: string): number[] {
+/**
+ * 诊断关键字被拆分到多个 TEXT 片段的页面。
+ *
+ * `hasDirectMatches` 允许调用方传入已知的直接命中结果，避免重复全量遍历。
+ */
+export function findSplitKeywordPages(
+  pages: readonly StreamPage[],
+  keyword: string,
+  hasDirectMatches?: boolean,
+): number[] {
   if (keyword.length <= 1) return [];
-  if (findKeywordMatches(pages, keyword).length > 0) return [];
+  if (hasDirectMatches ?? findKeywordMatches(pages, keyword).length > 0) return [];
 
   const splitPages: number[] = [];
   for (const page of pages) {
@@ -79,4 +88,59 @@ export function hasEdgeWhitespace(text: string): boolean {
 export function formatBaselinePosition(match: KeywordMatch): string {
   const { x, y, width, height } = match.event.baseline;
   return `x=${x.toFixed(2)}, y=${y.toFixed(2)}, width=${width.toFixed(2)}, height=${height.toFixed(2)}, page=${match.pageNumber}`;
+}
+
+/**
+ * 根据 PDF 坐标系下的点击/悬停位置，命中当前页最贴合的渲染事件。
+ * 优先级：严格命中优先于容差命中 -> TEXT 优先于 IMAGE -> 包围盒面积更小 -> 后绘制（index 更大）。
+ */
+export function hitTestStreamEvent(
+  events: readonly StreamEvent[],
+  x: number,
+  y: number,
+  tolerance = 2,
+): StreamEvent | undefined {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || events.length === 0) return undefined;
+
+  let best:
+    | { event: StreamEvent; exact: boolean; isText: boolean; area: number; index: number }
+    | undefined;
+
+  for (const event of events) {
+    const [x1, y1, x2, y2] = event.rect;
+    const minX = Math.min(x1, x2);
+    const maxX = Math.max(x1, x2);
+    const minY = Math.min(y1, y2);
+    const maxY = Math.max(y1, y2);
+
+    if (
+      x < minX - tolerance ||
+      x > maxX + tolerance ||
+      y < minY - tolerance ||
+      y > maxY + tolerance
+    ) {
+      continue;
+    }
+
+    const exact = x >= minX && x <= maxX && y >= minY && y <= maxY;
+    const isText = event.type === "TEXT";
+    const area = Math.max(0, maxX - minX) * Math.max(0, maxY - minY);
+    const candidate = { event, exact, isText, area, index: event.index };
+
+    if (!best || isBetterHit(candidate, best)) {
+      best = candidate;
+    }
+  }
+
+  return best?.event;
+}
+
+function isBetterHit(
+  a: { exact: boolean; isText: boolean; area: number; index: number },
+  b: { exact: boolean; isText: boolean; area: number; index: number },
+): boolean {
+  if (a.exact !== b.exact) return a.exact;
+  if (a.isText !== b.isText) return a.isText;
+  if (Math.abs(a.area - b.area) > 1e-3) return a.area < b.area;
+  return a.index > b.index;
 }
