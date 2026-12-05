@@ -80,6 +80,7 @@ const loadError = ref("");
 const picking = ref(false);
 const firstCorner = shallowRef<{ pageNumber: number; coords: readonly [number, number] }>();
 const showGuides = ref(true);
+const pinGuidesEnabled = ref(false);
 const coordinateLabels = ["左边界 X", "下边界 Y", "右边界 X", "上边界 Y"];
 
 const visiblePages = shallowRef(new Set<number>());
@@ -380,6 +381,7 @@ function handlePageViewport(payload: {
 
 function toggleGuides() {
   showGuides.value = !showGuides.value;
+  if (!showGuides.value) pinGuidesEnabled.value = false;
 }
 
 function stopPicking() {
@@ -541,7 +543,7 @@ function updateZoom(value: unknown) {
         </Button>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
           :aria-pressed="showGuides"
@@ -556,6 +558,18 @@ function updateZoom(value: unknown) {
           <Ruler class="size-3.5" />
           坐标线
         </button>
+        <Button
+          type="button"
+          :variant="pinGuidesEnabled ? 'default' : 'outline'"
+          size="sm"
+          class="rounded-sm text-[12px]"
+          :aria-pressed="pinGuidesEnabled"
+          :disabled="!showGuides"
+          title="在 PDF 页面右击固定坐标线，再右击解除"
+          @click="pinGuidesEnabled = !pinGuidesEnabled"
+        >
+          右击固定
+        </Button>
         <span class="text-[12px] text-muted-foreground">缩放</span>
         <Select :model-value="String(zoom)" @update:model-value="updateZoom">
           <SelectTrigger class="min-h-8 w-28 text-[12px]" aria-label="缩放比例">
@@ -716,6 +730,7 @@ function updateZoom(value: unknown) {
             :visible="isPageVisible(num)"
             :fallback-size="fallbackSize"
             :show-guides="showGuides"
+            :pin-guides-enabled="pinGuidesEnabled"
             :markers="markersByPage.get(num) ?? []"
             :active-field="activeField"
             :placement="placement?.pageIndex === num - 1 ? placement : undefined"

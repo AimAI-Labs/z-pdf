@@ -19,6 +19,7 @@ const props = defineProps<{
   visible: boolean;
   fallbackSize?: { width: number; height: number };
   showGuides: boolean;
+  pinGuidesEnabled: boolean;
   markers: readonly PageMarker[];
   activeField?: string | null;
   placement?: SignaturePlacement;
@@ -47,6 +48,19 @@ const viewport = shallowRef<Viewport>();
 const pageReady = ref(false);
 const renderError = ref("");
 const cursor = shallowRef<{ x: number; y: number; px: number; py: number }>();
+const pinnedPoint = shallowRef<{ x: number; y: number }>();
+const guidePoint = computed(() => {
+  const point = pinnedPoint.value;
+  const view = viewport.value;
+  if (!point || !view) return cursor.value;
+  const [px, py] = view.convertToViewportPoint(point.x, point.y);
+  if (px === undefined || py === undefined) return undefined;
+  return { ...point, px, py };
+});
+
+watch([() => props.pinGuidesEnabled, () => props.pdfDocument, () => props.pageNumber], () => {
+  pinnedPoint.value = undefined;
+});
 
 const GUIDE_GUTTER = 30;
 const GUIDE_BAND = 20;
@@ -387,7 +401,7 @@ const verticalTicks = computed(() => {
 });
 
 const readoutStyle = computed(() => {
-  const point = cursor.value;
+  const point = guidePoint.value;
   const view = viewport.value;
   if (!point || !view) return {};
   const flipX = point.px > view.width - 160;
@@ -400,7 +414,7 @@ const readoutStyle = computed(() => {
 });
 
 const readoutText = computed(() => {
-  const point = cursor.value;
+  const point = guidePoint.value;
   if (!point) return "";
   return `X ${point.x.toFixed(1)} · Y ${point.y.toFixed(1)}`;
 });
@@ -462,6 +476,15 @@ function trackCursor(event: MouseEvent) {
 function handleFrameMouseLeave() {
   cursor.value = undefined;
   clearStreamHover();
+}
+
+function toggleGuidePin(event: MouseEvent) {
+  if (!props.showGuides || !props.pinGuidesEnabled || event.button !== 2) return;
+  const point = pointerToPdf(event);
+  if (!point) return;
+  event.preventDefault();
+  cursor.value = point;
+  pinnedPoint.value = pinnedPoint.value ? undefined : { x: point.x, y: point.y };
 }
 
 function handlePageClick(event: MouseEvent) {
@@ -579,6 +602,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
         class="preview-page apple-product-shadow ring-1 ring-black/[0.06]"
         :style="{ width: boxSize.width + 'px', height: boxSize.height + 'px' }"
         @click="handlePageClick"
+        @contextmenu="toggleGuidePin"
       >
         <div ref="paper" class="preview-paper"></div>
         <div v-if="!renderError && !picking" class="marker-layer">
@@ -625,15 +649,15 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
             :style="pickedCorner"
             aria-hidden="true"
           ></span>
-          <template v-if="showGuides && cursor">
+          <template v-if="showGuides && guidePoint">
             <span
               class="guide-line guide-h"
-              :style="{ top: cursor.py + 'px' }"
+              :style="{ top: guidePoint.py + 'px' }"
               aria-hidden="true"
             ></span>
             <span
               class="guide-line guide-v"
-              :style="{ left: cursor.px + 'px' }"
+              :style="{ left: guidePoint.px + 'px' }"
               aria-hidden="true"
             ></span>
             <span class="guide-readout" :style="readoutStyle" aria-hidden="true">{{
