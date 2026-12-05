@@ -339,7 +339,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                     false,
                     true,
                     null,
-                    round1(span.fontSize()),
+                    clamp(round1(span.fontSize()), 6f, 48f),
                     span.bold() || span.fontSize() >= 14f,
                     centered ? TextAlign.CENTER : TextAlign.LEFT,
                     LabelPosition.NONE,

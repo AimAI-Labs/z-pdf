@@ -76,6 +76,37 @@ function itemStyle(item: CanvasControl) {
   };
 }
 
+function displayFontSize(item: CanvasControl, fallback: number): number {
+  const raw = item.fontSize;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
+    return fallback;
+  }
+  if (raw > 48) {
+    return Math.max(6, Math.min(48, Math.round(item.height * 0.65 * 10) / 10));
+  }
+  return Math.max(6, Math.min(48, Math.round(raw * 10) / 10));
+}
+
+function textFieldPreviewText(item: CanvasControl): string {
+  if (typeof item.defaultValue === "string" && item.defaultValue) {
+    return item.defaultValue;
+  }
+  if (item.placeholder) {
+    return item.placeholder;
+  }
+  const noOuterLabel = !item.labelPosition || item.labelPosition === "NONE";
+  if (noOuterLabel && item.label) {
+    return item.label;
+  }
+  if (item.kind === "DATE") {
+    return "YYYY-MM-DD";
+  }
+  if (noOuterLabel && item.name) {
+    return item.name;
+  }
+  return "";
+}
+
 function startMove(event: PointerEvent, item: CanvasControl) {
   if (event.button !== 0) return;
   event.stopPropagation();
@@ -275,7 +306,7 @@ onBeforeUnmount(() => {
           <div
             v-if="item.kind === 'LABEL'"
             :style="{
-              fontSize: `${(item.fontSize ?? 12) * zoom}px`,
+              fontSize: `${displayFontSize(item, 12) * zoom}px`,
               fontWeight: item.bold ? 600 : 400,
               justifyContent:
                 item.align === 'CENTER'
@@ -284,9 +315,9 @@ onBeforeUnmount(() => {
                     ? 'flex-end'
                     : 'flex-start',
             }"
-            class="flex h-full w-full items-center overflow-hidden whitespace-nowrap px-0.5 text-[#1d1d1f]"
+            class="flex h-full w-full items-center overflow-hidden px-0.5 text-[#1d1d1f]"
           >
-            {{ item.defaultValue || item.label || "静态文本" }}
+            <span class="truncate">{{ item.defaultValue || item.label || "静态文本" }}</span>
           </div>
 
           <!-- 水平分隔线 -->
@@ -328,7 +359,7 @@ onBeforeUnmount(() => {
             <div
               v-if="item.kind === 'CHECKBOX'"
               class="flex min-w-0 flex-1 items-center gap-1.5 px-0.5 text-[#1d1d1f]"
-              :style="{ fontSize: `${Math.min(item.fontSize ?? 10.5, 12) * zoom}px` }"
+              :style="{ fontSize: `${Math.min(displayFontSize(item, 10.5), 12) * zoom}px` }"
             >
               <span
                 class="flex shrink-0 items-center justify-center rounded-[2px] border border-[#b8b8bf] bg-[#fafafc]/90"
@@ -353,7 +384,7 @@ onBeforeUnmount(() => {
                   ? 'flex-col justify-center gap-0.5'
                   : 'flex-row items-center',
               ]"
-              :style="{ fontSize: `${Math.min(item.fontSize ?? 10, 11) * zoom}px` }"
+              :style="{ fontSize: `${Math.min(displayFontSize(item, 10), 11) * zoom}px` }"
             >
               <div
                 v-for="(opt, idx) in item.options?.length
@@ -382,7 +413,7 @@ onBeforeUnmount(() => {
             <div
               v-else-if="item.kind === 'SIGNATURE'"
               class="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-[2px] border border-dashed border-[#0066cc] bg-[#f5f9ff]/85 px-2 text-center text-[#6e6e73]"
-              :style="{ fontSize: `${Math.min(item.fontSize ?? 10.5, 11) * zoom}px` }"
+              :style="{ fontSize: `${Math.min(displayFontSize(item, 10.5), 11) * zoom}px` }"
             >
               <span class="truncate">{{ item.placeholder || item.label || "签章域" }}</span>
             </div>
@@ -391,7 +422,7 @@ onBeforeUnmount(() => {
             <div
               v-else-if="item.kind === 'SELECT'"
               class="flex min-h-0 min-w-0 flex-1 items-center justify-between rounded-[2px] border border-[#d2d2d7] bg-[#fafafc]/90 px-1.5 text-[#1d1d1f]"
-              :style="{ fontSize: `${(item.fontSize ?? 10.5) * zoom}px` }"
+              :style="{ fontSize: `${displayFontSize(item, 10.5) * zoom}px` }"
             >
               <span class="truncate">
                 {{
@@ -399,6 +430,7 @@ onBeforeUnmount(() => {
                     (o) => o.value === item.defaultValue || o.label === item.defaultValue,
                   )?.label ||
                   item.options?.[0]?.label ||
+                  ((!item.labelPosition || item.labelPosition === "NONE") && item.label) ||
                   "请选择"
                 }}
               </span>
@@ -412,12 +444,14 @@ onBeforeUnmount(() => {
                 'flex min-h-0 min-w-0 flex-1 rounded-[2px] border border-[#d2d2d7] bg-[#fafafc]/88 px-1.5 py-0.5 text-[#1d1d1f]',
                 item.kind === 'TEXTAREA' ? 'items-start' : 'items-center',
               ]"
-              :style="{ fontSize: `${(item.fontSize ?? 10.5) * zoom}px` }"
+              :style="{ fontSize: `${displayFontSize(item, 10.5) * zoom}px` }"
             >
               <span
                 :class="[
                   'truncate w-full',
-                  item.defaultValue ? 'text-[#1d1d1f]' : 'text-[#9e9ea6]',
+                  typeof item.defaultValue === 'string' && item.defaultValue
+                    ? 'text-[#1d1d1f]'
+                    : 'text-[#9e9ea6]',
                   item.align === 'CENTER'
                     ? 'text-center'
                     : item.align === 'RIGHT'
@@ -425,11 +459,7 @@ onBeforeUnmount(() => {
                       : 'text-left',
                 ]"
               >
-                {{
-                  item.defaultValue ||
-                  item.placeholder ||
-                  (item.kind === "DATE" ? "YYYY-MM-DD" : "")
-                }}
+                {{ textFieldPreviewText(item) }}
               </span>
             </div>
           </div>

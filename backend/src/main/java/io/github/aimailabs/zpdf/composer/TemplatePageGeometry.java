@@ -1,5 +1,6 @@
 package io.github.aimailabs.zpdf.composer;
 
+import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.clamp;
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.cleanLabel;
 
 import java.util.ArrayList;
@@ -302,11 +303,35 @@ final class TemplatePageGeometry {
 
     private static float safeFontSize(TextRenderInfo info) {
         try {
-            float size = info.getFontSize();
-            return Float.isFinite(size) && size > 0 ? size : 10.5f;
+            float raw = info.getFontSize();
+            float rendered = renderedFontHeight(info);
+            float resolved;
+            if (rendered > 1f) {
+                boolean rawMatchesRendered = Float.isFinite(raw) && raw > 0f
+                        && Math.abs(raw - rendered) <= rendered * 0.25f;
+                resolved = rawMatchesRendered ? raw : rendered;
+            } else {
+                resolved = (Float.isFinite(raw) && raw > 0f) ? raw : 10.5f;
+            }
+            return clamp(resolved, 6f, 48f);
         } catch (RuntimeException ignored) {
             return 10.5f;
         }
+    }
+
+    private static float renderedFontHeight(TextRenderInfo info) {
+        LineSegment ascent = info.getAscentLine();
+        LineSegment descent = info.getDescentLine();
+        if (ascent == null || descent == null) {
+            return 0f;
+        }
+        Vector a = ascent.getStartPoint();
+        Vector d = descent.getStartPoint();
+        if (a == null || d == null) {
+            return 0f;
+        }
+        double dist = Math.hypot(a.get(Vector.I1) - d.get(Vector.I1), a.get(Vector.I2) - d.get(Vector.I2));
+        return Double.isFinite(dist) ? (float) dist : 0f;
     }
 
     private static boolean isBoldText(TextRenderInfo info) {

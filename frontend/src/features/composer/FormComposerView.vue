@@ -62,6 +62,7 @@ import {
 import type {
   CanvasControl,
   CanvasPage,
+  ControlKind,
   ParsedPdfControl,
   ParsedPdfTemplate,
   ProjectFolder,
@@ -325,6 +326,21 @@ function nextUniqueNameOnCanvas(baseName: string): string {
   return `${baseName}_${seq}`;
 }
 
+function normalizeControlFontSize(
+  raw: number | undefined,
+  kind: ControlKind,
+  height: number,
+): number {
+  const fallback = kind === "LABEL" ? 12 : 10.5;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
+    return fallback;
+  }
+  if (raw > 48) {
+    return Math.max(6, Math.min(48, Math.round(height * 0.65 * 10) / 10));
+  }
+  return Math.max(6, Math.min(48, Math.round(raw * 10) / 10));
+}
+
 function parsedToSavedPayload(folderId: string, templateName: string, item: ParsedPdfControl) {
   return {
     folderId,
@@ -340,7 +356,7 @@ function parsedToSavedPayload(folderId: string, templateName: string, item: Pars
     required: item.required,
     readOnly: item.readOnly,
     maxLength: item.maxLength,
-    fontSize: item.fontSize ?? 10.5,
+    fontSize: normalizeControlFontSize(item.fontSize, item.kind, item.height),
     bold: item.bold,
     align: item.align,
     labelPosition: item.labelPosition ?? "NONE",
@@ -489,7 +505,7 @@ function createCanvasInstanceFromSaved(
     required: ctrl.required,
     readOnly: ctrl.readOnly,
     maxLength: ctrl.maxLength,
-    fontSize: ctrl.fontSize ?? 10.5,
+    fontSize: normalizeControlFontSize(ctrl.fontSize, ctrl.kind, height),
     bold: ctrl.bold,
     align: ctrl.align ?? "LEFT",
     labelPosition: ctrl.labelPosition ?? "NONE",
