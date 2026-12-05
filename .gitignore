@@ -33,7 +33,10 @@ backend/data/
 
 # docs
 /docs
+REQ.md
+
 
 # skills
 .agents/
 .claude/
+.workbuddy/
