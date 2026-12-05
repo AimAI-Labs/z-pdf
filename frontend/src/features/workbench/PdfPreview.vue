@@ -260,12 +260,14 @@ const streamBox = computed(() => {
 });
 
 function rectangleStyle(view: Viewport, rect: readonly number[], minSize = 0) {
-  const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = view.convertToViewportRectangle(rect);
+  const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = rect;
+  const [left = 0, top = 0] = view.convertToViewportPoint(x1, y1);
+  const [right = 0, bottom = 0] = view.convertToViewportPoint(x2, y2);
   return {
-    left: `${Math.min(x1, x2)}px`,
-    top: `${Math.min(y1, y2)}px`,
-    width: `${Math.max(minSize, Math.abs(x2 - x1))}px`,
-    height: `${Math.max(minSize, Math.abs(y2 - y1))}px`,
+    left: `${Math.min(left, right)}px`,
+    top: `${Math.min(top, bottom)}px`,
+    width: `${Math.max(minSize, Math.abs(right - left))}px`,
+    height: `${Math.max(minSize, Math.abs(bottom - top))}px`,
   };
 }
 
