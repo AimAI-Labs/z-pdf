@@ -11,6 +11,7 @@ import java.util.UUID;
 import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfName;
+import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParseMode;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParseResponse;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParseSource;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParsedControl;
@@ -32,6 +33,7 @@ public class PdfTemplateParserService {
     private static final TemplateParsingStrategy ACRO_FORM = new AcroFormTemplateStrategy();
     private static final TemplateParsingStrategy XFA = new XfaTemplateStrategy();
     private static final TemplateParsingStrategy VISUAL = new VisualTemplateStrategy();
+    private static final TemplateParsingStrategy TABLE_BLOCKS = new TableBlockTemplateStrategy();
 
     private final PdfTempWorkspace workspace;
     private final PdfInspection inspection;
@@ -42,14 +44,28 @@ public class PdfTemplateParserService {
     }
 
     public ParseResponse parse(String originalFilename, InputStream input, UUID traceId) throws IOException {
+        return parse(originalFilename, input, ParseMode.AUTO, traceId);
+    }
+
+    public ParseResponse parse(String originalFilename, InputStream input, ParseMode mode, UUID traceId)
+            throws IOException {
         long started = System.nanoTime();
         String safeName = sanitizeFilename(originalFilename);
+        ParseMode effectiveMode = mode == null ? ParseMode.AUTO : mode;
 
         try (var temp = workspace.allocate()) {
             var captured = temp.capture(input);
             ParseResponse response = inspection.read(captured.path(), document -> {
                 int pageCount = document.getNumberOfPages();
                 List<ParsedPage> pages = readPages(document);
+
+                if (effectiveMode == ParseMode.TABLE_CELLS) {
+                    List<ParsedControl> tableBlocks = TABLE_BLOCKS.parse(document, pages).controls();
+                    String notice = tableBlocks.isEmpty()
+                            ? "未在该 PDF 中检测到闭合表格框线，请切换「智能字段拆分」或作为参考底图使用。"
+                            : "已按表格框线拆分为可整体复用的表格区块（保留框线、文字排版与内部填报项）。";
+                    return new ParseResponse(safeName, ParseSource.TABLE_CELLS, pageCount, pages, tableBlocks, notice);
+                }
 
                 boolean hasXfa = hasXfaDictionary(document);
                 List<ParsedControl> acroControls = ACRO_FORM.parse(document, pages).controls();
@@ -82,9 +98,9 @@ public class PdfTemplateParserService {
                         "该 PDF 为纯图形或扫描图片页面。可将页面作为参考底图载入画布，对照摆放控件并保存到项目文件夹。");
             });
 
-            log.info("pdf_op action=COMPOSE_PARSE result=SUCCEEDED traceId={} bytes={} pages={} source={} controls={} durationMs={}",
-                    traceId, captured.size(), response.pageCount(), response.source(), response.controls().size(),
-                    elapsedMs(started));
+            log.info("pdf_op action=COMPOSE_PARSE result=SUCCEEDED traceId={} mode={} bytes={} pages={} source={} controls={} durationMs={}",
+                    traceId, effectiveMode, captured.size(), response.pageCount(), response.source(),
+                    response.controls().size(), elapsedMs(started));
             return response;
         }
     }

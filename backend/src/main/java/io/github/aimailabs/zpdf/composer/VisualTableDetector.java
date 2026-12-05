@@ -137,7 +137,10 @@ final class VisualTableDetector {
                         null,
                         null,
                         null,
-                        kind == ControlKind.SIGNATURE ? "签章处" : null));
+                        kind == ControlKind.SIGNATURE ? "签章处" : null,
+                        null,
+                        null,
+                        null));
             } else if (cell.inside().size() <= 2 && cell.text().length() <= 20) {
                 // 单元格内含短提示词 + 留白区（例如“审批意见：\n\n”或“签字：”）
                 TextSpan firstSpan = cell.inside().getFirst();
@@ -173,7 +176,10 @@ final class VisualTableDetector {
                             null,
                             null,
                             null,
-                            kind == ControlKind.SIGNATURE ? "签章处" : null));
+                            kind == ControlKind.SIGNATURE ? "签章处" : null,
+                            null,
+                            null,
+                            null));
                 } else if (hasColon && rightBlank >= 48f) {
                     String label = cleanLabel(raw);
                     ControlKind kind = inferVisualControlKind(label, box.height());
@@ -201,7 +207,10 @@ final class VisualTableDetector {
                             null,
                             null,
                             null,
-                            kind == ControlKind.SIGNATURE ? "签章处" : null));
+                            kind == ControlKind.SIGNATURE ? "签章处" : null,
+                            null,
+                            null,
+                            null));
                 }
             }
         }

@@ -10,7 +10,7 @@ public final class PdfComposerModels {
     }
 
     public enum ControlKind {
-        TEXT, TEXTAREA, CHECKBOX, RADIO, SELECT, DATE, SIGNATURE, LABEL, DIVIDER
+        TEXT, TEXTAREA, CHECKBOX, RADIO, SELECT, DATE, SIGNATURE, LABEL, DIVIDER, TABLE_BLOCK
     }
 
     public enum LabelPosition {
@@ -22,10 +22,38 @@ public final class PdfComposerModels {
     }
 
     public enum ParseSource {
-        ACROFORM, XFA, LAYOUT_INFERRED, IMAGE_ONLY
+        ACROFORM, XFA, LAYOUT_INFERRED, TABLE_CELLS, IMAGE_ONLY
+    }
+
+    public enum ParseMode {
+        AUTO, TABLE_CELLS
     }
 
     public record Option(String value, String label) {
+    }
+
+    public record BlockText(
+            String text,
+            float x,
+            float y,
+            float width,
+            float height,
+            float fontSize,
+            boolean bold,
+            TextAlign align) {
+    }
+
+    public record BlockField(
+            String name,
+            String label,
+            ControlKind kind,
+            float x,
+            float y,
+            float width,
+            float height,
+            Object defaultValue,
+            Float fontSize,
+            String placeholder) {
     }
 
     public record ControlItem(
@@ -47,7 +75,10 @@ public final class PdfComposerModels {
             Float labelWidth,
             List<Option> options,
             String radioDirection,
-            String placeholder) {
+            String placeholder,
+            Float borderWidth,
+            List<BlockText> blockTexts,
+            List<BlockField> blockFields) {
     }
 
     public record PageSpec(float width, float height, List<ControlItem> items) {
@@ -80,7 +111,10 @@ public final class PdfComposerModels {
             Float labelWidth,
             List<Option> options,
             String radioDirection,
-            String placeholder) {
+            String placeholder,
+            Float borderWidth,
+            List<BlockText> blockTexts,
+            List<BlockField> blockFields) {
     }
 
     public record ParseResponse(

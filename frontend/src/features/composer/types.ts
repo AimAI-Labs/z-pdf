@@ -7,17 +7,44 @@ export type ControlKind =
   | "DATE"
   | "SIGNATURE"
   | "LABEL"
-  | "DIVIDER";
+  | "DIVIDER"
+  | "TABLE_BLOCK";
 
 export type LabelPosition = "NONE" | "TOP" | "LEFT";
 
 export type TextAlign = "LEFT" | "CENTER" | "RIGHT";
 
-export type ParseSource = "ACROFORM" | "XFA" | "LAYOUT_INFERRED" | "IMAGE_ONLY";
+export type ParseSource = "ACROFORM" | "XFA" | "LAYOUT_INFERRED" | "TABLE_CELLS" | "IMAGE_ONLY";
+
+export type ParseMode = "AUTO" | "TABLE_CELLS";
 
 export interface ControlOption {
   value: string;
   label: string;
+}
+
+export interface BlockText {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize: number;
+  bold: boolean;
+  align?: TextAlign;
+}
+
+export interface BlockField {
+  name: string;
+  label: string;
+  kind: ControlKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  defaultValue?: string | boolean;
+  fontSize?: number;
+  placeholder?: string;
 }
 
 export interface ProjectFolder {
@@ -59,6 +86,9 @@ export interface SavedControl {
   options?: ControlOption[];
   radioDirection?: "horizontal" | "vertical";
   placeholder?: string;
+  borderWidth?: number;
+  blockTexts?: BlockText[];
+  blockFields?: BlockField[];
   sourceTemplate?: string;
   createdAt: number;
   updatedAt: number;
@@ -89,6 +119,9 @@ export interface CanvasControl {
   options?: ControlOption[];
   radioDirection?: "horizontal" | "vertical";
   placeholder?: string;
+  borderWidth?: number;
+  blockTexts?: BlockText[];
+  blockFields?: BlockField[];
 }
 
 export interface CanvasPage {
@@ -127,6 +160,9 @@ export interface ParsedPdfControl {
   options?: ControlOption[];
   radioDirection?: "horizontal" | "vertical";
   placeholder?: string;
+  borderWidth?: number;
+  blockTexts?: BlockText[];
+  blockFields?: BlockField[];
 }
 
 export interface ParsedPdfTemplate {

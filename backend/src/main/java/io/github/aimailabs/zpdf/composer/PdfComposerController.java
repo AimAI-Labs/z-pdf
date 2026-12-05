@@ -7,6 +7,7 @@ import java.util.concurrent.Semaphore;
 
 import io.github.aimailabs.zpdf.api.ApiRequest;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ComposeRequest;
+import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParseMode;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParseResponse;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.error.ApiProblem;
@@ -52,14 +53,23 @@ public class PdfComposerController {
 
     @PostMapping(value = "/parse", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public ParseResponse parse(@RequestParam("file") MultipartFile file, HttpServletRequest request)
+    public ParseResponse parse(@RequestParam("file") MultipartFile file,
+            @RequestParam(value = "mode", defaultValue = "AUTO") String mode,
+            HttpServletRequest request)
             throws IOException {
         acquire();
         try (InputStream input = file.getInputStream()) {
-            return parserService.parse(file.getOriginalFilename(), input, ApiRequest.traceId(request));
+            return parserService.parse(file.getOriginalFilename(), input, parseMode(mode), ApiRequest.traceId(request));
         } finally {
             slots.release();
         }
+    }
+
+    private static ParseMode parseMode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return ParseMode.AUTO;
+        }
+        return "TABLE_CELLS".equalsIgnoreCase(raw.trim()) ? ParseMode.TABLE_CELLS : ParseMode.AUTO;
     }
 
     @PostMapping(value = "/export", consumes = MediaType.APPLICATION_JSON_VALUE)

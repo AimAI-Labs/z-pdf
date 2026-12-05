@@ -36,6 +36,8 @@ import com.itextpdf.kernel.pdf.PdfWriter;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvasConstants;
 import com.itextpdf.layout.properties.TextAlignment;
+import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockField;
+import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockText;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ComposeRequest;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ControlItem;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ControlKind;
@@ -151,6 +153,11 @@ public class PdfComposerService {
                     .restoreState();
             return;
         }
+        if (item.kind() == ControlKind.TABLE_BLOCK) {
+            renderTableBlock(document, form, page, canvas, font, x, pdfY, width, height, item, usedFieldNames,
+                    fieldSeq);
+            return;
+        }
 
         Rectangle controlRect = applyLabelLayout(canvas, font, item, x, pdfY, width, height, pageHeight);
         String fieldName = uniqueFieldName(item.name(), item.kind(), usedFieldNames, fieldSeq);
@@ -165,6 +172,94 @@ public class PdfComposerService {
             case SIGNATURE -> createSignatureField(document, form, page, canvas, font, item, fieldName, controlRect,
                     fontSize);
             default -> {
+            }
+        }
+    }
+
+    private void renderTableBlock(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas, PdfFont font,
+            float x, float pdfY, float width, float height, ControlItem item, Set<String> usedFieldNames,
+            int[] fieldSeq) {
+        float borderW = clamp(finiteOr(item.borderWidth(), 0.75f), 0f, 4f);
+        if (borderW > 0f) {
+            canvas.saveState()
+                    .setStrokeColor(INK_PRIMARY)
+                    .setLineWidth(borderW)
+                    .rectangle(x, pdfY, width, height)
+                    .stroke()
+                    .restoreState();
+        }
+
+        List<BlockText> texts = item.blockTexts();
+        if (texts != null) {
+            int limit = Math.min(texts.size(), 200);
+            for (int i = 0; i < limit; i++) {
+                BlockText bt = texts.get(i);
+                if (bt == null || bt.text() == null || bt.text().isBlank()) {
+                    continue;
+                }
+                float tw = clamp(bt.width(), 4f, width);
+                float th = clamp(bt.height(), 6f, height);
+                float tx = clamp(bt.x(), 0f, Math.max(0f, width - tw));
+                float ty = clamp(bt.y(), 0f, Math.max(0f, height - th));
+                float tPdfY = pdfY + height - ty - th;
+                float fSize = clamp(bt.fontSize(), 6f, 48f);
+                TextAlign tAlign = bt.align() == null ? TextAlign.LEFT : bt.align();
+                drawAlignedText(canvas, font, fSize, bt.bold(), INK_PRIMARY, x + tx, tPdfY, tw, th, bt.text().trim(),
+                        tAlign);
+            }
+        }
+
+        List<BlockField> fields = item.blockFields();
+        if (fields != null) {
+            int limit = Math.min(fields.size(), 60);
+            for (int i = 0; i < limit; i++) {
+                BlockField bf = fields.get(i);
+                if (bf == null || bf.kind() == null || bf.kind() == ControlKind.TABLE_BLOCK) {
+                    continue;
+                }
+                float fw = clamp(bf.width(), 8f, width);
+                float fh = clamp(bf.height(), 8f, height);
+                float fx = clamp(bf.x(), 0f, Math.max(0f, width - fw));
+                float fy = clamp(bf.y(), 0f, Math.max(0f, height - fh));
+                float fPdfY = pdfY + height - fy - fh;
+                Rectangle rect = new Rectangle(x + fx, fPdfY, fw, fh);
+                float fSize = clamp(finiteOr(bf.fontSize(), 10.5f), 6f, 48f);
+                String fieldName = uniqueFieldName(bf.name(), bf.kind(), usedFieldNames, fieldSeq);
+                ControlItem subItem = new ControlItem(
+                        fieldName,
+                        bf.label(),
+                        bf.kind(),
+                        x + fx,
+                        fy,
+                        fw,
+                        fh,
+                        bf.defaultValue(),
+                        false,
+                        false,
+                        null,
+                        fSize,
+                        false,
+                        TextAlign.LEFT,
+                        LabelPosition.NONE,
+                        null,
+                        null,
+                        null,
+                        bf.placeholder(),
+                        null,
+                        null,
+                        null);
+                switch (bf.kind()) {
+                    case TEXT, TEXTAREA, DATE -> createTextField(document, form, page, font, subItem, fieldName, rect,
+                            fSize, TextAlign.LEFT);
+                    case CHECKBOX -> createCheckboxField(document, form, page, canvas, font, subItem, fieldName, rect,
+                            fSize);
+                    case RADIO -> createRadioField(document, form, page, canvas, font, subItem, fieldName, rect, fSize);
+                    case SELECT -> createSelectField(document, form, page, font, subItem, fieldName, rect, fSize);
+                    case SIGNATURE -> createSignatureField(document, form, page, canvas, font, subItem, fieldName, rect,
+                            fSize);
+                    default -> {
+                    }
+                }
             }
         }
     }
@@ -445,7 +540,15 @@ public class PdfComposerService {
                 throw ApiProblem.badRequest("Each page dimension must be between 100 and 2000 pt.");
             }
             if (page.items() != null) {
-                total += page.items().size();
+                for (ControlItem item : page.items()) {
+                    if (item == null) {
+                        continue;
+                    }
+                    total += 1;
+                    if (item.kind() == ControlKind.TABLE_BLOCK && item.blockFields() != null) {
+                        total += item.blockFields().size();
+                    }
+                }
                 if (total > MAX_CONTROLS) {
                     throw ApiProblem.badRequest("Composed PDF supports at most " + MAX_CONTROLS + " controls.");
                 }

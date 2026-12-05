@@ -4,19 +4,28 @@ import { computed, ref, useTemplateRef, watch } from "vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { CONTROL_KIND_META } from "./presets";
-import type { ParsedPdfControl, ParsedPdfTemplate, ParseSource, ProjectFolder } from "./types";
+import type {
+  ParsedPdfControl,
+  ParsedPdfTemplate,
+  ParseMode,
+  ParseSource,
+  ProjectFolder,
+} from "./types";
 
 const props = defineProps<{
   open: boolean;
   template: ParsedPdfTemplate | null;
   folders: ProjectFolder[];
   activeFolderId: string;
+  parseMode: ParseMode;
+  reparsing?: boolean;
 }>();
 
 const emit = defineEmits<{
   close: [];
   "create-folder": [name: string];
   "use-background-only": [];
+  "change-mode": [mode: ParseMode];
   save: [
     payload: {
       folderId: string;
@@ -39,6 +48,7 @@ const SOURCE_META: Record<ParseSource, { label: string; tone: "ok" | "warn" }> =
   ACROFORM: { label: "标准 AcroForm", tone: "ok" },
   XFA: { label: "XFA 表单", tone: "ok" },
   LAYOUT_INFERRED: { label: "版面智能拆解", tone: "ok" },
+  TABLE_CELLS: { label: "表格框线拆分", tone: "ok" },
   IMAGE_ONLY: { label: "纯图形 / 扫描件", tone: "warn" },
 };
 
@@ -60,6 +70,14 @@ watch(
     } else if (el.open) {
       el.close();
     }
+  },
+);
+
+watch(
+  () => props.template,
+  (tpl) => {
+    selectedIds.value = new Set((tpl?.controls ?? []).map((item) => item.tempId));
+    attachBackground.value = tpl?.source === "LAYOUT_INFERRED";
   },
 );
 
@@ -174,6 +192,50 @@ function handleClose() {
       </div>
 
       <div
+        class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/50 px-6 py-2.5"
+      >
+        <div class="flex items-center gap-2">
+          <span class="text-[12px] font-medium text-muted-foreground">拆分模式</span>
+          <div class="inline-flex rounded-sm border border-input bg-card p-0.5">
+            <button
+              type="button"
+              :disabled="reparsing"
+              :class="[
+                'rounded-xs px-2.5 py-1 text-[12px] transition-colors disabled:opacity-60',
+                parseMode === 'AUTO'
+                  ? 'bg-primary text-primary-foreground font-medium'
+                  : 'text-foreground hover:bg-muted',
+              ]"
+              @click="parseMode !== 'AUTO' && emit('change-mode', 'AUTO')"
+            >
+              智能字段拆分
+            </button>
+            <button
+              type="button"
+              :disabled="reparsing"
+              :class="[
+                'rounded-xs px-2.5 py-1 text-[12px] transition-colors disabled:opacity-60',
+                parseMode === 'TABLE_CELLS'
+                  ? 'bg-primary text-primary-foreground font-medium'
+                  : 'text-foreground hover:bg-muted',
+              ]"
+              @click="parseMode !== 'TABLE_CELLS' && emit('change-mode', 'TABLE_CELLS')"
+            >
+              按表格框线拆分
+            </button>
+          </div>
+        </div>
+        <span v-if="reparsing" class="text-[12px] text-primary">正在重新拆解…</span>
+        <span v-else class="text-[11px] text-muted-foreground">
+          {{
+            parseMode === "TABLE_CELLS"
+              ? "按闭合表格框线拆为整体区块，保留格内文字与填写项"
+              : "逐个拆解表单域、复选框与下划线字段"
+          }}
+        </span>
+      </div>
+
+      <div
         v-if="template.notice"
         class="border-b border-border bg-primary/[0.04] px-6 py-2 text-[12px] text-foreground/85"
       >
@@ -244,14 +306,30 @@ function handleClose() {
           </div>
           <div class="space-y-1">
             <p class="text-[15px] font-semibold text-foreground">
-              该 PDF 为纯图片扫描件或未含可拆分文本/线条
+              {{
+                template.source === "TABLE_CELLS"
+                  ? "未检测到闭合表格框线"
+                  : "该 PDF 为纯图片扫描件或未含可拆分文本/线条"
+              }}
             </p>
             <p class="max-w-lg text-[12px] leading-relaxed text-muted-foreground">
-              可以将此 PDF 的
-              {{ template.pageCount }}
-              个页面按原尺寸直接铺为画布参考底图（仅驻留当前页面内存，不写入磁盘），对照底图拖放预设控件即可完成复刻并存入项目文件夹。
+              {{
+                template.source === "TABLE_CELLS"
+                  ? "当前页面未形成闭合的矢量表格框线，可切换回「智能字段拆分」，或将页面按原尺寸载入为画布参考底图。"
+                  : `可以将此 PDF 的 ${template.pageCount} 个页面按原尺寸直接铺为画布参考底图（仅驻留当前页面内存，不写入磁盘），对照底图拖放预设控件即可完成复刻并存入项目文件夹。`
+              }}
             </p>
           </div>
+          <Button
+            v-if="template.source === 'TABLE_CELLS'"
+            type="button"
+            variant="outline"
+            size="xs"
+            :disabled="reparsing"
+            @click="emit('change-mode', 'AUTO')"
+          >
+            切换回「智能字段拆分」
+          </Button>
         </div>
 
         <template v-else>
@@ -304,7 +382,13 @@ function handleClose() {
                   </div>
                   <p class="truncate font-mono text-[11px] text-muted-foreground">
                     字段名: {{ item.name }}
-                    <span v-if="item.options?.length"> · {{ item.options.length }} 个选项</span>
+                    <span v-if="item.kind === 'TABLE_BLOCK'">
+                      · 含 {{ item.blockTexts?.length ?? 0 }} 段文字 ·
+                      {{ item.blockFields?.length ?? 0 }} 个填报项
+                    </span>
+                    <span v-else-if="item.options?.length">
+                      · {{ item.options.length }} 个选项
+                    </span>
                   </p>
                 </div>
 

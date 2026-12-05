@@ -1,4 +1,4 @@
-import type { ComposeExportRequest, ParsedPdfTemplate } from "./types";
+import type { ComposeExportRequest, ParseMode, ParsedPdfTemplate } from "./types";
 
 interface ApiProblemPayload {
   code?: string;
@@ -47,9 +47,11 @@ function buildProblemError(problem: ApiProblemPayload, status: number, fallback:
 export async function parsePdfTemplateOnServer(
   bytes: Uint8Array,
   filename: string,
+  mode: ParseMode = "AUTO",
 ): Promise<ParsedPdfTemplate> {
   const form = new FormData();
   form.append("file", new Blob([bytes as BlobPart], { type: "application/pdf" }), filename);
+  form.append("mode", mode);
 
   const response = await fetch("/api/v1/composer/parse", {
     method: "POST",

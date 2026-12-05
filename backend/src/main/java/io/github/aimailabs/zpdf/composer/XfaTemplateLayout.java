@@ -181,7 +181,10 @@ final class XfaTemplateLayout {
                 labelPos == LabelPosition.LEFT ? Math.min(80f, round1(w * 0.35f)) : null,
                 options,
                 null,
-                kind == ControlKind.SIGNATURE ? "签章处" : null));
+                kind == ControlKind.SIGNATURE ? "签章处" : null,
+                null,
+                null,
+                null));
     }
 
     private void addXfaExclGroup(Element group, float rawX, float rawY, float w, float h) {
@@ -225,6 +228,9 @@ final class XfaTemplateLayout {
                 caption.isEmpty() ? null : 64f,
                 options,
                 "horizontal",
+                null,
+                null,
+                null,
                 null));
     }
 
@@ -253,6 +259,9 @@ final class XfaTemplateLayout {
                     false,
                     TextAlign.LEFT,
                     LabelPosition.NONE,
+                    null,
+                    null,
+                    null,
                     null,
                     null,
                     null,
@@ -286,6 +295,9 @@ final class XfaTemplateLayout {
                     bold,
                     fontSize >= 15f ? TextAlign.CENTER : TextAlign.LEFT,
                     LabelPosition.NONE,
+                    null,
+                    null,
+                    null,
                     null,
                     null,
                     null,

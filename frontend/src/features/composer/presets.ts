@@ -67,6 +67,12 @@ export const CONTROL_KIND_META: Record<ControlKind, ControlKindMeta> = {
     badgeClass:
       "bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-500/15 dark:text-zinc-200 dark:border-zinc-400/30",
   },
+  TABLE_BLOCK: {
+    label: "表格区块",
+    shortLabel: "区块",
+    badgeClass:
+      "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-200 dark:border-orange-400/30",
+  },
 };
 
 export interface PresetControlDefinition {

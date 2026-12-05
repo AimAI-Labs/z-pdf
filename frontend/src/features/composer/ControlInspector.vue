@@ -3,7 +3,14 @@ import { BookmarkPlus, Copy, Layers, Plus, Trash2 } from "@lucide/vue";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { CONTROL_KIND_META } from "./presets";
-import type { CanvasControl, ControlOption, LabelPosition, TextAlign } from "./types";
+import type {
+  BlockField,
+  BlockText,
+  CanvasControl,
+  ControlOption,
+  LabelPosition,
+  TextAlign,
+} from "./types";
 
 const props = defineProps<{
   item: CanvasControl | null;
@@ -28,7 +35,8 @@ const supportsLabelLayout = computed(
     props.item &&
     props.item.kind !== "LABEL" &&
     props.item.kind !== "DIVIDER" &&
-    props.item.kind !== "CHECKBOX",
+    props.item.kind !== "CHECKBOX" &&
+    props.item.kind !== "TABLE_BLOCK",
 );
 
 function updateNumber(
@@ -90,6 +98,43 @@ function removeOption(index: number) {
     options: current.filter((_, idx) => idx !== index),
   });
 }
+
+function updateBorderWidth(raw: string) {
+  if (!props.item) return;
+  const num = Number.parseFloat(raw);
+  if (!Number.isFinite(num)) return;
+  emit("update", props.item.instanceId, { borderWidth: Math.max(0, Math.min(num, 4)) });
+}
+
+function updateBlockText(index: number, patch: Partial<BlockText>) {
+  if (!props.item) return;
+  const next = (props.item.blockTexts ?? []).map((bt, idx) =>
+    idx === index ? { ...bt, ...patch } : { ...bt },
+  );
+  emit("update", props.item.instanceId, { blockTexts: next });
+}
+
+function removeBlockText(index: number) {
+  if (!props.item) return;
+  emit("update", props.item.instanceId, {
+    blockTexts: (props.item.blockTexts ?? []).filter((_, idx) => idx !== index),
+  });
+}
+
+function updateBlockField(index: number, patch: Partial<BlockField>) {
+  if (!props.item) return;
+  const next = (props.item.blockFields ?? []).map((bf, idx) =>
+    idx === index ? { ...bf, ...patch } : { ...bf },
+  );
+  emit("update", props.item.instanceId, { blockFields: next });
+}
+
+function removeBlockField(index: number) {
+  if (!props.item) return;
+  emit("update", props.item.instanceId, {
+    blockFields: (props.item.blockFields ?? []).filter((_, idx) => idx !== index),
+  });
+}
 </script>
 
 <template>
@@ -138,7 +183,10 @@ function removeOption(index: number) {
             />
           </div>
 
-          <div v-if="item.kind !== 'LABEL' && item.kind !== 'DIVIDER'" class="space-y-1">
+          <div
+            v-if="item.kind !== 'LABEL' && item.kind !== 'DIVIDER' && item.kind !== 'TABLE_BLOCK'"
+            class="space-y-1"
+          >
             <label for="insp-name" class="block text-[12px] font-medium text-foreground">
               AcroForm 字段名
             </label>
@@ -246,9 +294,118 @@ function removeOption(index: number) {
           </div>
         </section>
 
+        <!-- 表格区块专属属性 -->
+        <section
+          v-if="item.kind === 'TABLE_BLOCK'"
+          class="space-y-4 border-t border-foreground/[0.06] pt-4"
+        >
+          <div class="space-y-1">
+            <label for="insp-border-w" class="block text-[12px] font-medium text-foreground">
+              外边框线宽 (pt)
+            </label>
+            <input
+              id="insp-border-w"
+              :value="item.borderWidth ?? 0.75"
+              type="number"
+              min="0"
+              max="4"
+              step="0.25"
+              class="h-8 w-full rounded-sm border border-input bg-background px-2.5 text-[12px] tabular-nums focus-visible:outline-2 focus-visible:outline-ring"
+              @change="updateBorderWidth(($event.target as HTMLInputElement).value)"
+            />
+          </div>
+
+          <div class="space-y-2">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              格内静态文字 ({{ item.blockTexts?.length ?? 0 }})
+            </h3>
+            <p v-if="!item.blockTexts?.length" class="text-[12px] text-muted-foreground">
+              当前区块暂无静态文本。
+            </p>
+            <div v-else class="space-y-1.5">
+              <div
+                v-for="(bt, idx) in item.blockTexts"
+                :key="idx"
+                class="flex items-center gap-1.5"
+              >
+                <input
+                  :value="bt.text"
+                  type="text"
+                  aria-label="格内文字内容"
+                  class="h-7 min-w-0 flex-1 rounded-sm border border-input bg-background px-2 text-[12px]"
+                  @input="updateBlockText(idx, { text: ($event.target as HTMLInputElement).value })"
+                />
+                <button
+                  type="button"
+                  class="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  aria-label="删除此行文字"
+                  @click="removeBlockText(idx)"
+                >
+                  <Trash2 class="size-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              格内填报项 ({{ item.blockFields?.length ?? 0 }})
+            </h3>
+            <p v-if="!item.blockFields?.length" class="text-[12px] text-muted-foreground">
+              当前区块暂无交互填报项。
+            </p>
+            <div v-else class="space-y-2">
+              <div
+                v-for="(bf, idx) in item.blockFields"
+                :key="idx"
+                class="space-y-1.5 rounded-sm border border-border bg-background/60 p-2"
+              >
+                <div class="flex items-center justify-between gap-1.5">
+                  <span
+                    :class="[
+                      'inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] font-medium',
+                      CONTROL_KIND_META[bf.kind].badgeClass,
+                    ]"
+                  >
+                    {{ CONTROL_KIND_META[bf.kind].shortLabel }}
+                  </span>
+                  <button
+                    type="button"
+                    class="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    aria-label="删除填报项"
+                    @click="removeBlockField(idx)"
+                  >
+                    <Trash2 class="size-3" />
+                  </button>
+                </div>
+                <input
+                  :value="bf.label"
+                  type="text"
+                  aria-label="填报项标签"
+                  placeholder="显示标签"
+                  class="h-7 w-full rounded-sm border border-input bg-background px-2 text-[12px]"
+                  @input="
+                    updateBlockField(idx, { label: ($event.target as HTMLInputElement).value })
+                  "
+                />
+                <input
+                  :value="bf.name"
+                  type="text"
+                  aria-label="填报项字段名"
+                  placeholder="AcroForm 字段名"
+                  class="h-7 w-full rounded-sm border border-input bg-background px-2 font-mono text-[11px]"
+                  @input="
+                    updateBlockField(idx, { name: ($event.target as HTMLInputElement).value })
+                  "
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- 内容、样式与校验 -->
         <section
-          v-if="item.kind !== 'DIVIDER'"
+          v-else-if="item.kind !== 'DIVIDER'"
           class="space-y-3 border-t border-foreground/[0.06] pt-4"
         >
           <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

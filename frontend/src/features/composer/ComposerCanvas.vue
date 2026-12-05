@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import { CONTROL_KIND_META } from "./presets";
-import type { CanvasControl } from "./types";
+import type { BlockField, BlockText, CanvasControl } from "./types";
 
 const props = defineProps<{
   pageWidth: number;
@@ -85,6 +85,38 @@ function displayFontSize(item: CanvasControl, fallback: number): number {
     return Math.max(6, Math.min(48, Math.round(item.height * 0.65 * 10) / 10));
   }
   return Math.max(6, Math.min(48, Math.round(raw * 10) / 10));
+}
+
+function blockTextStyle(bt: BlockText) {
+  const fontSize = Math.max(6, Math.min(48, Math.round((bt.fontSize || 10.5) * 10) / 10));
+  return {
+    left: `${bt.x * props.zoom}px`,
+    top: `${bt.y * props.zoom}px`,
+    width: `${bt.width * props.zoom}px`,
+    height: `${bt.height * props.zoom}px`,
+    fontSize: `${fontSize * props.zoom}px`,
+    fontWeight: bt.bold ? 600 : 400,
+    justifyContent:
+      bt.align === "CENTER" ? "center" : bt.align === "RIGHT" ? "flex-end" : "flex-start",
+  };
+}
+
+function blockFieldStyle(bf: BlockField) {
+  const fontSize = Math.max(6, Math.min(48, Math.round((bf.fontSize || 10.5) * 10) / 10));
+  return {
+    left: `${bf.x * props.zoom}px`,
+    top: `${bf.y * props.zoom}px`,
+    width: `${bf.width * props.zoom}px`,
+    height: `${bf.height * props.zoom}px`,
+    fontSize: `${fontSize * props.zoom}px`,
+  };
+}
+
+function blockFieldPlaceholder(bf: BlockField): string {
+  if (typeof bf.defaultValue === "string" && bf.defaultValue) {
+    return bf.defaultValue;
+  }
+  return bf.placeholder || bf.label || (bf.kind === "DATE" ? "YYYY-MM-DD" : "");
 }
 
 function textFieldPreviewText(item: CanvasControl): string {
@@ -323,6 +355,78 @@ onBeforeUnmount(() => {
           <!-- 水平分隔线 -->
           <div v-else-if="item.kind === 'DIVIDER'" class="flex h-full w-full items-center">
             <div class="h-px w-full bg-[#d2d2d7]" />
+          </div>
+
+          <!-- 表格框线复合区块 -->
+          <div
+            v-else-if="item.kind === 'TABLE_BLOCK'"
+            class="relative h-full w-full overflow-hidden bg-white/95 box-border"
+            :style="{
+              border:
+                (item.borderWidth ?? 0.75) > 0
+                  ? `${Math.max(0.75, (item.borderWidth ?? 0.75) * zoom)}px solid #333333`
+                  : '1px dashed #d2d2d7',
+            }"
+          >
+            <div
+              v-for="(bt, idx) in item.blockTexts ?? []"
+              :key="`bt-${idx}`"
+              :style="blockTextStyle(bt)"
+              class="pointer-events-none absolute flex items-center overflow-hidden text-[#1d1d1f]"
+            >
+              <span class="truncate">{{ bt.text }}</span>
+            </div>
+
+            <div
+              v-for="(bf, idx) in item.blockFields ?? []"
+              :key="`bf-${idx}`"
+              :style="blockFieldStyle(bf)"
+              class="pointer-events-none absolute overflow-hidden"
+            >
+              <div
+                v-if="bf.kind === 'CHECKBOX'"
+                class="flex h-full w-full items-center gap-1 px-0.5 text-[#1d1d1f]"
+              >
+                <span
+                  class="flex shrink-0 items-center justify-center rounded-[2px] border border-[#b8b8bf] bg-[#fafafc]/90"
+                  :style="{
+                    width: `${Math.min(12, bf.height) * zoom}px`,
+                    height: `${Math.min(12, bf.height) * zoom}px`,
+                  }"
+                >
+                  <span v-if="bf.defaultValue === true" class="text-[9px] font-bold text-primary">
+                    ✓
+                  </span>
+                </span>
+                <span class="truncate">{{ bf.placeholder || bf.label }}</span>
+              </div>
+
+              <div
+                v-else-if="bf.kind === 'SIGNATURE'"
+                class="flex h-full w-full items-center justify-center rounded-[2px] border border-dashed border-[#0066cc] bg-[#f5f9ff]/85 px-1 text-[#6e6e73]"
+              >
+                <span class="truncate">{{ bf.placeholder || bf.label || "签章处" }}</span>
+              </div>
+
+              <div
+                v-else
+                :class="[
+                  'flex h-full w-full rounded-[2px] border border-[#d2d2d7] bg-[#fafafc]/85 px-1',
+                  bf.kind === 'TEXTAREA' ? 'items-start py-0.5' : 'items-center',
+                ]"
+              >
+                <span
+                  :class="[
+                    'truncate w-full',
+                    typeof bf.defaultValue === 'string' && bf.defaultValue
+                      ? 'text-[#1d1d1f]'
+                      : 'text-[#9e9ea6]',
+                  ]"
+                >
+                  {{ blockFieldPlaceholder(bf) }}
+                </span>
+              </div>
+            </div>
           </div>
 
           <!-- 交互表单控件预览 -->

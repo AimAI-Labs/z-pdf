@@ -183,6 +183,9 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                         null,
                         opts,
                         "horizontal",
+                        null,
+                        null,
+                        null,
                         null));
             } else {
                 CheckCandidate single = rowGroup.getFirst();
@@ -214,7 +217,10 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                         null,
                         null,
                         null,
-                        caption));
+                        caption,
+                        null,
+                        null,
+                        null));
             }
         }
     }
@@ -262,6 +268,9 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                     prefix.isEmpty() ? null : Math.min(90f, Math.max(36f, round1(fieldX - span.x()))),
                     null,
                     null,
+                    null,
+                    null,
+                    null,
                     null));
         }
 
@@ -306,7 +315,10 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                     null,
                     null,
                     null,
-                    kind == ControlKind.SIGNATURE ? "签章处" : null));
+                    kind == ControlKind.SIGNATURE ? "签章处" : null,
+                    null,
+                    null,
+                    null));
         }
     }
 
@@ -343,6 +355,9 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                     span.bold() || span.fontSize() >= 14f,
                     centered ? TextAlign.CENTER : TextAlign.LEFT,
                     LabelPosition.NONE,
+                    null,
+                    null,
+                    null,
                     null,
                     null,
                     null,
@@ -403,7 +418,10 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                     null,
                     null,
                     null,
-                    kind == ControlKind.SIGNATURE ? "签章处" : null));
+                    kind == ControlKind.SIGNATURE ? "签章处" : null,
+                    null,
+                    null,
+                    null));
         }
     }
 

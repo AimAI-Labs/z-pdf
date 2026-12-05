@@ -65,6 +65,7 @@ import type {
   ControlKind,
   ParsedPdfControl,
   ParsedPdfTemplate,
+  ParseMode,
   ProjectFolder,
   SavedControl,
 } from "./types";
@@ -90,6 +91,9 @@ const busyParsing = ref(false);
 const busyExporting = ref(false);
 
 const pendingImportBytes = shallowRef<Uint8Array | null>(null);
+const pendingImportFilename = ref("");
+const parseMode = ref<ParseMode>("AUTO");
+const reparsingMode = ref(false);
 const pageBackgroundUrls = ref<string[]>([]);
 const showBackground = ref(true);
 
@@ -300,9 +304,11 @@ async function importPdfFile(file: File) {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     pendingImportBytes.value = bytes;
+    pendingImportFilename.value = file.name;
+    parseMode.value = "AUTO";
     let result: ParsedPdfTemplate;
     try {
-      result = await parsePdfTemplateOnServer(bytes, file.name);
+      result = await parsePdfTemplateOnServer(bytes, file.name, "AUTO");
     } catch {
       result = await parsePdfTemplate(bytes, file.name);
     }
@@ -310,11 +316,44 @@ async function importPdfFile(file: File) {
     importDialogOpen.value = true;
   } catch (err: unknown) {
     pendingImportBytes.value = null;
+    pendingImportFilename.value = "";
     toast.error(
       err instanceof Error ? err.message : "解析 PDF 模板失败，请确认文件未损坏且未加密。",
     );
   } finally {
     busyParsing.value = false;
+  }
+}
+
+async function handleChangeParseMode(mode: ParseMode) {
+  const bytes = pendingImportBytes.value;
+  if (!bytes || reparsingMode.value) return;
+  reparsingMode.value = true;
+  const filename = pendingImportFilename.value || parsedTemplate.value?.filename || "template.pdf";
+  try {
+    const result = await parsePdfTemplateOnServer(bytes, filename, mode);
+    parseMode.value = mode;
+    parsedTemplate.value = result;
+  } catch (err: unknown) {
+    if (mode === "AUTO") {
+      try {
+        const fallback = await parsePdfTemplate(bytes, filename);
+        parseMode.value = "AUTO";
+        parsedTemplate.value = fallback;
+        return;
+      } catch {
+        // 交由下方统一报错
+      }
+    }
+    toast.error(
+      err instanceof Error
+        ? err.message
+        : mode === "TABLE_CELLS"
+          ? "按表格框线拆分需要后端解析服务可用，请检查连接后重试。"
+          : "切换解析模式失败。",
+    );
+  } finally {
+    reparsingMode.value = false;
   }
 }
 
@@ -364,6 +403,9 @@ function parsedToSavedPayload(folderId: string, templateName: string, item: Pars
     options: item.options ? item.options.map((o) => ({ ...o })) : undefined,
     radioDirection: item.radioDirection,
     placeholder: item.placeholder,
+    borderWidth: item.borderWidth,
+    blockTexts: item.blockTexts ? item.blockTexts.map((t) => ({ ...t })) : undefined,
+    blockFields: item.blockFields ? item.blockFields.map((f) => ({ ...f })) : undefined,
     sourceTemplate: templateName,
   };
 }
@@ -513,6 +555,9 @@ function createCanvasInstanceFromSaved(
     options: ctrl.options ? ctrl.options.map((o) => ({ ...o })) : undefined,
     radioDirection: ctrl.radioDirection,
     placeholder: ctrl.placeholder,
+    borderWidth: ctrl.borderWidth,
+    blockTexts: ctrl.blockTexts ? ctrl.blockTexts.map((t) => ({ ...t })) : undefined,
+    blockFields: ctrl.blockFields ? ctrl.blockFields.map((f) => ({ ...f })) : undefined,
   };
 }
 
@@ -636,6 +681,9 @@ async function saveCanvasItemToFolder(item: CanvasControl) {
       options: item.options?.map((o) => ({ ...o })),
       radioDirection: item.radioDirection,
       placeholder: item.placeholder,
+      borderWidth: item.borderWidth,
+      blockTexts: item.blockTexts?.map((t) => ({ ...t })),
+      blockFields: item.blockFields?.map((f) => ({ ...f })),
       sourceTemplate: "画布自定义",
     });
     await refreshLibrary(activeFolderId.value);
@@ -1344,9 +1392,12 @@ function closeConfirm(accept: boolean) {
       :template="parsedTemplate"
       :folders="folders"
       :active-folder-id="activeFolderId"
+      :parse-mode="parseMode"
+      :reparsing="reparsingMode"
       @close="importDialogOpen = false"
       @create-folder="handleInlineCreateFolder"
       @use-background-only="handleImportUseBackgroundOnly"
+      @change-mode="handleChangeParseMode"
       @save="handleImportSave"
     />
 
