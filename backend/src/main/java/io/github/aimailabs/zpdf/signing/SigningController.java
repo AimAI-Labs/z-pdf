@@ -2,7 +2,6 @@ package io.github.aimailabs.zpdf.signing;
 
 import java.io.IOException;
 import java.net.URI;
-import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
@@ -29,28 +28,28 @@ class SigningController {
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<SigningService.View> submit(@PathVariable UUID documentId, Principal principal,
+    ResponseEntity<SigningService.View> submit(@PathVariable UUID documentId,
             @RequestHeader("Idempotency-Key") String key, @RequestBody SigningService.Create input,
             HttpServletRequest request) throws IOException {
-        var created = service.create(documentId, principal.getName(), key, input, ApiRequest.traceId(request));
+        var created = service.create(documentId, key, input, ApiRequest.traceId(request));
         return ResponseEntity.status(created.replay() ? HttpStatus.OK : HttpStatus.ACCEPTED)
                 .location(URI.create("/api/v1/documents/" + documentId + "/sign-requests/" + created.view().requestId()))
                 .body(created.view());
     }
 
     @GetMapping
-    List<SigningService.View> list(@PathVariable UUID documentId, Principal principal) {
-        return service.recent(documentId, principal.getName());
+    List<SigningService.View> list(@PathVariable UUID documentId) {
+        return service.recent(documentId);
     }
 
     @GetMapping("/{requestId}")
-    SigningService.View get(@PathVariable UUID documentId, @PathVariable UUID requestId, Principal principal) {
-        return service.get(documentId, requestId, principal.getName());
+    SigningService.View get(@PathVariable UUID documentId, @PathVariable UUID requestId) {
+        return service.get(documentId, requestId);
     }
 
     @PostMapping(value = "/{requestId}/review", consumes = MediaType.APPLICATION_JSON_VALUE)
-    SigningService.View review(@PathVariable UUID documentId, @PathVariable UUID requestId, Principal principal,
+    SigningService.View review(@PathVariable UUID documentId, @PathVariable UUID requestId,
             @RequestBody SigningService.Review input, HttpServletRequest request) {
-        return service.review(documentId, requestId, principal.getName(), input, ApiRequest.traceId(request));
+        return service.review(documentId, requestId, input, ApiRequest.traceId(request));
     }
 }

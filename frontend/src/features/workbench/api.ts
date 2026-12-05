@@ -39,15 +39,8 @@ export interface SigningAttempt {
   placement?: SignaturePlacement;
 }
 
-export interface Session {
-  username: string;
-  csrfHeader: string;
-  csrfToken: string;
-}
-
 export interface Health {
   features: { writeEnabled: boolean; signingEnabled: boolean };
-  identityMode: "OIDC" | "LOCAL" | "UNCONFIGURED";
 }
 
 export interface Page<T> {
@@ -124,15 +117,7 @@ export function pagePath(path: string, cursor?: string | null, status?: string) 
   return query.size ? `${path}?${query}` : path;
 }
 
-export function writeHeaders(session: Session, json = true) {
-  const headers = new Headers({ [session.csrfHeader]: session.csrfToken });
-  if (json) headers.set("Content-Type", "application/json");
-  return headers;
-}
-
 const messages: Record<string, string> = {
-  UNAUTHENTICATED: "请先登录。",
-  FORBIDDEN: "你的账号没有此操作权限，或会话已失效。",
   NOT_FOUND: "文档或版本不可用。",
   PDF_TOO_LARGE: "PDF 超过允许的文件大小。",
   PDF_ENCRYPTED: "暂不支持加密 PDF。",

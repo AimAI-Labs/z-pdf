@@ -29,10 +29,6 @@ public final class ApiProblem extends RuntimeException {
         return new ApiProblem(HttpStatus.NOT_FOUND, "NOT_FOUND", "The requested resource was not found.");
     }
 
-    public static ApiProblem forbidden() {
-        return new ApiProblem(HttpStatus.FORBIDDEN, "FORBIDDEN", "You do not have permission for this action.");
-    }
-
     public static ApiProblem unavailable() {
         return new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "DEPENDENCY_UNAVAILABLE",
                 "The resource is temporarily unavailable.");

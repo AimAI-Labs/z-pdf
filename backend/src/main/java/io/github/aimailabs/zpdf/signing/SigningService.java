@@ -41,9 +41,8 @@ class SigningService {
         this.audit = audit;
     }
 
-    Created create(UUID documentId, String actor, String key, Create input, UUID traceId) throws IOException {
-        var document = documents.current(documentId, actor, false);
-        requireSign(document);
+    Created create(UUID documentId, String key, Create input, UUID traceId) throws IOException {
+        var document = documents.current(documentId, false);
         if (key == null || !REQUEST_KEY.matcher(key).matches() || input == null || input.inputVersionId() == null) {
             throw ApiProblem.badRequest("A valid idempotency key and input version are required.");
         }
@@ -52,7 +51,7 @@ class SigningService {
         byte[] fingerprint = fingerprint(input.inputVersionId(), placement);
         var existing = requests.byKey(documentId, key);
         if (existing.isPresent()) {
-            return replay(existing.get(), actor, fingerprint);
+            return replay(existing.get(), fingerprint);
         }
 
         var gateway = configuration.activeGateway();
@@ -86,40 +85,34 @@ class SigningService {
         }
 
         return transactions.execute(status -> {
-            var locked = documents.current(documentId, actor, true);
-            requireSign(locked);
+            var locked = documents.current(documentId, true);
             var concurrent = requests.byKey(documentId, key);
             if (concurrent.isPresent()) {
-                return replay(concurrent.get(), actor, fingerprint);
+                return replay(concurrent.get(), fingerprint);
             }
             validateNew(locked, input.inputVersionId());
             var created = requests.create(UUID.randomUUID(), documentId, version.id(), version.sha256(),
-                    actor, key, fingerprint, gateway.key(), placement, traceId);
-            audit.record(documentId, version.id(), actor, AuditLog.Action.SIGN_REQUEST, AuditLog.Result.SUCCEEDED, traceId);
+                    AuditLog.DEFAULT_ACTOR, key, fingerprint, gateway.key(), placement, traceId);
+            audit.record(documentId, version.id(), AuditLog.DEFAULT_ACTOR, AuditLog.Action.SIGN_REQUEST,
+                    AuditLog.Result.SUCCEEDED, traceId);
             return new Created(view(created), false);
         });
     }
 
-    List<View> recent(UUID documentId, String actor) {
-        var document = documents.current(documentId, actor, false);
-        return requests.recent(documentId, actor, document.canVerify()).stream().map(SigningService::view).toList();
+    List<View> recent(UUID documentId) {
+        documents.current(documentId, false);
+        return requests.recent(documentId).stream().map(SigningService::view).toList();
     }
 
-    View get(UUID documentId, UUID requestId, String actor) {
-        var document = documents.current(documentId, actor, false);
+    View get(UUID documentId, UUID requestId) {
+        documents.current(documentId, false);
         var request = requests.byId(documentId, requestId).orElseThrow(ApiProblem::notFound);
-        if (!document.canVerify() && !request.actor().equals(actor)) {
-            throw ApiProblem.notFound();
-        }
         return view(request);
     }
 
-    View review(UUID documentId, UUID requestId, String actor, Review evidence, UUID traceId) {
+    View review(UUID documentId, UUID requestId, Review evidence, UUID traceId) {
         return transactions.execute(status -> {
-            var document = documents.current(documentId, actor, true);
-            if (!document.canVerify()) {
-                throw ApiProblem.forbidden();
-            }
+            documents.current(documentId, true);
             var request = requests.byId(documentId, requestId).orElseThrow(ApiProblem::notFound);
             if (evidence == null || evidence.action() == null || evidence.evidenceReference() == null
                     || !REVIEW_REFERENCE.matcher(evidence.evidenceReference()).matches()) {
@@ -131,8 +124,8 @@ class SigningService {
             if (evidence.action() == ReviewAction.RECHECK) {
                 request = requests.reschedule(request).orElseThrow(SigningService::reviewConflict);
             }
-            requests.review(requestId, actor, evidence.action().name(), evidence.evidenceReference(), traceId);
-            audit.record(documentId, request.versionId(), actor, AuditLog.Action.SIGN_REVIEW,
+            requests.review(requestId, AuditLog.DEFAULT_ACTOR, evidence.action().name(), evidence.evidenceReference(), traceId);
+            audit.record(documentId, request.versionId(), AuditLog.DEFAULT_ACTOR, AuditLog.Action.SIGN_REVIEW,
                     AuditLog.Result.UPDATED, traceId);
             return view(request);
         });
@@ -141,12 +134,6 @@ class SigningService {
     private static ApiProblem reviewConflict() {
         return new ApiProblem(HttpStatus.CONFLICT, "SIGN_REVIEW_CONFLICT",
                 "The current request state does not allow this review action.");
-    }
-
-    private static void requireSign(DocumentStore.Current document) {
-        if (!document.canSign()) {
-            throw ApiProblem.forbidden();
-        }
     }
 
     private static void validateNew(DocumentStore.Current document, UUID versionId) {
@@ -167,8 +154,8 @@ class SigningService {
         }
     }
 
-    private static Created replay(SigningRequests.Request request, String actor, byte[] fingerprint) {
-        if (!actor.equals(request.actor()) || !MessageDigest.isEqual(request.fingerprint(), fingerprint)) {
+    private static Created replay(SigningRequests.Request request, byte[] fingerprint) {
+        if (!MessageDigest.isEqual(request.fingerprint(), fingerprint)) {
             throw new ApiProblem(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT", "The request key is already in use.");
         }
         return new Created(view(request), true);

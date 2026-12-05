@@ -7,6 +7,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class AuditLog {
+    public static final String DEFAULT_ACTOR = "local";
+
     private final JdbcClient jdbc;
 
     public AuditLog(JdbcClient jdbc) {

@@ -17,9 +17,6 @@ server:
   port: 8080
 
 app:
-  dev:
-    username: dev
-    password: CHANGE_ME_DEV_PASSWORD
   storage:
     dir: ./data/pdfs
     min-free-bytes: 134217728

@@ -47,7 +47,7 @@ public class Documents {
         this.templates = templates;
     }
 
-    public DocumentView upload(String actor, String name, InputStream input, String templateKey,
+    public DocumentView upload(String name, InputStream input, String templateKey,
             String templateRevision, UUID traceId) throws IOException {
         requireWrites();
         try (PdfStorage.Staged staged = storage.stage()) {
@@ -63,18 +63,19 @@ public class Documents {
             UUID id = UUID.randomUUID();
             UUID versionId = UUID.randomUUID();
             return transactions.execute(status -> {
-                store.create(id, versionId, displayName(name), actor);
-                store.insertVersion(id, versionId, null, 1, DocumentStore.Kind.ORIGINAL, stored, metadata, template, actor);
-                audit.record(id, versionId, actor, AuditLog.Action.IMPORT, AuditLog.Result.SUCCEEDED, traceId);
-                return get(id, actor);
+                store.create(id, versionId, displayName(name), AuditLog.DEFAULT_ACTOR);
+                store.insertVersion(id, versionId, null, 1, DocumentStore.Kind.ORIGINAL, stored, metadata, template,
+                        AuditLog.DEFAULT_ACTOR);
+                audit.record(id, versionId, AuditLog.DEFAULT_ACTOR, AuditLog.Action.IMPORT, AuditLog.Result.SUCCEEDED, traceId);
+                return get(id);
             });
         }
     }
 
-    public CursorPage<DocumentView> list(String actor, String cursor, int limit, SignatureFilter status) {
+    public CursorPage<DocumentView> list(String cursor, int limit, SignatureFilter status) {
         checkLimit(limit);
         TimeCursor position = cursor == null ? null : decodeTime(cursor);
-        var items = store.list(actor, position == null ? null : position.time(), position == null ? null : position.id(),
+        var items = store.list(position == null ? null : position.time(), position == null ? null : position.id(),
                 status == null ? null : status == SignatureFilter.WITH_SIGNATURE, limit + 1);
         var page = items.subList(0, Math.min(items.size(), limit));
         String next = null;
@@ -85,13 +86,13 @@ public class Documents {
         return new CursorPage<>(page.stream().map(this::view).toList(), next);
     }
 
-    public DocumentView get(UUID documentId, String actor) {
-        return view(store.current(documentId, actor, false));
+    public DocumentView get(UUID documentId) {
+        return view(store.current(documentId, false));
     }
 
-    public CursorPage<VersionView> versions(UUID documentId, String actor, String cursor, int limit) {
+    public CursorPage<VersionView> versions(UUID documentId, String cursor, int limit) {
         checkLimit(limit);
-        store.current(documentId, actor, false);
+        store.current(documentId, false);
         Integer before = null;
         if (cursor != null) {
             try {
@@ -109,8 +110,8 @@ public class Documents {
         return new CursorPage<>(page.stream().map(Documents::view).toList(), next);
     }
 
-    public Content content(UUID documentId, UUID versionId, String actor) throws IOException {
-        var document = store.current(documentId, actor, false);
+    public Content content(UUID documentId, UUID versionId) throws IOException {
+        var document = store.current(documentId, false);
         var version = store.version(documentId, versionId);
         if (version.integrityIssue()) {
             throw ApiProblem.unavailable();
@@ -118,25 +119,23 @@ public class Documents {
         return new Content(storage.readable(version.fileKey(), version.size()), version.size(), document.name());
     }
 
-    public SignatureView signature(UUID documentId, UUID versionId, String actor, UUID traceId) throws IOException {
-        var current = store.current(documentId, actor, false);
+    public SignatureView signature(UUID documentId, UUID versionId, UUID traceId) throws IOException {
+        store.current(documentId, false);
         var version = store.version(documentId, versionId);
-        if (!current.canVerify()) {
-            throw ApiProblem.forbidden();
-        }
         if (version.integrityIssue()) {
             throw ApiProblem.unavailable();
         }
         storage.checked(version.fileKey(), version.size(), version.sha256());
         SignatureState state = version.kind() == DocumentStore.Kind.SIGNED ? SignatureState.VERIFIED
                 : version.hasSignature() ? SignatureState.SIGNATURE_DETECTED : SignatureState.UNSIGNED;
-        audit.record(documentId, versionId, actor, AuditLog.Action.VERIFY_STATUS, AuditLog.Result.SUCCEEDED, traceId);
+        audit.record(documentId, versionId, AuditLog.DEFAULT_ACTOR, AuditLog.Action.VERIFY_STATUS,
+                AuditLog.Result.SUCCEEDED, traceId);
         return new SignatureView(documentId, versionId, state,
                 state == SignatureState.VERIFIED ? version.createdAt() : null);
     }
 
-    public PdfFields.View fields(UUID documentId, UUID versionId, String actor) throws IOException {
-        var current = store.current(documentId, actor, false);
+    public PdfFields.View fields(UUID documentId, UUID versionId) throws IOException {
+        var current = store.current(documentId, false);
         var version = store.version(documentId, versionId);
         if (version.integrityIssue()) {
             throw ApiProblem.unavailable();
@@ -156,8 +155,8 @@ public class Documents {
         return new PdfFields.View(documentId, versionId, reason == null, reason, fields, warnings);
     }
 
-    public VersionView save(UUID documentId, String actor, Save request, UUID traceId) throws IOException {
-        var current = store.current(documentId, actor, false);
+    public VersionView save(UUID documentId, Save request, UUID traceId) throws IOException {
+        var current = store.current(documentId, false);
         if (request == null || request.baseVersionId() == null) {
             throw ApiProblem.badRequest("A base version is required.");
         }
@@ -184,13 +183,14 @@ public class Documents {
             confirm.run();
             var stored = staged.publish();
             return transactions.execute(status -> {
-                var locked = store.current(documentId, actor, true);
+                var locked = store.current(documentId, true);
                 checkSave(locked, request.baseVersionId());
                 UUID versionId = UUID.randomUUID();
                 store.insertVersion(documentId, versionId, base.id(), locked.nextVersionNo(),
-                        DocumentStore.Kind.EDITED, stored, metadata, base.template(), actor);
+                        DocumentStore.Kind.EDITED, stored, metadata, base.template(), AuditLog.DEFAULT_ACTOR);
                 store.advance(locked, versionId);
-                audit.record(documentId, versionId, actor, AuditLog.Action.EDIT, AuditLog.Result.SUCCEEDED, traceId);
+                audit.record(documentId, versionId, AuditLog.DEFAULT_ACTOR, AuditLog.Action.EDIT,
+                        AuditLog.Result.SUCCEEDED, traceId);
                 return view(store.version(documentId, versionId));
             });
         }
@@ -203,9 +203,6 @@ public class Documents {
     }
 
     private void checkSave(DocumentStore.Current current, UUID baseVersionId) {
-        if (!current.canEdit()) {
-            throw ApiProblem.forbidden();
-        }
         requireWrites();
         if (!baseVersionId.equals(current.version().id())) {
             throw new ApiProblem(HttpStatus.CONFLICT, "VERSION_CONFLICT", "The document has a newer version.")
@@ -235,9 +232,6 @@ public class Documents {
         }
         if (version.format() == PdfInspection.Format.XFA || version.format() == PdfInspection.Format.HYBRID_XFA) {
             return "XFA_VIEW_ONLY";
-        }
-        if (!current.canEdit()) {
-            return "FORBIDDEN";
         }
         if (!properties.features().writeEnabled()) {
             return "WRITE_DISABLED";
@@ -309,12 +303,12 @@ public class Documents {
     private DocumentView view(DocumentStore.Current document) {
         var version = view(document.version());
         var gateway = signing.activeGateway();
-        boolean canSign = document.canSign() && !document.locked() && !document.version().integrityIssue() && !version.hasSignature()
+        boolean canSign = !document.locked() && !document.version().integrityIssue() && !version.hasSignature()
                 && (version.format() == PdfInspection.Format.ACROFORM || version.format() == PdfInspection.Format.PLAIN)
                 && gateway != null;
         return new DocumentView(document.id(), version.versionId(), document.name(), document.createdAt(),
                 version.format(), version, new Capabilities(true, readOnlyReason(document, document.version()) == null,
-                        canSign, document.canVerify(), canSign && gateway.acceptsPlacement()));
+                        canSign, true, canSign && gateway.acceptsPlacement()));
     }
 
     private record TimeCursor(Instant time, UUID id) {

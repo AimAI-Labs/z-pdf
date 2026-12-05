@@ -46,15 +46,12 @@ class SigningRequests {
                 .params(documentId, id).query(SigningRequests::map).optional();
     }
 
-    List<Request> recent(UUID documentId, String actor, boolean includeOtherActors) {
+    List<Request> recent(UUID documentId) {
         return jdbc.sql("""
-                SELECT * FROM sign_request WHERE document_id = :document
-                    AND (:includeOtherActors OR actor_id = :actor)
+                SELECT * FROM sign_request WHERE document_id = ?
                 ORDER BY created_at DESC, id DESC LIMIT 20
                 """)
-                .param("document", documentId)
-                .param("includeOtherActors", includeOtherActors)
-                .param("actor", actor)
+                .param(documentId)
                 .query(SigningRequests::map).list();
     }
 

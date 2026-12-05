@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
@@ -48,12 +47,12 @@ public class DocumentController {
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    ResponseEntity<Documents.DocumentView> upload(@RequestParam MultipartFile file, Principal principal,
+    ResponseEntity<Documents.DocumentView> upload(@RequestParam MultipartFile file,
             @RequestParam(required = false) String templateKey, @RequestParam(required = false) String templateRevision,
             HttpServletRequest request) throws IOException {
         acquire(uploads);
         try (var input = file.getInputStream()) {
-            var created = documents.upload(principal.getName(), file.getOriginalFilename(), input, templateKey, templateRevision,
+            var created = documents.upload(file.getOriginalFilename(), input, templateKey, templateRevision,
                     ApiRequest.traceId(request));
             return ResponseEntity.created(URI.create("/api/v1/documents/" + created.documentId())).body(created);
         } finally {
@@ -62,50 +61,48 @@ public class DocumentController {
     }
 
     @GetMapping
-    Documents.CursorPage<Documents.DocumentView> list(Principal principal, @RequestParam(required = false) String cursor,
+    Documents.CursorPage<Documents.DocumentView> list(@RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "25") int limit,
             @RequestParam(required = false) Documents.SignatureFilter status) {
-        return documents.list(principal.getName(), cursor, limit, status);
+        return documents.list(cursor, limit, status);
     }
 
     @GetMapping("/{documentId}")
-    Documents.DocumentView detail(@PathVariable UUID documentId, Principal principal) {
-        return documents.get(documentId, principal.getName());
+    Documents.DocumentView detail(@PathVariable UUID documentId) {
+        return documents.get(documentId);
     }
 
     @GetMapping("/{documentId}/versions")
-    Documents.CursorPage<Documents.VersionView> versions(@PathVariable UUID documentId, Principal principal,
+    Documents.CursorPage<Documents.VersionView> versions(@PathVariable UUID documentId,
             @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "25") int limit) {
-        return documents.versions(documentId, principal.getName(), cursor, limit);
+        return documents.versions(documentId, cursor, limit);
     }
 
     @GetMapping("/{documentId}/versions/{versionId}/fields")
-    PdfFields.View fields(@PathVariable UUID documentId, @PathVariable UUID versionId, Principal principal)
-            throws IOException {
-        return documents.fields(documentId, versionId, principal.getName());
+    PdfFields.View fields(@PathVariable UUID documentId, @PathVariable UUID versionId) throws IOException {
+        return documents.fields(documentId, versionId);
     }
 
     @GetMapping("/{documentId}/versions/{versionId}/verification")
     Documents.SignatureView verification(@PathVariable UUID documentId, @PathVariable UUID versionId,
-            Principal principal, HttpServletRequest request) throws IOException {
-        return documents.signature(documentId, versionId, principal.getName(), ApiRequest.traceId(request));
+            HttpServletRequest request) throws IOException {
+        return documents.signature(documentId, versionId, ApiRequest.traceId(request));
     }
 
     @PostMapping(value = "/{documentId}/versions", consumes = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<Documents.VersionView> save(@PathVariable UUID documentId, Principal principal,
+    ResponseEntity<Documents.VersionView> save(@PathVariable UUID documentId,
             @RequestBody Documents.Save changes, HttpServletRequest request) throws IOException {
-        var saved = documents.save(documentId, principal.getName(), changes, ApiRequest.traceId(request));
+        var saved = documents.save(documentId, changes, ApiRequest.traceId(request));
         return ResponseEntity.created(URI.create("/api/v1/documents/" + documentId
                 + "/versions/" + saved.versionId() + "/content")).body(saved);
     }
 
     @GetMapping("/{documentId}/versions/{versionId}/content")
-    void content(@PathVariable UUID documentId, @PathVariable UUID versionId, Principal principal,
+    void content(@PathVariable UUID documentId, @PathVariable UUID versionId,
             @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader,
             @RequestParam(defaultValue = "false") boolean download, HttpServletRequest request,
             HttpServletResponse response) throws IOException {
-        String actor = principal.getName();
-        var content = documents.content(documentId, versionId, actor);
+        var content = documents.content(documentId, versionId);
         long start = 0;
         long end = content.length() - 1;
 
@@ -132,7 +129,8 @@ public class DocumentController {
         try (var input = Files.newInputStream(content.path())) {
             input.skipNBytes(start);
             if (!"HEAD".equals(request.getMethod())) {
-                audit.record(documentId, versionId, actor, download ? AuditLog.Action.DOWNLOAD : AuditLog.Action.PREVIEW,
+                audit.record(documentId, versionId, AuditLog.DEFAULT_ACTOR,
+                        download ? AuditLog.Action.DOWNLOAD : AuditLog.Action.PREVIEW,
                         AuditLog.Result.SUCCEEDED, ApiRequest.traceId(request));
             }
             if (rangeHeader != null) {

@@ -17,11 +17,6 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class DocumentStore {
-    private static final String READABLE = """
-            (d.owner_id = :actor OR EXISTS (SELECT 1 FROM document_access a
-                WHERE a.document_id = d.id AND a.subject_id = :actor AND a.permission = 'READ'))
-            """;
-
     private static final String VERSION = """
             v.*, EXISTS (SELECT 1 FROM pdf_integrity_issue i WHERE i.file_key = v.file_key) AS integrity_issue,
             (SELECT t.mapping ->> 'generatorKey' FROM template_revision t
@@ -33,17 +28,11 @@ public class DocumentStore {
             SELECT d.name, d.created_at document_created_at, d.next_version_no,
             """ + VERSION + """
                 ,
-                (d.owner_id = :actor OR EXISTS (SELECT 1 FROM document_access a
-                    WHERE a.document_id = d.id AND a.subject_id = :actor AND a.permission = 'EDIT')) AS can_edit,
-                EXISTS (SELECT 1 FROM document_access a WHERE a.document_id = d.id
-                    AND a.subject_id = :actor AND a.permission = 'SIGN') AS can_sign,
-                EXISTS (SELECT 1 FROM document_access a WHERE a.document_id = d.id
-                    AND a.subject_id = :actor AND a.permission = 'VERIFY') AS can_verify,
                 EXISTS (SELECT 1 FROM sign_request r WHERE r.document_id = d.id AND r.state IN
                     ('REQUESTED', 'DISPATCHING', 'PENDING', 'UNKNOWN', 'VERIFYING', 'QUARANTINED')) AS locked
             FROM document d JOIN document_version v ON v.document_id = d.id AND v.id = d.current_version_id
-            WHERE
-            """ + READABLE;
+            WHERE TRUE
+            """;
 
     private final JdbcClient jdbc;
 
@@ -51,17 +40,15 @@ public class DocumentStore {
         this.jdbc = jdbc;
     }
 
-    public Current current(UUID documentId, String actor, boolean lock) {
+    public Current current(UUID documentId, boolean lock) {
         if (lock) {
-            jdbc.sql("SELECT d.id FROM document d WHERE d.id = :documentId AND " + READABLE + " FOR UPDATE")
-                    .param("actor", actor)
+            jdbc.sql("SELECT d.id FROM document d WHERE d.id = :documentId FOR UPDATE")
                     .param("documentId", documentId)
                     .query(UUID.class)
                     .optional()
                     .orElseThrow(ApiProblem::notFound);
         }
         return jdbc.sql(DOCUMENT_SELECT + " AND d.id = :documentId")
-                .param("actor", actor)
                 .param("documentId", documentId)
                 .query(DocumentStore::mapCurrent)
                 .optional()
@@ -77,18 +64,13 @@ public class DocumentStore {
 
     public Current lockedSigningDocument(UUID documentId) {
         lockForSigningWorker(documentId);
-        String owner = jdbc.sql("SELECT owner_id FROM document WHERE id = ?")
-                .param(documentId)
-                .query(String.class)
-                .single();
-        return current(documentId, owner, false);
+        return current(documentId, false);
     }
 
-    public List<Current> list(String actor, Instant beforeTime, UUID beforeId, Boolean hasSignature, int limit) {
+    public List<Current> list(Instant beforeTime, UUID beforeId, Boolean hasSignature, int limit) {
         String cursor = beforeTime == null ? "" : " AND (d.created_at, d.id) < (:beforeTime, :beforeId)";
         String status = hasSignature == null ? "" : " AND v.has_signature = :hasSignature";
         var statement = jdbc.sql(DOCUMENT_SELECT + cursor + status + " ORDER BY d.created_at DESC, d.id DESC LIMIT :limit")
-                .param("actor", actor)
                 .param("limit", limit);
         if (beforeTime != null) {
             statement.param("beforeTime", beforeTime.atOffset(ZoneOffset.UTC)).param("beforeId", beforeId);
@@ -169,7 +151,6 @@ public class DocumentStore {
     private static Current mapCurrent(ResultSet row, int index) throws SQLException {
         return new Current(row.getObject("document_id", UUID.class), row.getString("name"),
                 time(row, "document_created_at"), row.getInt("next_version_no"), mapVersion(row, index),
-                row.getBoolean("can_edit"), row.getBoolean("can_sign"), row.getBoolean("can_verify"),
                 row.getBoolean("locked"));
     }
 
@@ -192,8 +173,7 @@ public class DocumentStore {
         ORIGINAL, EDITED, SIGNED
     }
 
-    public record Current(UUID id, String name, Instant createdAt, int nextVersionNo, Version version, boolean canEdit,
-            boolean canSign, boolean canVerify, boolean locked) {
+    public record Current(UUID id, String name, Instant createdAt, int nextVersionNo, Version version, boolean locked) {
     }
 
     public record Version(UUID id, int number, UUID parentId, Kind kind, UUID fileKey, byte[] sha256, long size,

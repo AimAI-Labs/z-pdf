@@ -17,8 +17,6 @@ import {
   documentPath,
   errorText,
   RequestError,
-  writeHeaders,
-  type Session,
   type SignaturePlacement,
   type SigningAttempt,
   type Version,
@@ -51,7 +49,6 @@ interface Verification {
 const props = defineProps<{
   documentId: string;
   version: Version;
-  session: Session;
   canSign: boolean;
   canReview: boolean;
   enabled: boolean;
@@ -104,12 +101,10 @@ const rejectedSubmitCodes = new Set([
   "BAD_REQUEST",
   "DOCUMENT_LOCKED",
   "DOCUMENT_READ_ONLY",
-  "FORBIDDEN",
   "IDEMPOTENCY_CONFLICT",
   "INVALID_SIGN_PLACEMENT",
   "NOT_FOUND",
   "SIGNING_DISABLED",
-  "UNAUTHENTICATED",
   "VERSION_CONFLICT",
 ]);
 
@@ -219,7 +214,7 @@ async function query(requestId?: string) {
   } catch (failure) {
     if (!lifetime.signal.aborted) {
       queryError.value = errorMessage(failure);
-      canPoll = !(failure instanceof RequestError && [401, 403, 404].includes(failure.status));
+      canPoll = !(failure instanceof RequestError && failure.status === 404);
     }
   } finally {
     querying.value = false;
@@ -241,8 +236,10 @@ async function submit() {
   emit("submitting", true);
   submitError.value = "";
   try {
-    const headers = writeHeaders(props.session);
-    headers.set("Idempotency-Key", attempt.key);
+    const headers = new Headers({
+      "Content-Type": "application/json",
+      "Idempotency-Key": attempt.key,
+    });
     const result = await api<SignRequest>(path.value, {
       method: "POST",
       headers,
@@ -294,7 +291,7 @@ async function review(event: SubmitEvent) {
       `${path.value}/${encodeURIComponent(requestId)}/review`,
       {
         method: "POST",
-        headers: writeHeaders(props.session),
+        headers: { "Content-Type": "application/json" },
         signal: lifetime.signal,
         body: JSON.stringify({ action, evidenceReference }),
       },
