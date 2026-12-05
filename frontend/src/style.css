@@ -55,6 +55,12 @@
     @apply border-border outline-ring/50;
   }
 
+  /* 页面级滚动条常驻占位：避免内容高度跨过视口时视口宽度突变，
+     进而导致 grid 列宽、TabsList 宽度与 TabsIndicator 测量值连锁重排。 */
+  html {
+    scrollbar-gutter: stable;
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
     margin: 0;

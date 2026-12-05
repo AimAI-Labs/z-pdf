@@ -24,7 +24,7 @@ const delegatedProps = computed(() => {
   >
     <TabsIndicator
       aria-hidden="true"
-      class="pointer-events-none absolute inset-y-1 left-0 z-0 rounded-md bg-card shadow-xs ring-1 ring-slate-950/5 transition-[width,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+      class="pointer-events-none absolute inset-y-1 left-0 z-0 rounded-md bg-card shadow-xs ring-1 ring-slate-950/5 transition-[transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform motion-reduce:transition-none"
       style="
         width: var(--reka-tabs-indicator-size);
         transform: translateX(var(--reka-tabs-indicator-position));
