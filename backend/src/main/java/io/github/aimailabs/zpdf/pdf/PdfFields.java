@@ -26,6 +26,8 @@ import com.itextpdf.kernel.pdf.PdfStream;
 import com.itextpdf.kernel.pdf.PdfString;
 import com.itextpdf.kernel.pdf.annot.PdfWidgetAnnotation;
 import io.github.aimailabs.zpdf.api.ApiProblem;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -33,6 +35,7 @@ import tools.jackson.databind.JsonNode;
 
 @Component
 public class PdfFields {
+    private static final Logger log = LoggerFactory.getLogger(PdfFields.class);
     private static final int MAX_TEXT = 4096;
     private static final int MAX_NAME = 512;
     private static final int MAX_OPTIONS = 200;
@@ -62,6 +65,7 @@ public class PdfFields {
                 throw ApiProblem.badRequest("Field changes must have distinct, valid field names.");
             }
         }
+        log.debug("pdf_fields action=EDIT step=VALIDATED changes={}", changes.size());
 
         var expected = new LinkedHashMap<String, Object>();
         inspection.edit(input, output, document -> {
@@ -169,6 +173,7 @@ public class PdfFields {
             }
             return PdfFontFactory.createFont(fontPath, PdfEncodings.IDENTITY_H, PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED);
         } catch (IOException | RuntimeException e) {
+            log.error("pdf_font result=FAILED reason=UNAVAILABLE type={}", e.getClass().getSimpleName(), e);
             throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "PDF_FONT_UNAVAILABLE",
                     "The configured PDF appearance font is unavailable.");
         }
@@ -198,6 +203,7 @@ public class PdfFields {
     }
 
     private static ApiProblem fieldError(String name, String code) {
+        log.warn("pdf_field result=REJECTED code={}", code);
         return new ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT, "FIELD_VALIDATION_FAILED",
                 "A field could not be saved.").with("errors", List.of(Map.of("fullName", name, "code", code)));
     }

@@ -30,6 +30,12 @@ management:
         readiness:
           include: readinessState,pdfTempWorkspace
 
+logging:
+  level:
+    io.github.aimailabs.zpdf: ${APP_LOG_LEVEL:INFO}
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId:--}] %logger{36} - %msg%n"
+
 app:
   temp:
     dir: ${APP_TEMP_DIR:}

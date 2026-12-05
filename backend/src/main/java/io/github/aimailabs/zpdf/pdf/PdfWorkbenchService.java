@@ -57,8 +57,10 @@ public class PdfWorkbenchService {
             boolean editable = reason == null;
             var capabilities = new Capabilities(editable, signing.canSign(metadata),
                     signing.canPlaceSignature(metadata), true);
-            log.info("pdf_op action=INSPECT result=SUCCEEDED traceId={} bytes={} pages={} format={} durationMs={}",
-                    traceId, captured.size(), metadata.pageCount(), metadata.format(), elapsedMs(started));
+            log.info("pdf_op action=INSPECT result=SUCCEEDED traceId={} bytes={} pages={} format={} editable={} "
+                    + "reason={} fields={} durationMs={}",
+                    traceId, captured.size(), metadata.pageCount(), metadata.format(), editable,
+                    reason == null ? "-" : reason, fieldList.size(), elapsedMs(started));
             return new InspectView(displayName(originalFilename), captured.sha256(), captured.size(),
                     metadata.pageCount(), metadata.format(), metadata.hasSignature(), editable, reason,
                     fieldList, warnings, capabilities);
@@ -87,8 +89,9 @@ public class PdfWorkbenchService {
             }
             fields.confirm(result.path(), expected);
 
-            log.info("pdf_op action=EDIT result=SUCCEEDED traceId={} bytes={} pages={} durationMs={}",
-                    traceId, result.size(), resultMeta.pageCount(), elapsedMs(started));
+            log.info("pdf_op action=EDIT result=SUCCEEDED traceId={} bytes={} pages={} changes={} durationMs={}",
+                    traceId, result.size(), resultMeta.pageCount(), changes == null ? 0 : changes.size(),
+                    elapsedMs(started));
             consumer.accept(new BinaryResult(suffixedName(originalFilename, "edited"), result.sha256(),
                     result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path())));
         }
@@ -102,8 +105,8 @@ public class PdfWorkbenchService {
             var source = sourceTemp.capture(input);
             var metadata = inspection.inspect(source.path());
             var signed = signing.sign(source, metadata, targetTemp, placement, traceId);
-            log.info("pdf_op action=SIGN result=SUCCEEDED traceId={} bytes={} pages={} durationMs={}",
-                    traceId, signed.captured().size(), signed.pageCount(), elapsedMs(started));
+            log.info("pdf_op action=SIGN result=SUCCEEDED traceId={} bytes={} pages={} placement={} durationMs={}",
+                    traceId, signed.captured().size(), signed.pageCount(), placement != null, elapsedMs(started));
             consumer.accept(new BinaryResult(suffixedName(originalFilename, "signed"), signed.captured().sha256(),
                     signed.captured().size(), signed.pageCount(), SigningService.VerificationState.VERIFIED,
                     () -> Files.newInputStream(signed.captured().path())));

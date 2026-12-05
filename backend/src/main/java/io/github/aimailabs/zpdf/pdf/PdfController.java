@@ -15,6 +15,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.Part;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -32,11 +34,13 @@ import tools.jackson.databind.ObjectMapper;
 @RestController
 @RequestMapping("/api/v1/pdf")
 public class PdfController {
+    private static final Logger log = LoggerFactory.getLogger(PdfController.class);
     private static final int MAX_JSON_PART_BYTES = 64 * 1024;
 
     private final PdfWorkbenchService service;
     private final ObjectMapper json;
     private final Semaphore transferSlots;
+    private final int transferLimit;
 
     public PdfController(PdfWorkbenchService service, ObjectMapper json, WorkbenchProperties properties) {
         this.service = service;
@@ -45,6 +49,7 @@ public class PdfController {
         if (limit < 1) {
             throw new IllegalStateException("PDF request concurrency limit must be positive");
         }
+        this.transferLimit = limit;
         this.transferSlots = new Semaphore(limit);
     }
 
@@ -116,6 +121,8 @@ public class PdfController {
 
     private void acquire() {
         if (!transferSlots.tryAcquire()) {
+            log.warn("pdf_transfer result=REJECTED reason=CONCURRENCY_LIMIT active={} limit={}",
+                    transferLimit - transferSlots.availablePermits(), transferLimit);
             throw new ApiProblem(HttpStatus.TOO_MANY_REQUESTS, "TRANSFER_BUSY",
                     "PDF transfer is busy. Try again shortly.");
         }

@@ -16,6 +16,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.stereotype.Component;
@@ -25,6 +27,7 @@ import org.springframework.stereotype.Component;
  */
 @Component("pdfTempWorkspace")
 public class PdfTempWorkspace implements HealthIndicator {
+    private static final Logger log = LoggerFactory.getLogger(PdfTempWorkspace.class);
     private static final HexFormat HEX = HexFormat.of();
     private final Path root;
     private final long maxBytes;
@@ -51,6 +54,7 @@ public class PdfTempWorkspace implements HealthIndicator {
         }
         meters.gauge("zpdf.pdf.temp.active", active, Set::size);
         meters.gauge("zpdf.pdf.temp.usable.bytes", this, PdfTempWorkspace::usableSpace);
+        log.info("pdf_temp_workspace root={} maxBytes={} reserveBytes={}", root, maxBytes, minFreeBytes);
     }
 
     public Path root() {
@@ -76,12 +80,16 @@ public class PdfTempWorkspace implements HealthIndicator {
     }
 
     public synchronized TempFile allocate() throws IOException {
-        long available = Files.getFileStore(root).getUsableSpace() - minFreeBytes;
+        long usable = Files.getFileStore(root).getUsableSpace();
+        long available = usable - minFreeBytes;
         if (available / maxBytes <= active.size()) {
+            log.warn("pdf_temp result=REJECTED reason=INSUFFICIENT_SPACE usableBytes={} reserveBytes={} active={} maxBytes={}",
+                    usable, minFreeBytes, active.size(), maxBytes);
             throw new IOException("Insufficient temporary disk space for PDF processing");
         }
         Path path = Files.createTempFile(root, "pdf-", ".tmp");
         active.add(path);
+        log.debug("pdf_temp result=ALLOCATED active={}", active.size());
         return new TempFile(path);
     }
 
@@ -131,7 +139,13 @@ public class PdfTempWorkspace implements HealthIndicator {
                         output.close();
                     }
                 } finally {
-                    Files.deleteIfExists(path);
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException e) {
+                        log.warn("pdf_temp result=CLEANUP_FAILED type={} active={}", e.getClass().getSimpleName(),
+                                active.size());
+                        throw e;
+                    }
                 }
             } finally {
                 active.remove(path);

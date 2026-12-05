@@ -27,11 +27,14 @@ import io.github.aimailabs.zpdf.api.ApiProblem;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
 public class PdfInspection {
+    private static final Logger log = LoggerFactory.getLogger(PdfInspection.class);
     private static final int MAX_FORM_NODES = 5_000;
     private static final PdfName USAGE_RIGHTS = new PdfName("UR");
     private final int maxPages;
@@ -52,6 +55,8 @@ public class PdfInspection {
         }
         meters.gauge("zpdf.pdf.processing.active", slots, semaphore -> concurrency - semaphore.availablePermits());
         processingTime = meters.timer("zpdf.pdf.processing");
+        log.info("pdf_limits maxPages={} maxConcurrentParse={} parseTimeoutNanos={}", maxPages, concurrency,
+                parseTimeNanos);
     }
 
     public enum Format {
@@ -138,20 +143,23 @@ public class PdfInspection {
                 T result = action.apply(document, () -> checkTime(deadline));
                 checkTime(deadline);
                 if (reader.hasFixedXref()) {
-                    throw invalid();
+                    throw invalidXref();
                 }
                 return result;
             } catch (RuntimeException e) {
                 if (reader.isEncrypted()) {
-                    throw encrypted();
+                    throw encryptedFailure();
                 }
                 throw e;
             }
         } catch (BadPasswordException e) {
-            throw encrypted();
+            throw encryptedFailure();
         } catch (ApiProblem e) {
             throw e;
         } catch (IOException | RuntimeException e) {
+            log.warn("pdf_parse result=FAILED reason=INVALID type={} durationMs={}", e.getClass().getSimpleName(),
+                    elapsedMs(System.nanoTime() - started));
+            log.debug("PDF parse failure detail", e);
             throw invalid();
         } finally {
             slots.release();
@@ -169,25 +177,30 @@ public class PdfInspection {
                 checkDocument(reader, document, deadline);
                 action.accept(document);
                 if (reader.hasFixedXref()) {
-                    throw invalid();
+                    throw invalidXref();
                 }
             } catch (RuntimeException e) {
                 if (reader.isEncrypted()) {
-                    throw encrypted();
+                    throw encryptedFailure();
                 }
                 throw e;
             }
             checkTime(deadline);
         } catch (BadPasswordException e) {
-            throw encrypted();
+            throw encryptedFailure();
         } catch (ApiProblem e) {
             throw e;
         } catch (RuntimeException e) {
             for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
                 if (cause instanceof IOException io) {
+                    log.warn("pdf_write result=FAILED reason=IO type={} durationMs={}", io.getClass().getSimpleName(),
+                            elapsedMs(System.nanoTime() - started));
                     throw io;
                 }
             }
+            log.warn("pdf_write result=FAILED reason=INVALID type={} durationMs={}", e.getClass().getSimpleName(),
+                    elapsedMs(System.nanoTime() - started));
+            log.debug("PDF write failure detail", e);
             throw invalid();
         } finally {
             slots.release();
@@ -197,6 +210,7 @@ public class PdfInspection {
 
     private void acquire() {
         if (!slots.tryAcquire()) {
+            log.warn("pdf_parse result=REJECTED reason=CONCURRENCY_LIMIT");
             throw new ApiProblem(HttpStatus.TOO_MANY_REQUESTS, "PROCESSING_BUSY",
                     "PDF processing is busy. Try again shortly.");
         }
@@ -232,13 +246,18 @@ public class PdfInspection {
     private void checkDocument(PdfReader reader, PdfDocument document, long deadline) {
         checkTime(deadline);
         if (reader.isEncrypted()) {
-            throw encrypted();
+            throw encryptedFailure();
         }
         int pages = document.getNumberOfPages();
-        if (pages < 1 || reader.hasRebuiltXref()) {
+        if (pages < 1) {
+            log.warn("pdf_parse result=FAILED reason=NO_PAGES");
             throw invalid();
         }
+        if (reader.hasRebuiltXref()) {
+            throw invalidXref();
+        }
         if (pages > maxPages) {
+            log.warn("pdf_parse result=FAILED reason=PAGE_LIMIT pages={} maxPages={}", pages, maxPages);
             throw new ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT, "PAGE_LIMIT", "The PDF has too many pages.");
         }
         for (int page = 1; page <= pages; page++) {
@@ -247,16 +266,34 @@ public class PdfInspection {
             if (crop == null || !Float.isFinite(crop.getWidth()) || !Float.isFinite(crop.getHeight())
                     || !Float.isFinite(crop.getX()) || !Float.isFinite(crop.getY())
                     || crop.getWidth() <= 0 || crop.getHeight() <= 0) {
+                log.warn("pdf_parse result=FAILED reason=INVALID_PAGE_GEOMETRY page={}", page);
                 throw invalid();
             }
         }
     }
 
-    private static void checkTime(long deadline) {
+    private void checkTime(long deadline) {
         if (System.nanoTime() - deadline > 0) {
+            long elapsed = System.nanoTime() - (deadline - parseTimeNanos);
+            log.warn("pdf_parse result=FAILED reason=TIMEOUT elapsedMs={} budgetMs={}", elapsedMs(elapsed),
+                    parseTimeNanos / 1_000_000L);
             throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "PROCESSING_TIMEOUT",
                     "PDF processing exceeded its time limit.");
         }
+    }
+
+    private static ApiProblem encryptedFailure() {
+        log.warn("pdf_parse result=FAILED reason=ENCRYPTED");
+        return encrypted();
+    }
+
+    private static ApiProblem invalidXref() {
+        log.warn("pdf_parse result=FAILED reason=XREF_REBUILT");
+        return invalid();
+    }
+
+    private static long elapsedMs(long elapsedNanos) {
+        return elapsedNanos / 1_000_000L;
     }
 
     private static ApiProblem encrypted() {

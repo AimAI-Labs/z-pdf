@@ -45,60 +45,89 @@ public class SigningService {
             PdfTempWorkspace.TempFile output, PlacementInput placementInput, UUID traceId) throws IOException {
         var gateway = configuration.activeGateway();
         if (gateway == null) {
+            log.warn("pdf_sign result=REJECTED reason=SIGNING_DISABLED traceId={}", traceId);
             throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGNING_DISABLED", "Signing is unavailable.");
         }
         var verifier = configuration.verifier(gateway.key());
         if (verifier == null) {
+            log.warn("pdf_sign result=REJECTED reason=VERIFIER_NOT_CONFIGURED traceId={} provider={}", traceId,
+                    gateway.key());
             throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGNING_DISABLED", "Signing verifier is unavailable.");
         }
         if (metadata.hasSignature() || metadata.format() == PdfInspection.Format.XFA
                 || metadata.format() == PdfInspection.Format.HYBRID_XFA) {
+            log.warn("pdf_sign result=REJECTED reason=DOCUMENT_READ_ONLY traceId={} format={} hasSignature={}",
+                    traceId, metadata.format(), metadata.hasSignature());
             throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY", "This PDF cannot be signed.");
         }
 
         SigningGateway.Placement placement = normalizePlacement(placementInput);
         if (placement != null) {
             if (!gateway.acceptsPlacement()) {
-                throw invalidPlacement();
+                throw invalidPlacement("gateway_rejects_placement");
             }
             validatePlacementBounds(source, placement);
         }
 
         UUID requestId = UUID.randomUUID();
         var input = new SigningGateway.Input(requestId, source.sha256(), placement);
+        log.info("pdf_sign step=DISPATCH traceId={} provider={} providerRef={} placement={} pageIndex={} pages={}",
+                traceId, gateway.key(), requestId, placement != null, placement == null ? null : placement.pageIndex(),
+                metadata.pageCount());
         SigningGateway.Outcome outcome;
         try {
             outcome = gateway.sign(input, source.path());
         } catch (IOException | RuntimeException e) {
-            log.warn("Signing dispatch failed traceId={} provider={} type={}", traceId, gateway.key(),
-                    e.getClass().getSimpleName());
+            log.warn("Signing dispatch failed traceId={} provider={} providerRef={} type={}", traceId, gateway.key(),
+                    requestId, e.getClass().getSimpleName());
+            log.debug("Signing dispatch failure detail", e);
             throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGN_PROVIDER_UNAVAILABLE",
                     "The signing platform is temporarily unavailable.");
         }
 
         switch (outcome) {
-            case SigningGateway.NotExecuted ignored -> throw new ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT,
-                    "SIGN_NOT_EXECUTED", "The signing platform confirmed that signing was not executed.");
-            case SigningGateway.Unavailable ignored -> throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE,
-                    "SIGN_PROVIDER_UNAVAILABLE", "The signing platform is temporarily unavailable.");
-            case SigningGateway.Unknown ignored -> throw new ApiProblem(HttpStatus.BAD_GATEWAY,
-                    "SIGN_OUTCOME_UNKNOWN", "The signing outcome could not be confirmed.");
+            case SigningGateway.NotExecuted ignored -> {
+                log.warn("pdf_sign result=REJECTED reason=SIGN_NOT_EXECUTED traceId={} provider={} providerRef={}",
+                        traceId, gateway.key(), requestId);
+                throw new ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT,
+                        "SIGN_NOT_EXECUTED", "The signing platform confirmed that signing was not executed.");
+            }
+            case SigningGateway.Unavailable ignored -> {
+                log.warn("pdf_sign result=REJECTED reason=PROVIDER_UNAVAILABLE traceId={} provider={} providerRef={}",
+                        traceId, gateway.key(), requestId);
+                throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGN_PROVIDER_UNAVAILABLE",
+                        "The signing platform is temporarily unavailable.");
+            }
+            case SigningGateway.Unknown ignored -> {
+                log.warn("pdf_sign result=UNKNOWN reason=OUTCOME_UNCONFIRMED traceId={} provider={} providerRef={}",
+                        traceId, gateway.key(), requestId);
+                throw new ApiProblem(HttpStatus.BAD_GATEWAY,
+                        "SIGN_OUTCOME_UNKNOWN", "The signing outcome could not be confirmed.");
+            }
             case SigningGateway.Signed signed -> {
                 if (signed.content() == null) {
+                    log.warn("pdf_sign result=INVALID reason=MISSING_CONTENT traceId={} provider={} providerRef={}",
+                            traceId, gateway.key(), requestId);
                     throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_INVALID",
                             "The signed PDF content is missing.");
                 }
                 PdfTempWorkspace.Captured result;
                 try (InputStream stream = signed.content().open()) {
                     if (stream == null) {
+                        log.warn("pdf_sign result=INVALID reason=MISSING_STREAM traceId={} provider={} providerRef={}",
+                                traceId, gateway.key(), requestId);
                         throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_INVALID",
                                 "The signed PDF stream is unavailable.");
                     }
                     result = output.capture(stream);
                 } catch (PdfTempWorkspace.LimitExceeded e) {
+                    log.warn("pdf_sign result=INVALID reason=SIGN_RESULT_TOO_LARGE traceId={} provider={} providerRef={}",
+                            traceId, gateway.key(), requestId);
                     throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_TOO_LARGE",
                             "The signed PDF exceeds the allowed size limit.");
                 } catch (ApiProblem e) {
+                    log.warn("pdf_sign result=INVALID reason=UNREADABLE_RESULT traceId={} provider={} providerRef={}",
+                            traceId, gateway.key(), requestId);
                     throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_INVALID",
                             "The signed PDF could not be read.");
                 }
@@ -107,10 +136,16 @@ public class SigningService {
                 try {
                     signedMetadata = pdf.inspect(result.path());
                 } catch (ApiProblem e) {
+                    log.warn("pdf_sign result=INVALID reason=STRUCTURE_REJECTED traceId={} provider={} providerRef={}",
+                            traceId, gateway.key(), requestId);
                     throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_INVALID",
                             "The signed PDF failed structural inspection.");
                 }
                 if (!signedMetadata.hasSignature() || signedMetadata.pageCount() != metadata.pageCount()) {
+                    log.warn("pdf_sign result=INVALID reason=POST_CHECK_FAILED traceId={} provider={} providerRef={} "
+                            + "hasSignature={} expectedPages={} actualPages={}",
+                            traceId, gateway.key(), requestId, signedMetadata.hasSignature(), metadata.pageCount(),
+                            signedMetadata.pageCount());
                     throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_INVALID",
                             "The signed PDF does not contain a valid signature or changed page count.");
                 }
@@ -119,20 +154,27 @@ public class SigningService {
                 try {
                     verdict = verifier.verifySigned(input, signed.providerReference(), source.path(), result.path());
                 } catch (IOException | RuntimeException e) {
-                    log.warn("Signing verification error traceId={} provider={} type={}", traceId, gateway.key(),
-                            e.getClass().getSimpleName());
+                    log.warn("Signing verification error traceId={} provider={} providerRef={} type={}", traceId,
+                            gateway.key(), requestId, e.getClass().getSimpleName());
+                    log.debug("Signing verification failure detail", e);
                     throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGN_VERIFIER_UNAVAILABLE",
                             "The designated signature verifier is temporarily unavailable.");
                 }
                 if (verdict == SigningVerifier.Verdict.UNAVAILABLE) {
+                    log.warn("pdf_sign result=REJECTED reason=VERIFIER_UNAVAILABLE traceId={} provider={} providerRef={}",
+                            traceId, gateway.key(), requestId);
                     throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGN_VERIFIER_UNAVAILABLE",
                             "The designated signature verifier is temporarily unavailable.");
                 }
                 if (verdict != SigningVerifier.Verdict.PASSED) {
+                    log.warn("pdf_sign result=REJECTED reason=VERIFICATION_FAILED verdict={} traceId={} provider={} "
+                            + "providerRef={}", verdict, traceId, gateway.key(), requestId);
                     throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_VERIFICATION_FAILED",
                             "The signed PDF did not pass signature verification.");
                 }
 
+                log.info("pdf_sign result=VERIFIED traceId={} provider={} providerRef={} pages={} bytes={}", traceId,
+                        gateway.key(), requestId, signedMetadata.pageCount(), result.size());
                 return new SignResult(result, signedMetadata.pageCount());
             }
         }
@@ -141,11 +183,13 @@ public class SigningService {
     public VerifyResult verify(PdfTempWorkspace.Captured source, PdfInspection.Metadata metadata, UUID traceId) {
         Instant checkedAt = Instant.now();
         if (!metadata.hasSignature()) {
+            log.debug("pdf_verify result=UNSIGNED traceId={} pages={}", traceId, metadata.pageCount());
             return new VerifyResult(source.sha256(), metadata.pageCount(), false, VerificationState.UNSIGNED, checkedAt);
         }
 
         var verifier = configuration.activeVerifier();
         if (verifier == null) {
+            log.debug("pdf_verify result=SIGNATURE_DETECTED reason=VERIFIER_NOT_CONFIGURED traceId={}", traceId);
             return new VerifyResult(source.sha256(), metadata.pageCount(), true, VerificationState.SIGNATURE_DETECTED,
                     checkedAt);
         }
@@ -157,9 +201,13 @@ public class SigningService {
                 case REJECTED -> VerificationState.REJECTED;
                 case UNAVAILABLE -> VerificationState.VERIFIER_UNAVAILABLE;
             };
+            if (state == VerificationState.REJECTED) {
+                log.warn("pdf_verify result=REJECTED traceId={} verifier={}", traceId, verifier.gatewayKey());
+            }
             return new VerifyResult(source.sha256(), metadata.pageCount(), true, state, checkedAt);
         } catch (IOException | RuntimeException e) {
             log.warn("Standalone verification error traceId={} type={}", traceId, e.getClass().getSimpleName());
+            log.debug("Standalone verification failure detail", e);
             return new VerifyResult(source.sha256(), metadata.pageCount(), true,
                     VerificationState.VERIFIER_UNAVAILABLE, checkedAt);
         }
@@ -168,7 +216,7 @@ public class SigningService {
     private void validatePlacementBounds(PdfTempWorkspace.Captured source, SigningGateway.Placement placement) {
         pdf.read(source.path(), document -> {
             if (placement.pageIndex() >= document.getNumberOfPages()) {
-                throw invalidPlacement();
+                throw invalidPlacement("page_out_of_range");
             }
             var page = document.getPage(placement.pageIndex() + 1);
             var crop = page.getCropBox();
@@ -179,13 +227,13 @@ public class SigningService {
                     || rect.get(1) < Math.max(crop.getBottom(), bounds.getBottom())
                     || rect.get(2) > Math.min(crop.getRight(), bounds.getRight())
                     || rect.get(3) > Math.min(crop.getTop(), bounds.getTop())) {
-                throw invalidPlacement();
+                throw invalidPlacement("rect_out_of_page_bounds");
             }
             return null;
         });
     }
 
-    private static SigningGateway.Placement normalizePlacement(PlacementInput placement) {
+    private SigningGateway.Placement normalizePlacement(PlacementInput placement) {
         if (placement == null) {
             return null;
         }
@@ -193,16 +241,17 @@ public class SigningService {
         if (placement.pageIndex() == null || placement.pageIndex() < 0
                 || coordinates == null || coordinates.size() != 4
                 || coordinates.stream().anyMatch(value -> value == null || !Double.isFinite(value))) {
-            throw invalidPlacement();
+            throw invalidPlacement("malformed_placement");
         }
         if (coordinates.get(0) >= coordinates.get(2) || coordinates.get(1) >= coordinates.get(3)) {
-            throw invalidPlacement();
+            throw invalidPlacement("inverted_rect");
         }
         return new SigningGateway.Placement(placement.pageIndex(),
                 coordinates.stream().map(value -> value == 0.0 ? 0.0 : value).toList());
     }
 
-    private static ApiProblem invalidPlacement() {
+    private ApiProblem invalidPlacement(String detail) {
+        log.warn("pdf_sign result=REJECTED reason=INVALID_PLACEMENT detail={}", detail);
         return new ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_SIGN_PLACEMENT",
                 "The signature placement is invalid or unavailable.");
     }

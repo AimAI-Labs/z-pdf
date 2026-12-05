@@ -23,6 +23,7 @@ public class ApiErrors {
 
     @ExceptionHandler(ApiProblem.class)
     ProblemDetail known(ApiProblem error, HttpServletRequest request) {
+        logFailure(error.detail(), request);
         return trace(error.detail(), request);
     }
 
@@ -40,9 +41,10 @@ public class ApiErrors {
 
     @ExceptionHandler({IOException.class, UncheckedIOException.class})
     ProblemDetail ioFailure(Exception error, HttpServletRequest request) {
-        log.warn("API I/O failure traceId={} type={}", ApiRequest.traceId(request),
-                error.getClass().getSimpleName());
-        return known(ApiProblem.unavailable(), request);
+        log.warn("api_result result=FAILED status=503 code=DEPENDENCY_UNAVAILABLE endpoint={} type={}",
+                endpoint(request), error.getClass().getSimpleName());
+        log.debug("API I/O failure detail", error);
+        return trace(ApiProblem.unavailable().detail(), request);
     }
 
     @ExceptionHandler(Exception.class)
@@ -56,13 +58,36 @@ public class ApiErrors {
                 case 415 -> "UNSUPPORTED_MEDIA_TYPE";
                 default -> status >= 500 ? "INTERNAL_ERROR" : "BAD_REQUEST";
             });
+            if (status >= 500) {
+                logFailure(problem, request);
+            } else {
+                log.debug("api_result result=FAILED status={} code={} endpoint={}", status,
+                        problem.getProperties().get("code"), endpoint(request));
+            }
             return trace(problem, request);
         }
 
-        log.error("Unexpected API failure traceId={} type={}", ApiRequest.traceId(request),
-                error.getClass().getSimpleName());
+        log.error("api_result result=FAILED status=500 code=INTERNAL_ERROR endpoint={} type={}",
+                endpoint(request), error.getClass().getSimpleName(), error);
         return known(new ApiProblem(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
                 "The request could not be completed."), request);
+    }
+
+    /**
+     * 统一输出失败日志：只记录状态、业务码与端点，不记录文件名、字段名、字段值或 PDF 内容。
+     */
+    private static void logFailure(ProblemDetail detail, HttpServletRequest request) {
+        int status = detail.getStatus();
+        Object code = detail.getProperties() == null ? null : detail.getProperties().get("code");
+        if (status >= 500) {
+            log.error("api_result result=FAILED status={} code={} endpoint={}", status, code, endpoint(request));
+        } else {
+            log.warn("api_result result=FAILED status={} code={} endpoint={}", status, code, endpoint(request));
+        }
+    }
+
+    private static String endpoint(HttpServletRequest request) {
+        return request.getMethod() + " " + request.getRequestURI();
     }
 
     public static ProblemDetail trace(ProblemDetail detail, HttpServletRequest request) {
