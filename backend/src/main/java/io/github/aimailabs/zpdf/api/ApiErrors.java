@@ -3,6 +3,7 @@ package io.github.aimailabs.zpdf.api;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 
+import io.github.aimailabs.zpdf.error.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;

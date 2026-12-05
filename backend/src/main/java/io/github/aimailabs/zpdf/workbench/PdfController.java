@@ -1,4 +1,4 @@
-package io.github.aimailabs.zpdf.pdf;
+package io.github.aimailabs.zpdf.workbench;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -7,9 +7,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.Semaphore;
 
-import io.github.aimailabs.zpdf.api.ApiProblem;
 import io.github.aimailabs.zpdf.api.ApiRequest;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
+import io.github.aimailabs.zpdf.error.ApiProblem;
+import io.github.aimailabs.zpdf.pdf.PdfFields;
+import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
 import io.github.aimailabs.zpdf.signing.SigningService;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;

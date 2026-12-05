@@ -12,7 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-public class SigningConfiguration {
+class SigningConfiguration {
     private static final Logger log = LoggerFactory.getLogger(SigningConfiguration.class);
 
     private final WorkbenchProperties properties;
@@ -20,7 +20,7 @@ public class SigningConfiguration {
     private final Map<String, SigningGateway> gateways;
     private final Map<String, SigningVerifier> verifiers;
 
-    public SigningConfiguration(WorkbenchProperties properties,
+    SigningConfiguration(WorkbenchProperties properties,
             @Value("${app.signing.provider:}") String requestedProvider,
             List<SigningGateway> gateways, List<SigningVerifier> verifiers) {
         this.properties = properties;
@@ -35,7 +35,7 @@ public class SigningConfiguration {
                 this.verifiers.containsKey(requestedProvider), this.verifiers.keySet());
     }
 
-    public SigningGateway activeGateway() {
+    SigningGateway activeGateway() {
         if (!properties.features().signingEnabled() || !properties.features().writeEnabled()
                 || requestedProvider.isEmpty() || !verifiers.containsKey(requestedProvider)) {
             return null;
@@ -43,14 +43,14 @@ public class SigningConfiguration {
         return gateways.get(requestedProvider);
     }
 
-    public SigningVerifier activeVerifier() {
+    SigningVerifier activeVerifier() {
         if (requestedProvider.isEmpty()) {
             return null;
         }
         return verifiers.get(requestedProvider);
     }
 
-    public SigningVerifier verifier(String key) {
+    SigningVerifier verifier(String key) {
         return verifiers.get(key);
     }
 }

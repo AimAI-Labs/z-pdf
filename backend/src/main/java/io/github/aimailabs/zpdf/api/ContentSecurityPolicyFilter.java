@@ -1,4 +1,4 @@
-package io.github.aimailabs.zpdf.config;
+package io.github.aimailabs.zpdf.api;
 
 import java.io.IOException;
 

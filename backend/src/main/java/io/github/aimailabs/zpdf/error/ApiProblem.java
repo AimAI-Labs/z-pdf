@@ -1,4 +1,4 @@
-package io.github.aimailabs.zpdf.api;
+package io.github.aimailabs.zpdf.error;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;

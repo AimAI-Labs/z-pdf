@@ -21,7 +21,7 @@ class LogColorConvertersTests {
 	private static final Pattern SGR = Pattern.compile("\u001B\\[([0-9;]*)m");
 
 	private final LoggerContext context = new LoggerContext();
-	private final Logger logger = this.context.getLogger("io.github.aimailabs.zpdf.pdf.PdfWorkbenchService");
+	private final Logger logger = this.context.getLogger("io.github.aimailabs.zpdf.workbench.PdfWorkbenchService");
 
 	@AfterEach
 	void resetAnsi() {

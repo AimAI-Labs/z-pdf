@@ -5,11 +5,11 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Semaphore;
 
-import io.github.aimailabs.zpdf.api.ApiProblem;
 import io.github.aimailabs.zpdf.api.ApiRequest;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ComposeRequest;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParseResponse;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
+import io.github.aimailabs.zpdf.error.ApiProblem;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;

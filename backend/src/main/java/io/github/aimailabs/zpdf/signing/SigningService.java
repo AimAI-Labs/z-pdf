@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import io.github.aimailabs.zpdf.api.ApiProblem;
+import io.github.aimailabs.zpdf.error.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
 import org.slf4j.Logger;
@@ -25,11 +25,16 @@ public class SigningService {
     private final PdfInspection pdf;
     private final LocalPdfSignatureVerifier localVerifier;
 
-    public SigningService(SigningConfiguration configuration, PdfInspection pdf,
+    SigningService(SigningConfiguration configuration, PdfInspection pdf,
             LocalPdfSignatureVerifier localVerifier) {
         this.configuration = configuration;
         this.pdf = pdf;
         this.localVerifier = localVerifier;
+    }
+
+    public Capabilities capabilities() {
+        var gateway = configuration.activeGateway();
+        return new Capabilities(gateway != null, gateway != null && gateway.acceptsPlacement());
     }
 
     public boolean canSign(PdfInspection.Metadata metadata) {
@@ -263,6 +268,9 @@ public class SigningService {
         log.warn("pdf_sign result=REJECTED reason=INVALID_PLACEMENT detail={}", detail);
         return new ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_SIGN_PLACEMENT",
                 "The signature placement is invalid or unavailable.");
+    }
+
+    public record Capabilities(boolean enabled, boolean acceptsPlacement) {
     }
 
     public record PlacementInput(Integer pageIndex, List<Double> rect) {

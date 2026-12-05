@@ -1,4 +1,4 @@
-package io.github.aimailabs.zpdf.pdf;
+package io.github.aimailabs.zpdf.workbench;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -7,8 +7,14 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.UUID;
 
-import io.github.aimailabs.zpdf.api.ApiProblem;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
+import io.github.aimailabs.zpdf.error.ApiProblem;
+import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor;
+import io.github.aimailabs.zpdf.pdf.PdfFields;
+import io.github.aimailabs.zpdf.pdf.PdfInspection;
+import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
+import io.github.aimailabs.zpdf.pdf.PdfXfaExtractor;
+import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
 import io.github.aimailabs.zpdf.signing.SigningService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

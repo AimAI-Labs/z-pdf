@@ -1,9 +1,10 @@
-package io.github.aimailabs.zpdf.config;
+package io.github.aimailabs.zpdf.system;
 
 import java.time.Instant;
 import java.util.Map;
 
-import io.github.aimailabs.zpdf.signing.SigningConfiguration;
+import io.github.aimailabs.zpdf.config.WorkbenchProperties;
+import io.github.aimailabs.zpdf.signing.SigningService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,24 +17,24 @@ import org.springframework.web.bind.annotation.RestController;
 public class SystemController {
 
 	private final WorkbenchProperties properties;
-	private final SigningConfiguration signing;
+	private final SigningService signing;
 
-	public SystemController(WorkbenchProperties properties, SigningConfiguration signing) {
+	public SystemController(WorkbenchProperties properties, SigningService signing) {
 		this.properties = properties;
 		this.signing = signing;
 	}
 
 	@GetMapping("/health")
 	public Map<String, Object> health() {
-		var gateway = signing.activeGateway();
+		var signingCapabilities = signing.capabilities();
 		return Map.of(
 				"status", "UP",
 				"service", "zpdf-core",
 				"timestamp", Instant.now().toString(),
 				"features", Map.of(
 						"writeEnabled", properties.features().writeEnabled(),
-						"signingEnabled", gateway != null,
-						"acceptsPlacement", gateway != null && gateway.acceptsPlacement()
+						"signingEnabled", signingCapabilities.enabled(),
+						"acceptsPlacement", signingCapabilities.acceptsPlacement()
 				)
 		);
 	}
