@@ -80,6 +80,30 @@ export interface PdfStreamResult {
   pages: StreamPage[];
 }
 
+export interface XfaEntry {
+  path: string;
+  name: string;
+  value: string;
+}
+
+export interface XfaPacket {
+  name: string;
+  byteLength: number;
+  xml: string;
+  truncated: boolean;
+}
+
+export interface PdfXfaResult {
+  sha256: string;
+  present: boolean;
+  dataRoot: string | null;
+  dataXml: string | null;
+  dataXmlTruncated: boolean;
+  entries: XfaEntry[];
+  entriesTruncated: boolean;
+  packets: XfaPacket[];
+}
+
 export type FieldValue = string | boolean;
 
 export interface Field {
@@ -257,6 +281,16 @@ export async function inspectPdfStream(
   const form = new FormData();
   form.append("file", pdfBlob(bytes), filename);
   return api<PdfStreamResult>("/pdf/stream", { method: "POST", body: form, signal });
+}
+
+export async function inspectPdfXfa(
+  bytes: Uint8Array,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<PdfXfaResult> {
+  const form = new FormData();
+  form.append("file", pdfBlob(bytes), filename);
+  return api<PdfXfaResult>("/pdf/xfa", { method: "POST", body: form, signal });
 }
 
 export async function editPdf(

@@ -39,18 +39,21 @@ import FieldEditor from "./FieldEditor.vue";
 import PdfPreview from "./PdfPreview.vue";
 import SigningPanel from "./SigningPanel.vue";
 import StreamInspector from "./StreamInspector.vue";
+import XfaInspector from "./XfaInspector.vue";
 import {
   api,
   editPdf,
   errorText,
   inspectPdf,
   inspectPdfStream,
+  inspectPdfXfa,
   RequestError,
   type BinaryPdfResult,
   type FieldValue,
   type Health,
   type InspectResult,
   type PdfStreamResult,
+  type PdfXfaResult,
   type SignaturePlacement,
   type StreamHighlight,
 } from "./api";
@@ -90,6 +93,9 @@ const streamCache = shallowRef<{ snapshotKey: string; data: PdfStreamResult }>()
 const streamLoading = ref(false);
 const streamError = ref("");
 const streamKeyword = ref("");
+const xfaCache = shallowRef<{ snapshotKey: string; data: PdfXfaResult }>();
+const xfaLoading = ref(false);
+const xfaError = ref("");
 const activeStreamItem = shallowRef<StreamHighlight & { key: string }>();
 const hoveredStreamItem = shallowRef<StreamHighlight & { key: string }>();
 const streamRevealToken = ref(0);
@@ -104,11 +110,16 @@ let returnFocus: HTMLElement | null = null;
 let inspectRequest: AbortController | undefined;
 let streamRequest: AbortController | undefined;
 let streamRequestKey: string | undefined;
+let xfaRequest: AbortController | undefined;
+let xfaRequestKey: string | undefined;
 let snapshotSeq = 0;
 const lifetime = new AbortController();
 
 const inspected = computed(() => currentSnapshot.value?.inspected);
 const dynamicXfa = computed(() => currentSnapshot.value?.dynamicXfa === true);
+const isXfaDocument = computed(
+  () => inspected.value?.format === "XFA" || inspected.value?.format === "HYBRID_XFA",
+);
 const markers = computed(
   () =>
     inspected.value?.fields.flatMap((field) =>
@@ -136,6 +147,14 @@ const currentStream = computed(() => {
   const cached = streamCache.value;
   return key && cached?.snapshotKey === key ? cached.data : undefined;
 });
+const currentXfa = computed(() => {
+  const key = currentSnapshot.value?.key;
+  const cached = xfaCache.value;
+  return key && cached?.snapshotKey === key ? cached.data : undefined;
+});
+const xfaActive = computed(
+  () => !base64Open.value && tab.value === "fields" && isXfaDocument.value,
+);
 const streamSyncEnabled = computed(
   () => !base64Open.value && tab.value === "stream" && !dynamicXfa.value,
 );
@@ -193,6 +212,13 @@ function cancelStreamRequest() {
   streamLoading.value = false;
 }
 
+function cancelXfaRequest() {
+  xfaRequest?.abort();
+  xfaRequest = undefined;
+  xfaRequestKey = undefined;
+  xfaLoading.value = false;
+}
+
 function resetEditingState() {
   draft.value.clear();
   fieldErrors.value.clear();
@@ -201,10 +227,50 @@ function resetEditingState() {
   activeStreamItem.value = undefined;
   hoveredStreamItem.value = undefined;
   streamError.value = "";
+  xfaError.value = "";
   cancelStreamRequest();
+  cancelXfaRequest();
   if (streamCache.value?.snapshotKey !== currentSnapshot.value?.key) {
     streamCache.value = undefined;
     streamKeyword.value = "";
+  }
+  if (xfaCache.value?.snapshotKey !== currentSnapshot.value?.key) {
+    xfaCache.value = undefined;
+  }
+}
+
+async function loadXfa(snapshot: PdfSnapshot, force = false) {
+  if (!snapshot.inspected) return;
+  if (!force && xfaCache.value?.snapshotKey === snapshot.key) return;
+  if (!force && xfaLoading.value && xfaRequestKey === snapshot.key) return;
+
+  cancelXfaRequest();
+  const request = new AbortController();
+  xfaRequest = request;
+  xfaRequestKey = snapshot.key;
+  xfaLoading.value = true;
+  xfaError.value = "";
+
+  try {
+    const data = await inspectPdfXfa(snapshot.bytes, snapshot.filename, request.signal);
+    if (request.signal.aborted || currentSnapshot.value?.key !== snapshot.key) return;
+    xfaCache.value = { snapshotKey: snapshot.key, data };
+  } catch (failure) {
+    if (request.signal.aborted || currentSnapshot.value?.key !== snapshot.key) return;
+    xfaError.value = errorText(failure);
+  } finally {
+    if (xfaRequest === request) {
+      xfaRequest = undefined;
+      xfaRequestKey = undefined;
+      xfaLoading.value = false;
+    }
+  }
+}
+
+function retryXfa() {
+  const snapshot = currentSnapshot.value;
+  if (snapshot?.inspected) {
+    void loadXfa(snapshot, true);
   }
 }
 
@@ -582,6 +648,14 @@ watch([streamSyncEnabled, () => currentSnapshot.value?.key], ([enabled]) => {
   }
 });
 
+watch([xfaActive, () => currentSnapshot.value?.key], ([enabled]) => {
+  if (!enabled) return;
+  const snapshot = currentSnapshot.value;
+  if (snapshot?.inspected) {
+    void loadXfa(snapshot);
+  }
+});
+
 watch(dirty, (value) => {
   if (value) window.addEventListener("beforeunload", beforeUnload);
   else window.removeEventListener("beforeunload", beforeUnload);
@@ -606,6 +680,7 @@ onBeforeUnmount(() => {
   lifetime.abort();
   inspectRequest?.abort();
   cancelStreamRequest();
+  cancelXfaRequest();
   window.removeEventListener("beforeunload", beforeUnload);
 });
 </script>
@@ -821,7 +896,16 @@ onBeforeUnmount(() => {
             </TabsList>
           </div>
           <TabsContent value="fields" class="detail-panel p-4">
+            <XfaInspector
+              v-if="isXfaDocument"
+              :xfa="currentXfa"
+              :loading="xfaLoading"
+              :error="xfaError"
+              :filename="currentSnapshot.filename"
+              @retry="retryXfa"
+            />
             <FieldEditor
+              v-else
               :view="inspected"
               :draft="draft"
               :active="active"

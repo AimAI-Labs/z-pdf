@@ -26,15 +26,18 @@ public class PdfWorkbenchService {
     private final PdfInspection inspection;
     private final PdfFields fields;
     private final PdfContentStreamExtractor streamExtractor;
+    private final PdfXfaExtractor xfaExtractor;
     private final SigningService signing;
     private final WorkbenchProperties properties;
 
     public PdfWorkbenchService(PdfTempWorkspace workspace, PdfInspection inspection, PdfFields fields,
-            PdfContentStreamExtractor streamExtractor, SigningService signing, WorkbenchProperties properties) {
+            PdfContentStreamExtractor streamExtractor, PdfXfaExtractor xfaExtractor, SigningService signing,
+            WorkbenchProperties properties) {
         this.workspace = workspace;
         this.inspection = inspection;
         this.fields = fields;
         this.streamExtractor = streamExtractor;
+        this.xfaExtractor = xfaExtractor;
         this.signing = signing;
         this.properties = properties;
     }
@@ -138,6 +141,21 @@ public class PdfWorkbenchService {
         }
     }
 
+    public XfaView extractXfa(InputStream input, UUID traceId) throws IOException {
+        long started = System.nanoTime();
+        try (var temp = workspace.allocate()) {
+            var captured = temp.capture(input);
+            var extracted = xfaExtractor.extract(captured.path());
+            log.info("pdf_op action=XFA result=SUCCEEDED traceId={} bytes={} present={} packets={} entries={} truncated={} durationMs={}",
+                    traceId, captured.size(), extracted.present(), extracted.packets().size(),
+                    extracted.entries().size(), extracted.dataXmlTruncated() || extracted.entriesTruncated(),
+                    elapsedMs(started));
+            return new XfaView(captured.sha256(), extracted.present(), extracted.dataRoot(), extracted.dataXml(),
+                    extracted.dataXmlTruncated(), extracted.entries(), extracted.entriesTruncated(),
+                    extracted.packets());
+        }
+    }
+
     private void requireWrites() {
         if (!properties.features().writeEnabled()) {
             throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "WRITE_DISABLED", "PDF writes are disabled.");
@@ -211,5 +229,9 @@ public class PdfWorkbenchService {
 
     public record StreamView(String sha256, int pageCount, int totalEvents, boolean eventsTruncated,
             List<PdfContentStreamExtractor.PageStream> pages) {
+    }
+
+    public record XfaView(String sha256, boolean present, String dataRoot, String dataXml, boolean dataXmlTruncated,
+            List<PdfXfaExtractor.XfaEntry> entries, boolean entriesTruncated, List<PdfXfaExtractor.XfaPacket> packets) {
     }
 }
