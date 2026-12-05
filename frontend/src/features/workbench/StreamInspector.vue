@@ -31,6 +31,7 @@ import {
 } from "./streamSearch";
 
 type EventFilter = "ALL" | StreamEvent["type"];
+const EVENTS_PER_PAGE = 50;
 
 const eventLabels: Record<StreamEvent["type"], string> = {
   TEXT: "文本",
@@ -127,6 +128,7 @@ const subTab = ref("events");
 const typeFilter = ref<EventFilter>("ALL");
 const scope = ref<EventScope>("PAGE");
 const activeMatchCursor = ref(0);
+const eventPage = ref(1);
 
 const expandedKey = ref<string | null>(null);
 
@@ -197,10 +199,13 @@ watch(
   },
 );
 
-interface DisplayEventItem {
+interface EventItem {
   key: string;
   pageNumber: number;
   event: StreamEvent;
+}
+
+interface DisplayEventItem extends EventItem {
   matched: boolean;
   /** 预计算的高亮分段，避免模板内每帧重算 splitHighlightSegments。 */
   segments: TextSegment[];
@@ -209,50 +214,70 @@ interface DisplayEventItem {
   metrics: ReturnType<typeof rectMetrics> | null;
 }
 
-function toDisplayItem(
-  key: string,
-  pageNumber: number,
-  event: StreamEvent,
-  matched: boolean,
-  keyword: string,
-): DisplayEventItem {
+function toDisplayItem(item: EventItem, keyword: string): DisplayEventItem {
+  const { event } = item;
   const text = event.type === "TEXT" ? event.text : "";
   return {
-    key,
-    pageNumber,
-    event,
-    matched,
+    ...item,
+    matched: Boolean(keyword) && event.type === "TEXT" && text.includes(keyword),
     segments: event.type === "TEXT" ? splitHighlightSegments(text, keyword) : [],
     edgeWhitespace: event.type === "TEXT" ? hasEdgeWhitespace(text) : false,
     metrics: event.rect ? rectMetrics(event.rect) : null,
   };
 }
 
-const displayedEvents = computed<DisplayEventItem[]>(() => {
-  const keyword = props.keyword;
-  if (scope.value === "MATCHES" && keyword && matches.value.length > 0) {
-    return matches.value
-      .filter(() => typeFilter.value === "ALL" || typeFilter.value === "TEXT")
-      .map((match) => toDisplayItem(match.key, match.pageNumber, match.event, true, keyword));
+const showMatches = computed(() => scope.value === "MATCHES" && matches.value.length > 0);
+const filteredEvents = computed<EventItem[]>(() => {
+  const filter = typeFilter.value;
+  if (showMatches.value) {
+    return filter === "ALL" || filter === "TEXT" ? matches.value : [];
   }
 
   const page = currentPage.value;
   if (!page) return [];
-  const list: DisplayEventItem[] = [];
+  const list: EventItem[] = [];
   for (const event of page.events) {
-    if (typeFilter.value !== "ALL" && event.type !== typeFilter.value) continue;
-    list.push(
-      toDisplayItem(
-        streamEventKey(page.pageNumber, event.index),
-        page.pageNumber,
-        event,
-        Boolean(keyword) && event.type === "TEXT" && event.text.includes(keyword),
-        keyword,
-      ),
-    );
+    if (filter !== "ALL" && event.type !== filter) continue;
+    list.push({
+      key: streamEventKey(page.pageNumber, event.index),
+      pageNumber: page.pageNumber,
+      event,
+    });
   }
   return list;
 });
+
+const eventPageCount = computed(() =>
+  Math.max(1, Math.ceil(filteredEvents.value.length / EVENTS_PER_PAGE)),
+);
+const displayedEvents = computed(() => {
+  const start = (eventPage.value - 1) * EVENTS_PER_PAGE;
+  const keyword = props.keyword;
+  return filteredEvents.value
+    .slice(start, start + EVENTS_PER_PAGE)
+    .map((item) => toDisplayItem(item, keyword));
+});
+
+watch(
+  [
+    () => props.stream,
+    () => (showMatches.value ? undefined : props.pageNumber),
+    () => props.keyword,
+    typeFilter,
+    scope,
+  ],
+  () => {
+    eventPage.value = 1;
+  },
+);
+
+watch(
+  [filteredEvents, eventPage],
+  () => {
+    if (eventList.value) eventList.value.scrollTop = 0;
+  },
+  { flush: "post" },
+);
 
 const eventFilters = computed(() => {
   const counts = new Map<StreamEvent["type"], number>();
@@ -312,37 +337,43 @@ function hoverEvent(pageNumber: number, event: StreamEvent) {
   });
 }
 
+async function revealEvent(targetKey: string) {
+  const stream = props.stream;
+  subTab.value = "events";
+  if (scope.value === "MATCHES" && !matches.value.some((match) => match.key === targetKey)) {
+    scope.value = "PAGE";
+  }
+  if (typeFilter.value !== "ALL") {
+    const targetEvent = currentPage.value?.events.find(
+      (event) => streamEventKey(props.pageNumber, event.index) === targetKey,
+    );
+    if (targetEvent && targetEvent.type !== typeFilter.value) {
+      typeFilter.value = "ALL";
+    }
+  }
+
+  await nextTick();
+  if (props.stream !== stream || props.selectedKey !== targetKey) return;
+  const index = filteredEvents.value.findIndex((item) => item.key === targetKey);
+  if (index < 0) return;
+  eventPage.value = Math.floor(index / EVENTS_PER_PAGE) + 1;
+
+  await nextTick();
+  if (props.stream !== stream || props.selectedKey !== targetKey) return;
+  const targetEl = eventList.value?.querySelector<HTMLElement>(
+    `[data-stream-key="${CSS.escape(targetKey)}"]`,
+  );
+  targetEl?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 watch(
   () => props.revealToken,
-  async (token) => {
-    const targetKey = props.selectedKey;
-    if (!token || !targetKey) return;
-
-    if (subTab.value !== "events") {
-      subTab.value = "events";
-    }
-    if (scope.value === "MATCHES" && !matches.value.some((match) => match.key === targetKey)) {
-      scope.value = "PAGE";
-    }
-    if (typeFilter.value !== "ALL") {
-      const targetEvent = currentPage.value?.events.find(
-        (event) => streamEventKey(props.pageNumber, event.index) === targetKey,
-      );
-      if (targetEvent && targetEvent.type !== typeFilter.value) {
-        typeFilter.value = "ALL";
-      }
-    }
-
-    await nextTick();
-    if (props.selectedKey !== targetKey) return;
-    const targetEl = eventList.value?.querySelector<HTMLElement>(
-      `[data-stream-key="${CSS.escape(targetKey)}"]`,
-    );
-    targetEl?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  (token) => {
+    if (token && props.selectedKey) void revealEvent(props.selectedKey);
   },
 );
 
-watch([subTab, typeFilter, scope], () => {
+watch([subTab, typeFilter, scope, eventPage], () => {
   emit("hover", undefined);
   expandedKey.value = null;
 });
@@ -375,7 +406,7 @@ watch(
   },
 );
 
-function jumpToMatch(index: number) {
+async function jumpToMatch(index: number) {
   const count = matches.value.length;
   if (count === 0) return;
   const normalized = ((index % count) + count) % count;
@@ -383,6 +414,8 @@ function jumpToMatch(index: number) {
   const target = matches.value[normalized];
   if (!target) return;
   selectEvent(target.pageNumber, target.event);
+  await nextTick();
+  if (props.selectedKey === target.key) await revealEvent(target.key);
 }
 
 function onSearchKeydown(event: KeyboardEvent) {
@@ -669,18 +702,49 @@ async function copyText(value: string, successMessage: string) {
             </div>
           </div>
 
-          <p class="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-            <template v-if="scope === 'MATCHES' && keyword && matches.length > 0">
-              跨页命中 {{ displayedEvents.length }} 条 · 点击卡片可跳转并高亮预览
-            </template>
-            <template v-else>
-              第 {{ pageNumber }} 页 · 共 {{ currentPage?.events.length ?? 0 }} 条 · 当前显示
-              {{ displayedEvents.length }} 条
-            </template>
-          </p>
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-1.5">
+            <p class="text-[11px] tabular-nums text-muted-foreground">
+              <template v-if="showMatches">跨页命中 {{ filteredEvents.length }} 条</template>
+              <template v-else>
+                第 {{ pageNumber }} 页 · 共 {{ currentPage?.events.length ?? 0 }} 条
+                <template v-if="typeFilter !== 'ALL'">
+                  · 筛选后 {{ filteredEvents.length }} 条
+                </template>
+              </template>
+              · 当前显示 {{ displayedEvents.length }} 条
+            </p>
+
+            <nav
+              v-if="eventPageCount > 1"
+              class="inline-flex items-center gap-1 text-[11px] tabular-nums text-muted-foreground"
+              aria-label="数据流对象列表分页"
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-label="上一批对象"
+                :disabled="eventPage === 1"
+                @click="eventPage--"
+              >
+                <ChevronLeft class="size-3" />
+              </Button>
+              <span aria-live="polite">{{ eventPage }} / {{ eventPageCount }}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-label="下一批对象"
+                :disabled="eventPage === eventPageCount"
+                @click="eventPage++"
+              >
+                <ChevronRight class="size-3" />
+              </Button>
+            </nav>
+          </div>
 
           <p
-            v-if="displayedEvents.length === 0"
+            v-if="filteredEvents.length === 0"
             class="rounded-md border border-dashed border-input px-3 py-6 text-center text-[12px] text-muted-foreground"
           >
             当前筛选条件下没有页面对象。
@@ -693,10 +757,10 @@ async function copyText(value: string, successMessage: string) {
             @mouseleave="handleListMouseLeave"
           >
             <li
-              v-for="(item, listIndex) in displayedEvents"
+              v-for="item in displayedEvents"
               :key="item.key"
               class="rounded-sm border transition-colors duration-150"
-              :class="[
+              :class="
                 item.key === selectedKey
                   ? item.event.type === 'IMAGE'
                     ? 'border-cyan-600 bg-cyan-50/75 dark:border-cyan-400/60 dark:bg-cyan-500/10'
@@ -711,9 +775,8 @@ async function copyText(value: string, successMessage: string) {
                         : 'border-amber-500/80 bg-amber-50/55 dark:border-amber-400/50 dark:bg-amber-500/8'
                     : item.matched
                       ? 'border-amber-400/75 bg-amber-50/35 hover:bg-amber-50/60 dark:border-amber-400/40 dark:bg-amber-500/8 dark:hover:bg-amber-500/12'
-                      : 'border-foreground/[0.08] bg-card hover:bg-background',
-                { 'deferred-event-item': listIndex >= 12 },
-              ]"
+                      : 'border-foreground/[0.08] bg-card hover:bg-background'
+              "
               @mouseenter="handleCardMouseEnter(item)"
             >
               <Collapsible :open="expandedKey === item.key && Boolean(item.event.rawContent)">
@@ -981,10 +1044,3 @@ async function copyText(value: string, successMessage: string) {
     </template>
   </div>
 </template>
-
-<style scoped>
-.deferred-event-item {
-  content-visibility: auto;
-  contain-intrinsic-size: auto none auto 96px;
-}
-</style>
