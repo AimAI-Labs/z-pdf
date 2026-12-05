@@ -76,10 +76,10 @@ export function loadPdfModule() {
   return modulePromise;
 }
 
-export function loadDocument(pdf: PdfModule, source: string) {
+export function loadDocument(pdf: PdfModule, bytes: Uint8Array) {
+  // 传递字节副本，避免 PDF.js Worker transfer ArrayBuffer 导致工作区内存中的原始字节被 detach。
   return pdf.getDocument({
-    url: source,
-    withCredentials: true,
+    data: bytes.slice(),
     cMapUrl: `${directory}web/cmaps/`,
     cMapPacked: true,
     standardFontDataUrl: `${directory}web/standard_fonts/`,

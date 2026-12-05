@@ -3,9 +3,6 @@ spring:
     name: zpdf-core
   profiles:
     default: local
-  flyway:
-    clean-disabled: true
-    baseline-on-migrate: false
   servlet:
     multipart:
       max-file-size: 25MB
@@ -14,10 +11,6 @@ spring:
   mvc:
     problemdetails:
       enabled: true
-  task:
-    scheduling:
-      pool:
-        size: 2
 
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
@@ -35,12 +28,12 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db,pdfStorage,workbenchReadiness
+          include: readinessState,pdfTempWorkspace
 
 app:
-  storage:
-    dir: ${APP_STORAGE_DIR:}
-    min-free-bytes: ${APP_STORAGE_MIN_FREE_BYTES:134217728}
+  temp:
+    dir: ${APP_TEMP_DIR:}
+    min-free-bytes: ${APP_TEMP_MIN_FREE_BYTES:134217728}
   pdf:
     font-path: ${APP_PDF_FONT_PATH:}
   features:
@@ -52,6 +45,5 @@ app:
     max-upload-bytes: 26214400
     max-pages: 150
     max-concurrent-parse: 2
-    max-concurrent-uploads: 4
-    max-concurrent-previews: 12
+    max-concurrent-requests: 4
     parse-timeout: 15s

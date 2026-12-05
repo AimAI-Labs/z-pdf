@@ -1,172 +1,197 @@
 package io.github.aimailabs.zpdf.signing;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.io.InputStream;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 import io.github.aimailabs.zpdf.api.ApiProblem;
-import io.github.aimailabs.zpdf.audit.AuditLog;
-import io.github.aimailabs.zpdf.documents.DocumentStore;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
-import io.github.aimailabs.zpdf.storage.PdfStorage;
+import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * 无状态同步签章与独立验签编排服务。
+ */
 @Service
-class SigningService {
-    private static final Pattern REQUEST_KEY = Pattern.compile("[A-Za-z0-9_.:-]{1,128}");
-    private static final Pattern REVIEW_REFERENCE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.-]{0,79}");
+public class SigningService {
+    private static final Logger log = LoggerFactory.getLogger(SigningService.class);
 
-    private final SigningRequests requests;
-    private final DocumentStore documents;
-    private final PdfStorage storage;
-    private final PdfInspection pdf;
     private final SigningConfiguration configuration;
-    private final TransactionTemplate transactions;
-    private final AuditLog audit;
+    private final PdfInspection pdf;
 
-    SigningService(SigningRequests requests, DocumentStore documents, PdfStorage storage, PdfInspection pdf,
-            SigningConfiguration configuration, TransactionTemplate transactions, AuditLog audit) {
-        this.requests = requests;
-        this.documents = documents;
-        this.storage = storage;
-        this.pdf = pdf;
+    public SigningService(SigningConfiguration configuration, PdfInspection pdf) {
         this.configuration = configuration;
-        this.transactions = transactions;
-        this.audit = audit;
+        this.pdf = pdf;
     }
 
-    Created create(UUID documentId, String key, Create input, UUID traceId) throws IOException {
-        var document = documents.current(documentId, false);
-        if (key == null || !REQUEST_KEY.matcher(key).matches() || input == null || input.inputVersionId() == null) {
-            throw ApiProblem.badRequest("A valid idempotency key and input version are required.");
-        }
+    public boolean canSign(PdfInspection.Metadata metadata) {
+        return configuration.activeGateway() != null
+                && !metadata.hasSignature()
+                && (metadata.format() == PdfInspection.Format.ACROFORM
+                        || metadata.format() == PdfInspection.Format.PLAIN);
+    }
 
-        var placement = normalize(input.placement());
-        byte[] fingerprint = fingerprint(input.inputVersionId(), placement);
-        var existing = requests.byKey(documentId, key);
-        if (existing.isPresent()) {
-            return replay(existing.get(), fingerprint);
-        }
+    public boolean canPlaceSignature(PdfInspection.Metadata metadata) {
+        var gateway = configuration.activeGateway();
+        return gateway != null && gateway.acceptsPlacement() && canSign(metadata);
+    }
 
+    public SignResult sign(PdfTempWorkspace.Captured source, PdfInspection.Metadata metadata,
+            PdfTempWorkspace.TempFile output, PlacementInput placementInput, UUID traceId) throws IOException {
         var gateway = configuration.activeGateway();
         if (gateway == null) {
             throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGNING_DISABLED", "Signing is unavailable.");
         }
+        var verifier = configuration.verifier(gateway.key());
+        if (verifier == null) {
+            throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGNING_DISABLED", "Signing verifier is unavailable.");
+        }
+        if (metadata.hasSignature() || metadata.format() == PdfInspection.Format.XFA
+                || metadata.format() == PdfInspection.Format.HYBRID_XFA) {
+            throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY", "This PDF cannot be signed.");
+        }
 
-        var version = document.version();
-        validateNew(document, input.inputVersionId());
-        var frozen = storage.checked(version.fileKey(), version.size(), version.sha256());
+        SigningGateway.Placement placement = normalizePlacement(placementInput);
         if (placement != null) {
             if (!gateway.acceptsPlacement()) {
                 throw invalidPlacement();
             }
-            pdf.read(frozen, documentPdf -> {
-                if (placement.pageIndex() >= documentPdf.getNumberOfPages()) {
-                    throw invalidPlacement();
-                }
-                var page = documentPdf.getPage(placement.pageIndex() + 1);
-                var crop = page.getCropBox();
-                var bounds = page.getMediaBox();
-                var rect = placement.rect();
-                if (page.getRotation() % 90 != 0 || rect.get(0) < Math.max(crop.getLeft(), bounds.getLeft())
-                        || rect.get(1) < Math.max(crop.getBottom(), bounds.getBottom())
-                        || rect.get(2) > Math.min(crop.getRight(), bounds.getRight())
-                        || rect.get(3) > Math.min(crop.getTop(), bounds.getTop())) {
-                    throw invalidPlacement();
-                }
-                return null;
-            });
+            validatePlacementBounds(source, placement);
         }
 
-        return transactions.execute(status -> {
-            var locked = documents.current(documentId, true);
-            var concurrent = requests.byKey(documentId, key);
-            if (concurrent.isPresent()) {
-                return replay(concurrent.get(), fingerprint);
+        UUID requestId = UUID.randomUUID();
+        var input = new SigningGateway.Input(requestId, source.sha256(), placement);
+        SigningGateway.Outcome outcome;
+        try {
+            outcome = gateway.sign(input, source.path());
+        } catch (IOException | RuntimeException e) {
+            log.warn("Signing dispatch failed traceId={} provider={} type={}", traceId, gateway.key(),
+                    e.getClass().getSimpleName());
+            throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGN_PROVIDER_UNAVAILABLE",
+                    "The signing platform is temporarily unavailable.");
+        }
+
+        switch (outcome) {
+            case SigningGateway.NotExecuted ignored -> throw new ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT,
+                    "SIGN_NOT_EXECUTED", "The signing platform confirmed that signing was not executed.");
+            case SigningGateway.Unavailable ignored -> throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE,
+                    "SIGN_PROVIDER_UNAVAILABLE", "The signing platform is temporarily unavailable.");
+            case SigningGateway.Unknown ignored -> throw new ApiProblem(HttpStatus.BAD_GATEWAY,
+                    "SIGN_OUTCOME_UNKNOWN", "The signing outcome could not be confirmed.");
+            case SigningGateway.Signed signed -> {
+                if (signed.content() == null) {
+                    throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_INVALID",
+                            "The signed PDF content is missing.");
+                }
+                PdfTempWorkspace.Captured result;
+                try (InputStream stream = signed.content().open()) {
+                    if (stream == null) {
+                        throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_INVALID",
+                                "The signed PDF stream is unavailable.");
+                    }
+                    result = output.capture(stream);
+                } catch (PdfTempWorkspace.LimitExceeded e) {
+                    throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_TOO_LARGE",
+                            "The signed PDF exceeds the allowed size limit.");
+                } catch (ApiProblem e) {
+                    throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_INVALID",
+                            "The signed PDF could not be read.");
+                }
+
+                PdfInspection.Metadata signedMetadata;
+                try {
+                    signedMetadata = pdf.inspect(result.path());
+                } catch (ApiProblem e) {
+                    throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_INVALID",
+                            "The signed PDF failed structural inspection.");
+                }
+                if (!signedMetadata.hasSignature() || signedMetadata.pageCount() != metadata.pageCount()) {
+                    throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_RESULT_INVALID",
+                            "The signed PDF does not contain a valid signature or changed page count.");
+                }
+
+                SigningVerifier.Verdict verdict;
+                try {
+                    verdict = verifier.verifySigned(input, signed.providerReference(), source.path(), result.path());
+                } catch (IOException | RuntimeException e) {
+                    log.warn("Signing verification error traceId={} provider={} type={}", traceId, gateway.key(),
+                            e.getClass().getSimpleName());
+                    throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGN_VERIFIER_UNAVAILABLE",
+                            "The designated signature verifier is temporarily unavailable.");
+                }
+                if (verdict == SigningVerifier.Verdict.UNAVAILABLE) {
+                    throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGN_VERIFIER_UNAVAILABLE",
+                            "The designated signature verifier is temporarily unavailable.");
+                }
+                if (verdict != SigningVerifier.Verdict.PASSED) {
+                    throw new ApiProblem(HttpStatus.BAD_GATEWAY, "SIGN_VERIFICATION_FAILED",
+                            "The signed PDF did not pass signature verification.");
+                }
+
+                return new SignResult(result, signedMetadata.pageCount());
             }
-            validateNew(locked, input.inputVersionId());
-            var created = requests.create(UUID.randomUUID(), documentId, version.id(), version.sha256(),
-                    AuditLog.DEFAULT_ACTOR, key, fingerprint, gateway.key(), placement, traceId);
-            audit.record(documentId, version.id(), AuditLog.DEFAULT_ACTOR, AuditLog.Action.SIGN_REQUEST,
-                    AuditLog.Result.SUCCEEDED, traceId);
-            return new Created(view(created), false);
+        }
+    }
+
+    public VerifyResult verify(PdfTempWorkspace.Captured source, PdfInspection.Metadata metadata, UUID traceId) {
+        Instant checkedAt = Instant.now();
+        if (!metadata.hasSignature()) {
+            return new VerifyResult(source.sha256(), metadata.pageCount(), false, VerificationState.UNSIGNED, checkedAt);
+        }
+
+        var verifier = configuration.activeVerifier();
+        if (verifier == null) {
+            return new VerifyResult(source.sha256(), metadata.pageCount(), true, VerificationState.SIGNATURE_DETECTED,
+                    checkedAt);
+        }
+
+        try {
+            var verdict = verifier.verifyStandalone(source.path());
+            VerificationState state = switch (verdict) {
+                case PASSED -> VerificationState.VERIFIED;
+                case REJECTED -> VerificationState.REJECTED;
+                case UNAVAILABLE -> VerificationState.VERIFIER_UNAVAILABLE;
+            };
+            return new VerifyResult(source.sha256(), metadata.pageCount(), true, state, checkedAt);
+        } catch (IOException | RuntimeException e) {
+            log.warn("Standalone verification error traceId={} type={}", traceId, e.getClass().getSimpleName());
+            return new VerifyResult(source.sha256(), metadata.pageCount(), true,
+                    VerificationState.VERIFIER_UNAVAILABLE, checkedAt);
+        }
+    }
+
+    private void validatePlacementBounds(PdfTempWorkspace.Captured source, SigningGateway.Placement placement) {
+        pdf.read(source.path(), document -> {
+            if (placement.pageIndex() >= document.getNumberOfPages()) {
+                throw invalidPlacement();
+            }
+            var page = document.getPage(placement.pageIndex() + 1);
+            var crop = page.getCropBox();
+            var bounds = page.getMediaBox();
+            var rect = placement.rect();
+            if (page.getRotation() % 90 != 0
+                    || rect.get(0) < Math.max(crop.getLeft(), bounds.getLeft())
+                    || rect.get(1) < Math.max(crop.getBottom(), bounds.getBottom())
+                    || rect.get(2) > Math.min(crop.getRight(), bounds.getRight())
+                    || rect.get(3) > Math.min(crop.getTop(), bounds.getTop())) {
+                throw invalidPlacement();
+            }
+            return null;
         });
     }
 
-    List<View> recent(UUID documentId) {
-        documents.current(documentId, false);
-        return requests.recent(documentId).stream().map(SigningService::view).toList();
-    }
-
-    View get(UUID documentId, UUID requestId) {
-        documents.current(documentId, false);
-        var request = requests.byId(documentId, requestId).orElseThrow(ApiProblem::notFound);
-        return view(request);
-    }
-
-    View review(UUID documentId, UUID requestId, Review evidence, UUID traceId) {
-        return transactions.execute(status -> {
-            documents.current(documentId, true);
-            var request = requests.byId(documentId, requestId).orElseThrow(ApiProblem::notFound);
-            if (evidence == null || evidence.action() == null || evidence.evidenceReference() == null
-                    || !REVIEW_REFERENCE.matcher(evidence.evidenceReference()).matches()) {
-                throw ApiProblem.badRequest("A review action and evidence reference are required.");
-            }
-            if (request.state() == SigningRequests.State.SUCCEEDED || request.state() == SigningRequests.State.FAILED) {
-                throw reviewConflict();
-            }
-            if (evidence.action() == ReviewAction.RECHECK) {
-                request = requests.reschedule(request).orElseThrow(SigningService::reviewConflict);
-            }
-            requests.review(requestId, AuditLog.DEFAULT_ACTOR, evidence.action().name(), evidence.evidenceReference(), traceId);
-            audit.record(documentId, request.versionId(), AuditLog.DEFAULT_ACTOR, AuditLog.Action.SIGN_REVIEW,
-                    AuditLog.Result.UPDATED, traceId);
-            return view(request);
-        });
-    }
-
-    private static ApiProblem reviewConflict() {
-        return new ApiProblem(HttpStatus.CONFLICT, "SIGN_REVIEW_CONFLICT",
-                "The current request state does not allow this review action.");
-    }
-
-    private static void validateNew(DocumentStore.Current document, UUID versionId) {
-        if (!versionId.equals(document.version().id())) {
-            throw new ApiProblem(HttpStatus.CONFLICT, "VERSION_CONFLICT", "The document has a newer version.")
-                    .with("currentVersionId", document.version().id());
-        }
-        if (document.locked()) {
-            throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_LOCKED", "A signing request is already active.");
-        }
-        var version = document.version();
-        if (version.integrityIssue()) {
-            throw ApiProblem.unavailable();
-        }
-        if (version.hasSignature() || version.format() == PdfInspection.Format.XFA
-                || version.format() == PdfInspection.Format.HYBRID_XFA) {
-            throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY", "This version cannot be signed.");
-        }
-    }
-
-    private static Created replay(SigningRequests.Request request, byte[] fingerprint) {
-        if (!MessageDigest.isEqual(request.fingerprint(), fingerprint)) {
-            throw new ApiProblem(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT", "The request key is already in use.");
-        }
-        return new Created(view(request), true);
-    }
-
-    private static SigningGateway.Placement normalize(PlacementInput placement) {
+    private static SigningGateway.Placement normalizePlacement(PlacementInput placement) {
         if (placement == null) {
             return null;
         }
         var coordinates = placement.rect();
-        if (placement.pageIndex() == null || placement.pageIndex() < 0 || coordinates == null || coordinates.size() != 4
+        if (placement.pageIndex() == null || placement.pageIndex() < 0
+                || coordinates == null || coordinates.size() != 4
                 || coordinates.stream().anyMatch(value -> value == null || !Double.isFinite(value))) {
             throw invalidPlacement();
         }
@@ -182,42 +207,17 @@ class SigningService {
                 "The signature placement is invalid or unavailable.");
     }
 
-    private static byte[] fingerprint(UUID version, SigningGateway.Placement placement) {
-        var bytes = ByteBuffer.allocate(placement == null ? 16 : 52);
-        bytes.putLong(version.getMostSignificantBits()).putLong(version.getLeastSignificantBits());
-        if (placement != null) {
-            bytes.putInt(placement.pageIndex());
-            placement.rect().forEach(bytes::putDouble);
-        }
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(bytes.array());
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static View view(SigningRequests.Request request) {
-        return new View(request.id(), request.versionId(), request.state(), request.resultVersionId(),
-                request.code(), request.traceId(), request.createdAt());
-    }
-
-    public record Create(UUID inputVersionId, PlacementInput placement) {
-    }
-
     public record PlacementInput(Integer pageIndex, List<Double> rect) {
     }
 
-    public enum ReviewAction {
-        RECHECK, KEEP_FROZEN
+    public record SignResult(PdfTempWorkspace.Captured captured, int pageCount) {
     }
 
-    public record Review(ReviewAction action, String evidenceReference) {
+    public enum VerificationState {
+        UNSIGNED, SIGNATURE_DETECTED, VERIFIED, REJECTED, VERIFIER_UNAVAILABLE
     }
 
-    public record View(UUID requestId, UUID inputVersionId, SigningRequests.State state, UUID resultVersionId,
-            String code, UUID traceId, java.time.Instant createdAt) {
-    }
-
-    record Created(View view, boolean replay) {
+    public record VerifyResult(String sha256, int pageCount, boolean hasSignature, VerificationState state,
+            Instant checkedAt) {
     }
 }

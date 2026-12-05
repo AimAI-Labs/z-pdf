@@ -12,7 +12,6 @@ jar tf "$artifact" > "$entries"
 classes=BOOT-INF/classes
 vendor=$classes/static/vendor/pdfjs/6.5.438
 for entry in \
-    "BOOT-INF/lib/postgresql-42.7.15.jar" \
     "BOOT-INF/lib/kernel-9.8.1.jar" \
     "BOOT-INF/lib/forms-9.8.1.jar" \
     "$classes/static/index.html" \
@@ -35,17 +34,8 @@ do
     fi
 done
 
-migration_dir=$checkout/backend/src/main/resources/db/migration
-expected_migrations=$(
-    for source in "$migration_dir"/V*__*.sql; do
-        if [ -f "$source" ]; then printf '%s\n' "${source##*/}"; fi
-    done | LC_ALL=C sort
-)
-packaged_migrations=$(
-    sed -n 's|^BOOT-INF/classes/db/migration/\(V[0-9][0-9._]*__[^/]*\.sql\)$|\1|p' "$entries" | LC_ALL=C sort
-)
-if [ -z "$expected_migrations" ] || [ "$packaged_migrations" != "$expected_migrations" ]; then
-    echo "The packaged Flyway migrations differ from the checkout" >&2
+if grep -Eq '^BOOT-INF/lib/(postgresql-|flyway-)|^BOOT-INF/classes/db/migration/' "$entries"; then
+    echo "Unexpected database or Flyway migration artifact in stateless JAR" >&2
     exit 1
 fi
 
@@ -74,7 +64,6 @@ if [ -n "$release_manifest" ]; then
         else
             printf 'checkout_has_tracked_changes=false\n'
         fi
-        printf '\n[flyway_migrations]\n%s\n' "$packaged_migrations"
         printf '\n[packaged_runtime_dependencies]\n'
         sed -n 's|^BOOT-INF/lib/\([^/]*\.jar\)$|\1|p' "$entries" | LC_ALL=C sort
     } > "$manifest_tmp"

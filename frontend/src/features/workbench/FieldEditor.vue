@@ -9,12 +9,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { type Field, type FieldValue, type FieldView, problemText } from "./api";
+import { type Field, type FieldValue, type InspectResult, problemText } from "./api";
 
 const EMPTY_OPTION = "__zpdf_empty__";
 
 const props = defineProps<{
-  view: FieldView;
+  view: Pick<InspectResult, "editable" | "reason" | "fields" | "warnings">;
   draft: Map<string, FieldValue>;
   active: string | null;
   errors: Map<string, string>;
@@ -27,13 +27,10 @@ const emit = defineEmits<{
 }>();
 
 const reasons: Record<string, string> = {
-  HISTORICAL_VERSION: "历史版本只能查看。",
   SIGNATURE_PRESENT: "文件包含数字签名，字段为只读。",
   XFA_VIEW_ONLY: "XFA 表单为只读，部分文件可能无法预览。",
   PREVIEW_ONLY: "文件没有可编辑的 AcroForm 字段。",
-  TEMPLATE_READ_ONLY: "此模板仅提供字段读取。",
-  WRITE_DISABLED: "文档写入已关闭。",
-  DOCUMENT_LOCKED: "有未关闭的签章请求，暂不能编辑。",
+  WRITE_DISABLED: "当前环境已关闭 PDF 写入。",
   NO_SUPPORTED_FIELDS: "这个表单没有可编辑字段。",
 };
 
@@ -73,7 +70,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
           class="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200/80"
           role="status"
         >
-          {{ draft.size }} 项未保存
+          {{ draft.size }} 项未应用
         </span>
       </Transition>
       <Button
@@ -85,7 +82,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
         :disabled="!canSave"
       >
         <Save class="size-3.5" />
-        保存为新版本
+        应用修改
       </Button>
     </div>
 

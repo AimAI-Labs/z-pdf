@@ -9,7 +9,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 import com.itextpdf.forms.PdfAcroForm;
 import com.itextpdf.forms.fields.PdfChoiceFormField;
@@ -418,9 +417,5 @@ public class PdfFields {
     }
 
     public record Change(String fullName, JsonNode value) {
-    }
-
-    public record View(UUID documentId, UUID versionId, boolean editable, String reason, List<Field> fields,
-            List<String> warnings) {
     }
 }

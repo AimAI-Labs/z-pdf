@@ -6,7 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
-/** Implementations must use bounded timeouts and retrieve files only from approved, authenticated endpoints. */
+/** 同步无状态签章平台适配器契约。实现必须设置受控超时且仅访问获批认证端点。 */
 public interface SigningGateway {
     String key();
 
@@ -14,25 +14,21 @@ public interface SigningGateway {
         return false;
     }
 
-    Outcome dispatch(Input input, Path frozenPdf) throws IOException;
+    Outcome sign(Input input, Path sourcePdf) throws IOException;
 
-    Outcome lookup(Input input, String providerReference) throws IOException;
-
-    /** The adapter correlates provider results with the original request and its frozen input before returning them. */
-    sealed interface Outcome permits Pending, Unknown, NotExecuted, Returned {
+    sealed interface Outcome permits Signed, NotExecuted, Unavailable, Unknown {
     }
 
-    record Pending(String providerReference) implements Outcome {
-    }
-
-    record Unknown() implements Outcome {
+    record Signed(String providerReference, Content content) implements Outcome {
     }
 
     record NotExecuted(String providerReference) implements Outcome {
     }
 
-    record Returned(UUID requestId, UUID versionId, String inputSha256, String providerReference, Content content)
-            implements Outcome {
+    record Unavailable() implements Outcome {
+    }
+
+    record Unknown() implements Outcome {
     }
 
     @FunctionalInterface
@@ -40,7 +36,7 @@ public interface SigningGateway {
         InputStream open() throws IOException;
     }
 
-    record Input(UUID requestId, UUID documentId, UUID versionId, String inputSha256, Placement placement) {
+    record Input(UUID requestId, String inputSha256, Placement placement) {
     }
 
     record Placement(int pageIndex, List<Double> rect) {

@@ -3,20 +3,19 @@ package io.github.aimailabs.zpdf.api;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 
-import io.github.aimailabs.zpdf.storage.PdfStorage;
+import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.transaction.TransactionException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 @RestControllerAdvice
 public class ApiErrors {
@@ -27,21 +26,21 @@ public class ApiErrors {
         return trace(error.detail(), request);
     }
 
-    @ExceptionHandler({MaxUploadSizeExceededException.class, PdfStorage.LimitExceeded.class})
+    @ExceptionHandler({MaxUploadSizeExceededException.class, PdfTempWorkspace.LimitExceeded.class})
     ProblemDetail limit(HttpServletRequest request) {
         return known(new ApiProblem(HttpStatus.CONTENT_TOO_LARGE, "PDF_TOO_LARGE",
                 "The PDF exceeds the allowed size."), request);
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
+            MissingServletRequestPartException.class})
     ProblemDetail unreadable(HttpServletRequest request) {
         return known(ApiProblem.badRequest("The request contains a missing or invalid value."), request);
     }
 
-    @ExceptionHandler({IOException.class, UncheckedIOException.class, DataAccessException.class,
-            TransactionException.class})
-    ProblemDetail dependencyFailure(Exception error, HttpServletRequest request) {
-        log.warn("API dependency failure traceId={} type={}", ApiRequest.traceId(request),
+    @ExceptionHandler({IOException.class, UncheckedIOException.class})
+    ProblemDetail ioFailure(Exception error, HttpServletRequest request) {
+        log.warn("API I/O failure traceId={} type={}", ApiRequest.traceId(request),
                 error.getClass().getSimpleName());
         return known(ApiProblem.unavailable(), request);
     }

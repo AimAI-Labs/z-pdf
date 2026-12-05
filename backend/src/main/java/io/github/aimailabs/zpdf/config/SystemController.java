@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 脚手架探活端点，用于验证前后端 /api 代理与单 JAR 路由联通性。
+ * 探活与能力开关端点，用于验证前后端 /api 代理与当前无状态引擎能力状态。
  */
 @RestController
 @RequestMapping("/api/v1/system")
@@ -25,13 +25,15 @@ public class SystemController {
 
 	@GetMapping("/health")
 	public Map<String, Object> health() {
+		var gateway = signing.activeGateway();
 		return Map.of(
 				"status", "UP",
 				"service", "zpdf-core",
 				"timestamp", Instant.now().toString(),
 				"features", Map.of(
 						"writeEnabled", properties.features().writeEnabled(),
-						"signingEnabled", signing.activeGateway() != null
+						"signingEnabled", gateway != null,
+						"acceptsPlacement", gateway != null && gateway.acceptsPlacement()
 				)
 		);
 	}

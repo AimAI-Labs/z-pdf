@@ -1,0 +1,171 @@
+package io.github.aimailabs.zpdf.pdf;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.Semaphore;
+
+import io.github.aimailabs.zpdf.api.ApiProblem;
+import io.github.aimailabs.zpdf.api.ApiRequest;
+import io.github.aimailabs.zpdf.config.WorkbenchProperties;
+import io.github.aimailabs.zpdf.signing.SigningService;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Part;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * 无状态 PDF 处理 HTTP 端点：inspect / edit / sign / verify。
+ */
+@RestController
+@RequestMapping("/api/v1/pdf")
+public class PdfController {
+    private static final int MAX_JSON_PART_BYTES = 64 * 1024;
+
+    private final PdfWorkbenchService service;
+    private final ObjectMapper json;
+    private final Semaphore transferSlots;
+
+    public PdfController(PdfWorkbenchService service, ObjectMapper json, WorkbenchProperties properties) {
+        this.service = service;
+        this.json = json;
+        int limit = properties.limits().maxConcurrentRequests();
+        if (limit < 1) {
+            throw new IllegalStateException("PDF request concurrency limit must be positive");
+        }
+        this.transferSlots = new Semaphore(limit);
+    }
+
+    @PostMapping(value = "/inspect", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public PdfWorkbenchService.InspectView inspect(@RequestParam("file") MultipartFile file,
+            HttpServletRequest request) throws IOException {
+        acquire();
+        try (InputStream input = file.getInputStream()) {
+            return service.inspect(file.getOriginalFilename(), input, ApiRequest.traceId(request));
+        } finally {
+            transferSlots.release();
+        }
+    }
+
+    @PostMapping(value = "/edit", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public void edit(@RequestParam("file") MultipartFile file, HttpServletRequest request,
+            HttpServletResponse response) throws IOException, ServletException {
+        EditPayload payload = readJsonPart(request, "changes", EditPayload.class, true);
+        if (payload == null || payload.changes() == null) {
+            throw ApiProblem.badRequest("Field changes payload is required.");
+        }
+        acquire();
+        try (InputStream input = file.getInputStream()) {
+            service.edit(file.getOriginalFilename(), input, payload.changes(), ApiRequest.traceId(request),
+                    result -> writePdfResponse(result, response));
+        } finally {
+            transferSlots.release();
+        }
+    }
+
+    @PostMapping(value = "/sign", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public void sign(@RequestParam("file") MultipartFile file, HttpServletRequest request,
+            HttpServletResponse response) throws IOException, ServletException {
+        SigningService.PlacementInput placement = readJsonPart(request, "placement",
+                SigningService.PlacementInput.class, false);
+        acquire();
+        try (InputStream input = file.getInputStream()) {
+            service.sign(file.getOriginalFilename(), input, placement, ApiRequest.traceId(request),
+                    result -> writePdfResponse(result, response));
+        } finally {
+            transferSlots.release();
+        }
+    }
+
+    @PostMapping(value = "/verify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public SigningService.VerifyResult verify(@RequestParam("file") MultipartFile file,
+            HttpServletRequest request) throws IOException {
+        acquire();
+        try (InputStream input = file.getInputStream()) {
+            return service.verify(input, ApiRequest.traceId(request));
+        } finally {
+            transferSlots.release();
+        }
+    }
+
+    private void acquire() {
+        if (!transferSlots.tryAcquire()) {
+            throw new ApiProblem(HttpStatus.TOO_MANY_REQUESTS, "TRANSFER_BUSY",
+                    "PDF transfer is busy. Try again shortly.");
+        }
+    }
+
+    private <T> T readJsonPart(HttpServletRequest request, String name, Class<T> type, boolean required)
+            throws IOException, ServletException {
+        Part part = request.getPart(name);
+        if (part == null) {
+            if (required) {
+                throw ApiProblem.badRequest("Missing required part: " + name);
+            }
+            return null;
+        }
+        byte[] bytes = readBounded(part.getInputStream(), MAX_JSON_PART_BYTES);
+        if (bytes.length == 0) {
+            if (required) {
+                throw ApiProblem.badRequest("Empty required part: " + name);
+            }
+            return null;
+        }
+        try {
+            return json.readValue(bytes, type);
+        } catch (RuntimeException e) {
+            throw ApiProblem.badRequest("Invalid JSON payload in part: " + name);
+        }
+    }
+
+    private static byte[] readBounded(InputStream input, int limit) throws IOException {
+        try (input) {
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[4096];
+            int read;
+            while ((read = input.read(chunk)) >= 0) {
+                if (buffer.size() + read > limit) {
+                    throw new ApiProblem(HttpStatus.CONTENT_TOO_LARGE, "REQUEST_TOO_LARGE",
+                            "The JSON metadata payload is too large.");
+                }
+                buffer.write(chunk, 0, read);
+            }
+            return buffer.toByteArray();
+        }
+    }
+
+    private static void writePdfResponse(PdfWorkbenchService.BinaryResult result, HttpServletResponse response)
+            throws IOException {
+        response.setStatus(HttpStatus.OK.value());
+        response.setContentType(MediaType.APPLICATION_PDF_VALUE);
+        response.setContentLengthLong(result.byteLength());
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setHeader("X-Pdf-Sha256", result.sha256());
+        response.setHeader("X-Pdf-Page-Count", Integer.toString(result.pageCount()));
+        if (result.signatureState() != null) {
+            response.setHeader("X-Pdf-Signature-State", result.signatureState().name());
+        }
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                .filename(result.filename(), StandardCharsets.UTF_8).build().toString());
+        try (InputStream content = result.content().open()) {
+            content.transferTo(response.getOutputStream());
+        }
+    }
+
+    public record EditPayload(List<PdfFields.Change> changes) {
+    }
+}

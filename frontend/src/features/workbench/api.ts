@@ -1,30 +1,10 @@
-export interface Version {
-  versionId: string;
-  versionNo: number;
-  parentVersionId: string | null;
-  kind: "ORIGINAL" | "EDITED" | "SIGNED";
-  format: "ACROFORM" | "XFA" | "HYBRID_XFA" | "PLAIN";
-  hasSignature: boolean;
-  pageCount: number;
-  byteLength: number;
-  createdAt: string;
-  templateKey: string | null;
-  templateRevision: string | null;
-}
+export type PdfFormat = "ACROFORM" | "XFA" | "HYBRID_XFA" | "PLAIN";
 
-export interface DocumentSummary {
-  documentId: string;
-  versionId: string;
-  name: string;
-  createdAt: string;
-  format: Version["format"];
-  currentVersion: Version;
-  capabilities: {
-    canRead: boolean;
-    canEdit: boolean;
-    canSign: boolean;
-    canVerify: boolean;
-    canPlaceSignature: boolean;
+export interface Health {
+  features: {
+    writeEnabled: boolean;
+    signingEnabled: boolean;
+    acceptsPlacement: boolean;
   };
 }
 
@@ -33,22 +13,8 @@ export interface SignaturePlacement {
   rect: readonly [number, number, number, number];
 }
 
-export interface SigningAttempt {
-  key: string;
-  versionId: string;
-  placement?: SignaturePlacement;
-}
-
-export interface Health {
-  features: { writeEnabled: boolean; signingEnabled: boolean };
-}
-
-export interface Page<T> {
-  items: T[];
-  nextCursor: string | null;
-}
-
 export type FieldValue = string | boolean;
+
 export interface Field {
   fullName: string;
   kind: "TEXT" | "CHECKBOX" | "RADIO" | "SELECT" | "SIGNATURE" | "UNSUPPORTED";
@@ -61,19 +27,51 @@ export interface Field {
   widgets: { pageIndex: number; rect: number[] }[];
 }
 
-export interface FieldView {
-  documentId: string;
-  versionId: string;
+export interface InspectResult {
+  name: string;
+  sha256: string;
+  byteLength: number;
+  pageCount: number;
+  format: PdfFormat;
+  hasSignature: boolean;
   editable: boolean;
   reason: string | null;
   fields: Field[];
   warnings: string[];
+  capabilities: {
+    canEdit: boolean;
+    canSign: boolean;
+    canPlaceSignature: boolean;
+    canVerify: boolean;
+  };
+}
+
+export type VerificationState =
+  | "UNSIGNED"
+  | "SIGNATURE_DETECTED"
+  | "VERIFIED"
+  | "REJECTED"
+  | "VERIFIER_UNAVAILABLE";
+
+export interface VerifyResult {
+  sha256: string;
+  pageCount: number;
+  hasSignature: boolean;
+  state: VerificationState;
+  checkedAt: string;
+}
+
+export interface BinaryPdfResult {
+  bytes: Uint8Array;
+  sha256: string;
+  pageCount: number;
+  signatureState: VerificationState | null;
+  filename: string;
 }
 
 export interface Problem {
   code?: string;
   traceId?: string;
-  currentVersionId?: string;
   errors?: { fullName: string; code: string }[];
 }
 
@@ -88,9 +86,11 @@ export class RequestError extends Error {
   }
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  headers.set("Accept", "application/json, application/problem+json");
+  if (!headers.has("Accept")) {
+    headers.set("Accept", "application/json, application/problem+json");
+  }
   headers.set("X-Requested-With", "XMLHttpRequest");
   const response = await fetch(`/api/v1${path}`, {
     ...init,
@@ -102,36 +102,131 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const problem = (await response.json().catch(() => ({}))) as Problem;
     throw new RequestError(response.status, problem);
   }
+  return response;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await request(path, init);
   return (await response.json()) as T;
 }
 
-export function documentPath(id: string, versionId?: string) {
-  const path = `/documents/${encodeURIComponent(id)}`;
-  return versionId ? `${path}/versions/${encodeURIComponent(versionId)}` : path;
+function pdfBlob(bytes: Uint8Array) {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new Blob([copy], { type: "application/pdf" });
 }
 
-export function pagePath(path: string, cursor?: string | null, status?: string) {
-  const query = new URLSearchParams();
-  if (cursor) query.set("cursor", cursor);
-  if (status) query.set("status", status);
-  return query.size ? `${path}?${query}` : path;
+function parseFilename(disposition: string | null, fallback: string) {
+  if (!disposition) return fallback;
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      return fallback;
+    }
+  }
+  const basicMatch = /filename="([^"]+)"/i.exec(disposition);
+  return basicMatch?.[1] || fallback;
+}
+
+async function readBinaryResult(
+  response: Response,
+  fallbackFilename: string,
+): Promise<BinaryPdfResult> {
+  const buffer = await response.arrayBuffer();
+  const pageCount = Number.parseInt(response.headers.get("X-Pdf-Page-Count") ?? "0", 10);
+  const signatureHeader = response.headers.get("X-Pdf-Signature-State") as VerificationState | null;
+  return {
+    bytes: new Uint8Array(buffer),
+    sha256: response.headers.get("X-Pdf-Sha256") ?? "",
+    pageCount: Number.isFinite(pageCount) ? pageCount : 0,
+    signatureState: signatureHeader,
+    filename: parseFilename(response.headers.get("Content-Disposition"), fallbackFilename),
+  };
+}
+
+export async function inspectPdf(
+  bytes: Uint8Array,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<InspectResult> {
+  const form = new FormData();
+  form.append("file", pdfBlob(bytes), filename);
+  return api<InspectResult>("/pdf/inspect", { method: "POST", body: form, signal });
+}
+
+export async function editPdf(
+  bytes: Uint8Array,
+  filename: string,
+  changes: { fullName: string; value: FieldValue }[],
+  signal?: AbortSignal,
+): Promise<BinaryPdfResult> {
+  const form = new FormData();
+  form.append("file", pdfBlob(bytes), filename);
+  form.append(
+    "changes",
+    new Blob([JSON.stringify({ changes })], { type: "application/json" }),
+    "changes.json",
+  );
+  const response = await request("/pdf/edit", {
+    method: "POST",
+    body: form,
+    headers: { Accept: "application/pdf, application/problem+json" },
+    signal,
+  });
+  return readBinaryResult(response, filename);
+}
+
+export async function signPdf(
+  bytes: Uint8Array,
+  filename: string,
+  placement?: SignaturePlacement,
+  signal?: AbortSignal,
+): Promise<BinaryPdfResult> {
+  const form = new FormData();
+  form.append("file", pdfBlob(bytes), filename);
+  if (placement) {
+    form.append(
+      "placement",
+      new Blob([JSON.stringify(placement)], { type: "application/json" }),
+      "placement.json",
+    );
+  }
+  const response = await request("/pdf/sign", {
+    method: "POST",
+    body: form,
+    headers: { Accept: "application/pdf, application/problem+json" },
+    signal,
+  });
+  return readBinaryResult(response, filename);
+}
+
+export async function verifyPdf(
+  bytes: Uint8Array,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<VerifyResult> {
+  const form = new FormData();
+  form.append("file", pdfBlob(bytes), filename);
+  return api<VerifyResult>("/pdf/verify", { method: "POST", body: form, signal });
 }
 
 const messages: Record<string, string> = {
-  NOT_FOUND: "文档或版本不可用。",
-  PDF_TOO_LARGE: "PDF 超过允许的文件大小。",
+  BAD_REQUEST: "请求参数不完整或格式不正确。",
+  NOT_FOUND: "请求的接口不可用。",
+  REQUEST_TOO_LARGE: "提交的字段或参数数据超过大小上限。",
+  PDF_TOO_LARGE: "PDF 超过允许的文件大小（上限 25 MiB）。",
   PDF_ENCRYPTED: "暂不支持加密 PDF。",
   PDF_INVALID: "PDF 已损坏或包含不支持的结构。",
-  PAGE_LIMIT: "PDF 页数超过上限。",
+  PAGE_LIMIT: "PDF 页数超过上限（150 页）。",
   PROCESSING_BUSY: "PDF 处理繁忙，请稍后重试。",
   PROCESSING_TIMEOUT: "PDF 处理超过时限。",
   TRANSFER_BUSY: "PDF 传输繁忙，请稍后重试。",
   DEPENDENCY_UNAVAILABLE: "服务暂不可用，请稍后重试。",
-  WRITE_DISABLED: "文档写入已关闭。",
-  DOCUMENT_LOCKED: "文档已被签章请求冻结。",
-  DOCUMENT_READ_ONLY: "此版本为只读。",
-  VERSION_CONFLICT: "当前版本已变更。草稿已保留，请先对照新版本。",
-  FIELD_VALIDATION_FAILED: "部分字段未通过校验，未创建新版本。",
+  WRITE_DISABLED: "当前环境已关闭 PDF 编辑与签章写入。",
+  DOCUMENT_READ_ONLY: "此 PDF 为只读，无法执行编辑或签章。",
+  FIELD_VALIDATION_FAILED: "部分字段未通过校验，未生成修改后的 PDF。",
   PDF_FONT_UNAVAILABLE: "服务端配置的 PDF 字体不可用。",
   FONT_MISSING_GLYPH: "PDF 字体缺少所需字符。",
   INVALID_TEXT: "文字为空、超长或含有不支持的换行或控制字符。",
@@ -139,7 +234,15 @@ const messages: Record<string, string> = {
   UNKNOWN_OR_READ_ONLY_FIELD: "字段不存在或为只读。",
   APPEARANCE_UNAVAILABLE: "无法生成可重开的字段外观。",
   SAVED_VALUE_MISMATCH: "重开 PDF 后的值与提交值不符。",
-  TEMPLATE_EXTRACTION_FAILED: "已登记模板的字段提取失败。仍可查看 PDF。",
+  SIGNING_DISABLED: "当前未开放签章服务。",
+  INVALID_SIGN_PLACEMENT: "章位超出页面边界，或当前签章平台不支持指定章位。",
+  SIGN_NOT_EXECUTED: "签章平台确认未执行本次签章。",
+  SIGN_PROVIDER_UNAVAILABLE: "签章平台暂不可用，请稍后重试。",
+  SIGN_OUTCOME_UNKNOWN: "签章结果未能确认，请稍后核实。",
+  SIGN_RESULT_INVALID: "签章返回的 PDF 结构或签名校验未通过。",
+  SIGN_RESULT_TOO_LARGE: "签章返回的 PDF 超过大小上限。",
+  SIGN_VERIFICATION_FAILED: "指定验签服务拒绝了此签章结果。",
+  SIGN_VERIFIER_UNAVAILABLE: "指定验签服务暂不可用，请稍后重试。",
 };
 
 export function problemText(code: string) {

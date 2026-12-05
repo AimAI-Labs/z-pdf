@@ -1,24 +1,14 @@
 # 本地开发配置样例：复制为 application-local.yml 后按本机环境修改
-# 注意：application-local.yml 已加入 .gitignore 且在 -Pdist 打包时自动排除，切勿提交真实凭据
-
-spring:
-  datasource:
-    url: jdbc:postgresql://127.0.0.1:5432/zpdf
-    username: zpdf_app
-    password: CHANGE_ME_APP_PASSWORD
-  flyway:
-    enabled: true
-    url: jdbc:postgresql://127.0.0.1:5432/zpdf
-    user: zpdf_migrator
-    password: CHANGE_ME_MIGRATOR_PASSWORD
+# 注意：application-local.yml 已加入 .gitignore 且在 -Pdist 打包时自动排除
 
 server:
   address: 127.0.0.1
   port: 8080
 
 app:
-  storage:
-    dir: ./data/pdfs
+  temp:
+    # 可选：留空则自动使用系统临时目录下的 zpdf-work（请求结束自动清理）
+    dir: ""
     min-free-bytes: 134217728
   pdf:
     # 可选：指向本机可嵌入的 TTF/OTF 中文字体路径
@@ -29,5 +19,5 @@ app:
   signing:
     # 本地联调模拟签章可设为 mock，并将上方 signing-enabled 设为 true
     provider: ""
-    # 可选：TIMEOUT | NOT_EXECUTED | PENDING_THEN_NOT_EXECUTED | UNVERIFIED_RESULT
+    # 可选：TIMEOUT | NOT_EXECUTED | UNVERIFIED_RESULT | VERIFIER_UNAVAILABLE | VERIFIED_DEMO
     mock-outcome: TIMEOUT
