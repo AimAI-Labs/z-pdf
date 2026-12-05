@@ -13,6 +13,24 @@ export interface SignaturePlacement {
   rect: readonly [number, number, number, number];
 }
 
+export type MockStampLocateMode = "AUTO" | "UNSIGNED_FIELD" | "KEYWORD" | "PLACEMENT";
+
+export interface MockStampOptions {
+  locateMode?: MockStampLocateMode;
+  stampKey?: string;
+  allPage?: boolean;
+  placement?: SignaturePlacement;
+  attachSignature?: boolean;
+  signatureFieldName?: string;
+  sealText?: string;
+  sealSubText?: string;
+  signerName?: string;
+  reason?: string;
+  location?: string;
+  stampWidth?: number;
+  stampHeight?: number;
+}
+
 export interface StreamHighlight {
   pageNumber: number;
   rect: readonly [number, number, number, number];
@@ -238,6 +256,12 @@ export interface BinaryPdfResult {
   filename: string;
 }
 
+export interface MockStampResult extends BinaryPdfResult {
+  stampMode: string | null;
+  stampPage: number | null;
+  allPages: boolean;
+}
+
 export interface Problem {
   code?: string;
   traceId?: string;
@@ -413,6 +437,39 @@ export async function signPdf(
   return readBinaryResult(response, filename);
 }
 
+export async function mockStampPdf(
+  bytes: Uint8Array,
+  filename: string,
+  options: MockStampOptions,
+  sealImage?: File | Blob | null,
+  signal?: AbortSignal,
+): Promise<MockStampResult> {
+  const form = new FormData();
+  form.append("file", pdfBlob(bytes), filename);
+  form.append(
+    "options",
+    new Blob([JSON.stringify(options)], { type: "application/json" }),
+    "options.json",
+  );
+  if (sealImage) {
+    form.append("sealImage", sealImage, sealImage instanceof File ? sealImage.name : "seal.png");
+  }
+  const response = await request("/pdf/mock-stamp", {
+    method: "POST",
+    body: form,
+    headers: { Accept: "application/pdf, application/problem+json" },
+    signal,
+  });
+  const base = await readBinaryResult(response, filename);
+  const rawPage = Number.parseInt(response.headers.get("X-Pdf-Stamp-Page") ?? "", 10);
+  return {
+    ...base,
+    stampMode: response.headers.get("X-Pdf-Stamp-Mode"),
+    stampPage: Number.isFinite(rawPage) && rawPage > 0 ? rawPage : null,
+    allPages: response.headers.get("X-Pdf-Stamp-All-Pages") === "true",
+  };
+}
+
 export async function verifyPdf(
   bytes: Uint8Array,
   filename: string,
@@ -456,6 +513,10 @@ const messages: Record<string, string> = {
   SIGN_RESULT_TOO_LARGE: "签章返回的 PDF 超过大小上限。",
   SIGN_VERIFICATION_FAILED: "指定验签服务拒绝了此签章结果。",
   SIGN_VERIFIER_UNAVAILABLE: "指定验签服务暂不可用，请稍后重试。",
+  STAMP_KEYWORD_NOT_FOUND: "未在 PDF 文本中找到指定的盖章关键字。",
+  NO_UNSIGNED_SIGNATURE_FIELD: "当前 PDF 中没有可用的未签名签名域。",
+  INVALID_SEAL_IMAGE: "印章图片格式无效或超过 2 MiB 上限，仅支持 PNG/JPEG。",
+  MOCK_STAMP_FAILED: "模拟盖章处理失败，请重试。",
 };
 
 export function problemText(code: string) {

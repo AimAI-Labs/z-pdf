@@ -56,6 +56,7 @@ import {
   type FieldValue,
   type Health,
   type InspectResult,
+  type MockStampResult,
   type PdfStreamResult,
   type PdfXfaResult,
   type XfaBindingChange,
@@ -66,7 +67,7 @@ import {
 } from "./api";
 import { streamEventKey } from "./streamSearch";
 
-type SnapshotKind = "LOCAL_PREVIEW" | "ORIGINAL" | "EDITED" | "SIGNED";
+type SnapshotKind = "LOCAL_PREVIEW" | "ORIGINAL" | "EDITED" | "SIGNED" | "MOCK_STAMPED";
 
 interface PdfSnapshot {
   key: string;
@@ -198,9 +199,17 @@ const canRestoreOriginal = computed(
     currentSnapshot.value?.key !== originalSnapshot.value?.key,
 );
 const supportsPlacement = computed(() => inspected.value?.capabilities.canPlaceSignature === true);
+const canMockStamp = computed(() =>
+  Boolean(
+    health.value?.features.writeEnabled &&
+    inspected.value &&
+    (inspected.value.format === "ACROFORM" || inspected.value.format === "PLAIN"),
+  ),
+);
+const canPickPlacement = computed(() => supportsPlacement.value || canMockStamp.value);
 const displayedPlacement = computed(() => {
   if (base64Open.value || tab.value !== "signing") return undefined;
-  return supportsPlacement.value ? signaturePlacement.value : undefined;
+  return canPickPlacement.value ? signaturePlacement.value : undefined;
 });
 const currentStream = computed(() => {
   const key = currentSnapshot.value?.key;
@@ -942,6 +951,48 @@ async function handleSigned(result: BinaryPdfResult) {
   }
 }
 
+const stampModeLabel: Record<string, string> = {
+  UNSIGNED_FIELD: "已有未签名域",
+  KEYWORD: "关键字定位",
+  PLACEMENT: "指定坐标",
+  DEFAULT_FALLBACK: "未命中关键字，已回退末页默认位置",
+  DEFAULT_LAST_PAGE: "末页默认位置",
+};
+
+async function handleMockStamped(result: MockStampResult) {
+  busy.value = true;
+  try {
+    const reinspected = await inspectPdf(result.bytes, result.filename, lifetime.signal);
+    if (lifetime.signal.aborted) return;
+    currentSnapshot.value = {
+      key: nextSnapshotKey(reinspected.sha256),
+      filename: result.filename,
+      bytes: result.bytes,
+      pageCount: reinspected.pageCount,
+      inspected: reinspected,
+      kind: "MOCK_STAMPED",
+    };
+    resetEditingState();
+    if (result.stampPage && result.stampPage <= reinspected.pageCount) {
+      page.value = result.stampPage;
+    }
+    const modeDesc = (result.stampMode && stampModeLabel[result.stampMode]) || "默认定位";
+    const scopeDesc = result.allPages
+      ? `全 ${reinspected.pageCount} 页`
+      : result.stampPage
+        ? `第 ${result.stampPage} 页`
+        : "目标页";
+    const sigDesc = result.signatureState ? "已写入模拟数字签名" : "纯可视化印章";
+    toast.success(`模拟盖章完成（${modeDesc} · ${scopeDesc} · ${sigDesc}），可检查签名或下载。`);
+  } catch (failure) {
+    if (!lifetime.signal.aborted) {
+      toast.error(errorText(failure));
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
 function beforeUnload(event: BeforeUnloadEvent) {
   event.preventDefault();
   event.returnValue = "";
@@ -1115,6 +1166,9 @@ onBeforeUnmount(() => {
           {{ currentSnapshot.filename }}
         </h2>
         <StatusBadge v-if="currentSnapshot.kind === 'SIGNED'" tone="ok">已验签</StatusBadge>
+        <StatusBadge v-else-if="currentSnapshot.kind === 'MOCK_STAMPED'" tone="ok">
+          已模拟盖章
+        </StatusBadge>
         <StatusBadge v-else-if="inspected?.hasSignature" tone="warn">检测到签名</StatusBadge>
         <StatusBadge v-else-if="currentSnapshot.kind === 'EDITED'" tone="ok">已编辑</StatusBadge>
         <StatusBadge v-else-if="currentSnapshot.kind === 'LOCAL_PREVIEW'" tone="ok">
@@ -1228,7 +1282,7 @@ onBeforeUnmount(() => {
           :active-field="active"
           :placement="displayedPlacement"
           :placement-enabled="
-            !base64Open && tab === 'signing' && supportsPlacement && !busy && !inspecting && !dirty
+            !base64Open && tab === 'signing' && canPickPlacement && !busy && !inspecting && !dirty
           "
           :stream-highlight="displayedStreamHighlight"
           :stream-hover="displayedStreamHover"
@@ -1341,12 +1395,16 @@ onBeforeUnmount(() => {
                 :filename="currentSnapshot.filename"
                 :inspected="inspected"
                 :signed-by-workbench="currentSnapshot.kind === 'SIGNED'"
+                :mock-stamped-by-workbench="currentSnapshot.kind === 'MOCK_STAMPED'"
                 :enabled="health?.features.signingEnabled === true"
+                :write-enabled="health?.features.writeEnabled === true"
+                :can-mock-stamp="canMockStamp"
                 :blocked="busy || inspecting"
                 :unsaved="dirty"
-                :placement="supportsPlacement ? signaturePlacement : undefined"
+                :placement="canPickPlacement ? signaturePlacement : undefined"
                 @submitting="busy = $event"
                 @signed="handleSigned"
+                @mock-stamped="handleMockStamped"
               />
             </TabsContent>
             <TabsContent

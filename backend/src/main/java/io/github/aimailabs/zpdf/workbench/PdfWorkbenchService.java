@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
@@ -15,6 +16,7 @@ import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
 import io.github.aimailabs.zpdf.pdf.PdfXfaExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
+import io.github.aimailabs.zpdf.signing.MockStampService;
 import io.github.aimailabs.zpdf.signing.SigningService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,12 +37,13 @@ public class PdfWorkbenchService {
     private final PdfXfaExtractor xfaExtractor;
     private final PdfXfaTemplateEditor xfaTemplateEditor;
     private final SigningService signing;
+    private final MockStampService mockStamp;
     private final WorkbenchProperties properties;
 
     public PdfWorkbenchService(PdfTempWorkspace workspace, PdfInspection inspection, PdfFields fields,
             PdfContentStreamExtractor streamExtractor, PdfXfaExtractor xfaExtractor,
             PdfXfaTemplateEditor xfaTemplateEditor, SigningService signing,
-            WorkbenchProperties properties) {
+            MockStampService mockStamp, WorkbenchProperties properties) {
         this.workspace = workspace;
         this.inspection = inspection;
         this.fields = fields;
@@ -48,6 +51,7 @@ public class PdfWorkbenchService {
         this.xfaExtractor = xfaExtractor;
         this.xfaTemplateEditor = xfaTemplateEditor;
         this.signing = signing;
+        this.mockStamp = mockStamp;
         this.properties = properties;
     }
 
@@ -122,6 +126,28 @@ public class PdfWorkbenchService {
             consumer.accept(new BinaryResult(suffixedName(originalFilename, "signed"), signed.captured().sha256(),
                     signed.captured().size(), signed.pageCount(), SigningService.VerificationState.VERIFIED,
                     () -> Files.newInputStream(signed.captured().path())));
+        }
+    }
+
+    public void mockStamp(String originalFilename, InputStream input, MockStampService.StampOptions options,
+            byte[] sealImage, UUID traceId, PdfConsumer consumer) throws IOException {
+        requireWrites();
+        long started = System.nanoTime();
+        try (var sourceTemp = workspace.allocate(); var targetTemp = workspace.allocate()) {
+            var source = sourceTemp.capture(input);
+            var metadata = inspection.inspect(source.path());
+            var stamped = mockStamp.stamp(source, metadata, targetTemp, options, sealImage, traceId);
+            log.info("pdf_op action=MOCK_STAMP result=SUCCEEDED traceId={} bytes={} pages={} mode={} page={} "
+                    + "allPages={} durationMs={}",
+                    traceId, stamped.captured().size(), stamped.pageCount(), stamped.resolvedMode(),
+                    stamped.targetPageNumber(), stamped.allPages(), elapsedMs(started));
+            Map<String, String> headers = Map.of(
+                    "X-Pdf-Stamp-Mode", stamped.resolvedMode(),
+                    "X-Pdf-Stamp-Page", Integer.toString(stamped.targetPageNumber()),
+                    "X-Pdf-Stamp-All-Pages", Boolean.toString(stamped.allPages()));
+            consumer.accept(new BinaryResult(suffixedName(originalFilename, "stamped"), stamped.captured().sha256(),
+                    stamped.captured().size(), stamped.pageCount(), stamped.signatureState(),
+                    () -> Files.newInputStream(stamped.captured().path()), headers));
         }
     }
 
@@ -259,7 +285,12 @@ public class PdfWorkbenchService {
     }
 
     public record BinaryResult(String filename, String sha256, long byteLength, int pageCount,
-            SigningService.VerificationState signatureState, StreamSupplier content) {
+            SigningService.VerificationState signatureState, StreamSupplier content,
+            Map<String, String> extraHeaders) {
+        public BinaryResult(String filename, String sha256, long byteLength, int pageCount,
+                SigningService.VerificationState signatureState, StreamSupplier content) {
+            this(filename, sha256, byteLength, pageCount, signatureState, content, Map.of());
+        }
     }
 
     public record Capabilities(boolean canEdit, boolean canSign, boolean canPlaceSignature, boolean canVerify) {

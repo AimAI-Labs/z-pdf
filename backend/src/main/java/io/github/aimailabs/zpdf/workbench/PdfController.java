@@ -12,6 +12,7 @@ import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.error.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
+import io.github.aimailabs.zpdf.signing.MockStampService;
 import io.github.aimailabs.zpdf.signing.SigningService;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -39,6 +40,7 @@ public class PdfController {
     private static final Logger log = LoggerFactory.getLogger(PdfController.class);
     private static final int MAX_JSON_PART_BYTES = 64 * 1024;
     private static final int MAX_XFA_TEMPLATE_JSON_BYTES = 256 * 1024;
+    private static final int MAX_SEAL_IMAGE_BYTES = 2 * 1024 * 1024;
 
     private final PdfWorkbenchService service;
     private final ObjectMapper json;
@@ -139,6 +141,21 @@ public class PdfController {
         }
     }
 
+    @PostMapping(value = "/mock-stamp", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public void mockStamp(@RequestParam("file") MultipartFile file, HttpServletRequest request,
+            HttpServletResponse response) throws IOException, ServletException {
+        MockStampService.StampOptions options = readJsonPart(request, "options",
+                MockStampService.StampOptions.class, false);
+        byte[] sealImage = readOptionalBinaryPart(request, "sealImage", MAX_SEAL_IMAGE_BYTES);
+        acquire();
+        try (InputStream input = file.getInputStream()) {
+            service.mockStamp(file.getOriginalFilename(), input, options, sealImage, ApiRequest.traceId(request),
+                    result -> writePdfResponse(result, response));
+        } finally {
+            transferSlots.release();
+        }
+    }
+
     @PostMapping(value = "/verify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public SigningService.VerifyResult verify(@RequestParam("file") MultipartFile file,
@@ -188,6 +205,16 @@ public class PdfController {
         }
     }
 
+    private static byte[] readOptionalBinaryPart(HttpServletRequest request, String name, int limit)
+            throws IOException, ServletException {
+        Part part = request.getPart(name);
+        if (part == null) {
+            return null;
+        }
+        byte[] bytes = readBounded(part.getInputStream(), limit);
+        return bytes.length == 0 ? null : bytes;
+    }
+
     private static byte[] readBounded(InputStream input, int limit) throws IOException {
         try (input) {
             ByteArrayOutputStream buffer = new ByteArrayOutputStream();
@@ -214,6 +241,9 @@ public class PdfController {
         response.setHeader("X-Pdf-Page-Count", Integer.toString(result.pageCount()));
         if (result.signatureState() != null) {
             response.setHeader("X-Pdf-Signature-State", result.signatureState().name());
+        }
+        if (result.extraHeaders() != null) {
+            result.extraHeaders().forEach(response::setHeader);
         }
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                 .filename(result.filename(), StandardCharsets.UTF_8).build().toString());
