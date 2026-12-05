@@ -4,6 +4,7 @@ export interface Viewport {
   scale: number;
   userUnit: number;
   viewBox: readonly [number, number, number, number];
+  clone(settings: { dontFlip: boolean }): Viewport;
   convertToViewportPoint(x: number, y: number): number[];
   convertToPdfPoint(x: number, y: number): number[];
 }
@@ -15,6 +16,7 @@ interface RenderTask {
 
 export interface PdfPage {
   getViewport(settings: { scale: number }): Viewport;
+  getXfa(): Promise<object | null>;
   render(settings: {
     canvas: HTMLCanvasElement;
     viewport: Viewport;
@@ -27,6 +29,7 @@ export interface PdfPage {
 
 export interface PdfDocument {
   numPages: number;
+  isPureXfa: boolean;
   getPage(pageNumber: number): Promise<PdfPage>;
 }
 
@@ -49,6 +52,9 @@ interface PdfModule {
     container: HTMLElement;
     viewport: Viewport;
   }) => TextLayer;
+  XfaLayer: {
+    render(settings: { div: HTMLDivElement; viewport: Viewport; xfaHtml: object }): unknown;
+  };
   getDocument(settings: Record<string, unknown>): LoadingTask;
 }
 
@@ -77,7 +83,7 @@ export function loadPdfModule() {
   return modulePromise;
 }
 
-export function loadDocument(pdf: PdfModule, bytes: Uint8Array) {
+export function loadDocument(pdf: PdfModule, bytes: Uint8Array, enableXfa = true) {
   // 传递字节副本，避免 PDF.js Worker transfer ArrayBuffer 导致工作区内存中的原始字节被 detach。
   return pdf.getDocument({
     data: bytes.slice(),
@@ -88,7 +94,7 @@ export function loadDocument(pdf: PdfModule, bytes: Uint8Array) {
     wasmUrl: `${directory}web/wasm/`,
     disableStream: true,
     disableAutoFetch: true,
-    enableXfa: false,
+    enableXfa,
     enableWebGPU: false,
     canvasMaxAreaInBytes: 24 * 1024 * 1024,
     maxImageSize: 30_000_000,

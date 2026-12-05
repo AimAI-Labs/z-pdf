@@ -62,6 +62,7 @@ interface PdfSnapshot {
   filename: string;
   bytes: Uint8Array;
   pageCount?: number;
+  dynamicXfa?: boolean;
   inspected?: InspectResult;
   kind: SnapshotKind;
 }
@@ -106,6 +107,7 @@ let snapshotSeq = 0;
 const lifetime = new AbortController();
 
 const inspected = computed(() => currentSnapshot.value?.inspected);
+const dynamicXfa = computed(() => currentSnapshot.value?.dynamicXfa === true);
 const markers = computed(
   () =>
     inspected.value?.fields.flatMap((field) =>
@@ -131,7 +133,9 @@ const currentStream = computed(() => {
   const cached = streamCache.value;
   return key && cached?.snapshotKey === key ? cached.data : undefined;
 });
-const streamSyncEnabled = computed(() => !base64Open.value && tab.value === "stream");
+const streamSyncEnabled = computed(
+  () => !base64Open.value && tab.value === "stream" && !dynamicXfa.value,
+);
 const displayedMarkers = computed(() => (streamSyncEnabled.value ? [] : markers.value));
 const currentPageStreamEvents = computed(
   () => currentStream.value?.pages.find((item) => item.pageNumber === page.value)?.events ?? [],
@@ -378,13 +382,11 @@ function handleLocalPreviewLoaded(payload: { bytes: Uint8Array; filename: string
   tab.value = "fields";
 }
 
-function handlePreviewLoaded(snapshotKey: string, numPages: number) {
+function handlePreviewLoaded(snapshotKey: string, pageCount: number, dynamic: boolean) {
   const current = currentSnapshot.value;
-  if (!current || current.key !== snapshotKey || current.pageCount === numPages) return;
-  currentSnapshot.value = {
-    ...current,
-    pageCount: numPages,
-  };
+  if (!current || current.key !== snapshotKey) return;
+  currentSnapshot.value = { ...current, pageCount, dynamicXfa: dynamic };
+  page.value = Math.min(page.value, Math.max(1, pageCount));
 }
 
 async function inspectCurrentSnapshot() {
@@ -405,20 +407,20 @@ async function inspectCurrentSnapshot() {
     const result = await inspectPdf(snapshot.bytes, snapshot.filename, request.signal);
     if (request.signal.aborted || currentSnapshot.value?.key !== targetKey) return;
     const upgraded: PdfSnapshot = {
+      ...currentSnapshot.value,
       key: nextSnapshotKey(result.sha256),
       filename: result.name || snapshot.filename,
-      bytes: snapshot.bytes,
-      pageCount: result.pageCount,
+      pageCount: currentSnapshot.value.pageCount ?? result.pageCount,
       inspected: result,
       kind: "ORIGINAL",
     };
     originalSnapshot.value = upgraded;
     currentSnapshot.value = upgraded;
     resetEditingState();
-    page.value = Math.min(page.value, Math.max(1, result.pageCount));
+    page.value = Math.min(page.value, Math.max(1, upgraded.pageCount ?? 0));
     tab.value = "fields";
     setBase64Open(false);
-    toast.success("已完成字段与签章能力解析，可进行编辑或签章。");
+    toast.success("已完成字段与签章能力解析。");
   } catch (failure) {
     if (!request.signal.aborted) {
       toast.error(errorText(failure));
@@ -569,8 +571,11 @@ watch([tab, base64Open, page], () => {
   hoveredStreamItem.value = undefined;
 });
 
-watch([tab, () => currentSnapshot.value?.key, base64Open], ([activeTab, , drawerOpen]) => {
-  if (activeTab !== "stream" || drawerOpen) return;
+watch([streamSyncEnabled, () => currentSnapshot.value?.key], ([enabled]) => {
+  if (!enabled) {
+    if (dynamicXfa.value) cancelStreamRequest();
+    return;
+  }
   const snapshot = currentSnapshot.value;
   if (snapshot?.inspected) {
     void loadStream(snapshot);
@@ -700,14 +705,9 @@ onBeforeUnmount(() => {
           </StatusBadge>
           <StatusBadge v-else>本地原件</StatusBadge>
           <small class="text-xs text-muted-foreground">
-            <template v-if="inspected">
-              {{ inspected.format }} · {{ inspected.pageCount }} 页 ·
-              {{ formatBytes(currentSnapshot.bytes.byteLength) }}
-            </template>
-            <template v-else>
-              {{ currentSnapshot.pageCount ? `${currentSnapshot.pageCount} 页 · ` : "" }}
-              {{ formatBytes(currentSnapshot.bytes.byteLength) }}
-            </template>
+            {{ inspected ? `${inspected.format} · ` : "" }}
+            {{ currentSnapshot.pageCount ? `${currentSnapshot.pageCount} 页 · ` : "" }}
+            {{ formatBytes(currentSnapshot.bytes.byteLength) }}
           </small>
         </div>
 
@@ -754,7 +754,8 @@ onBeforeUnmount(() => {
           :snapshot-key="currentSnapshot.key"
           :bytes="currentSnapshot.bytes"
           :page-number="page"
-          :page-count="inspected?.pageCount ?? currentSnapshot.pageCount"
+          :page-count="currentSnapshot.pageCount"
+          :xfa-format="inspected?.format === 'XFA' || inspected?.format === 'HYBRID_XFA'"
           :markers="displayedMarkers"
           :active-field="active"
           :placement="displayedPlacement"
@@ -766,7 +767,7 @@ onBeforeUnmount(() => {
           :stream-events="streamSyncEnabled ? currentPageStreamEvents : undefined"
           :stream-sync-enabled="streamSyncEnabled"
           :stream-scroll-token="streamScrollToken"
-          @loaded="handlePreviewLoaded(currentSnapshot.key, $event)"
+          @loaded="handlePreviewLoaded"
           @placement="signaturePlacement = $event"
           @page="page = $event"
           @field="selectField"
@@ -853,7 +854,11 @@ onBeforeUnmount(() => {
             />
           </TabsContent>
           <TabsContent value="stream" class="detail-panel p-3.5">
+            <p v-if="dynamicXfa" class="text-xs text-muted-foreground">
+              动态 XFA 页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。
+            </p>
             <StreamInspector
+              v-else
               :stream="currentStream"
               :loading="streamLoading"
               :error="streamError"

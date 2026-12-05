@@ -28,7 +28,7 @@ const emit = defineEmits<{
 
 const reasons: Record<string, string> = {
   SIGNATURE_PRESENT: "文件包含数字签名，字段为只读。",
-  XFA_VIEW_ONLY: "XFA 表单为只读，部分文件可能无法预览。",
+  XFA_VIEW_ONLY: "XFA 字段为只读。可预览的表单值显示在页面上。",
   PREVIEW_ONLY: "文件没有可编辑的 AcroForm 字段。",
   WRITE_DISABLED: "当前环境已关闭 PDF 写入。",
   NO_SUPPORTED_FIELDS: "这个表单没有可编辑字段。",

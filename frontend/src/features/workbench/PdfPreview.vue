@@ -38,6 +38,7 @@ const props = defineProps<{
   snapshotKey: string;
   pageNumber: number;
   pageCount?: number;
+  xfaFormat?: boolean;
   markers?: readonly Marker[];
   activeField?: string | null;
   placement?: SignaturePlacement;
@@ -52,7 +53,7 @@ const emit = defineEmits<{
   page: [number];
   field: [string];
   placement: [SignaturePlacement | undefined];
-  loaded: [number];
+  loaded: [snapshotKey: string, pageCount: number, dynamicXfa: boolean];
   "stream-hover": [(StreamHighlight & { eventIndex: number }) | undefined];
   "stream-select": [StreamHighlight & { eventIndex: number }];
 }>();
@@ -134,7 +135,7 @@ watch(
 
 watch(
   () => props.snapshotKey,
-  (_, __, onCleanup) => {
+  (snapshotKey, _, onCleanup) => {
     pdfDocument.value = undefined;
     loadError.value = "";
     const bytes = props.bytes;
@@ -151,10 +152,23 @@ watch(
         const pdf = await loadPdfModule();
         if (cancelled) return;
         task = loadDocument(pdf, bytes);
-        const loaded = await task.promise;
+        let loaded = await task.promise.catch((error: unknown) => {
+          if (!(error instanceof Error) || error.name !== "UnknownErrorException") throw error;
+          return undefined;
+        });
+        if (cancelled) return;
+        if (!loaded || (loaded.isPureXfa && loaded.numPages === 0)) {
+          // PDF.js can reject an unsupported XFA layout before returning the built-in pages.
+          destroying = task.destroy().catch(() => undefined);
+          task = undefined;
+          await destroying;
+          if (cancelled) return;
+          task = loadDocument(pdf, bytes, false);
+          loaded = await task.promise;
+        }
         if (!cancelled) {
           pdfDocument.value = loaded;
-          emit("loaded", loaded.numPages);
+          emit("loaded", snapshotKey, loaded.numPages, loaded.isPureXfa);
         }
       } catch (error) {
         if (!cancelled) {
@@ -185,18 +199,13 @@ watch(
     let cancelled = false;
     let cancelRender: (() => void) | undefined;
     let cancelText: (() => void) | undefined;
-    const canvas = window.document.createElement("canvas");
-    const text = window.document.createElement("div");
-    canvas.setAttribute("aria-hidden", "true");
-    text.className = "pdf-text";
-    target.replaceChildren(canvas, text);
+    let canvas: HTMLCanvasElement | undefined;
     onCleanup(() => {
       cancelled = true;
       cancelText?.();
       cancelRender?.();
-      if (!cancelRender) releaseCanvas(canvas);
-      canvas.remove();
-      text.remove();
+      if (canvas && !cancelRender) releaseCanvas(canvas);
+      target.replaceChildren();
     });
 
     void (async () => {
@@ -219,6 +228,29 @@ watch(
           throw new Error("Invalid page size");
         }
 
+        if (document.isPureXfa) {
+          const xfaHtml = await page.getXfa();
+          if (cancelled) return;
+          if (!xfaHtml) throw new Error("Missing XFA page layout");
+
+          const layer = window.document.createElement("div");
+          const fields = window.document.createElement("fieldset");
+          fields.disabled = true;
+          fields.className = "xfa-preview";
+          fields.setAttribute("aria-label", "动态 XFA 表单（只读）");
+          fields.append(layer);
+          pdf.XfaLayer.render({ div: layer, xfaHtml, viewport: view.clone({ dontFlip: true }) });
+          target.replaceChildren(fields);
+          viewport.value = view;
+          pageReady.value = true;
+          return;
+        }
+
+        canvas = window.document.createElement("canvas");
+        canvas.setAttribute("aria-hidden", "true");
+        const text = window.document.createElement("div");
+        text.className = "pdf-text";
+        target.replaceChildren(canvas, text);
         const ratio = Math.min(
           window.devicePixelRatio || 1,
           3,
@@ -258,12 +290,14 @@ watch(
         cancelText = undefined;
       } catch (error) {
         if (!cancelled) {
-          if (import.meta.env.DEV) console.error("[PdfPreview] render failed", error);
+          if (import.meta.env.DEV && !document.isPureXfa) {
+            console.error("[PdfPreview] render failed", error);
+          }
           pageReady.value = false;
-          renderError.value = "此页无法预览。";
+          renderError.value = document.isPureXfa ? "此动态 XFA 页面无法预览。" : "此页无法预览。";
         }
       } finally {
-        if (cancelled || renderError.value) releaseCanvas(canvas);
+        if (canvas && (cancelled || renderError.value)) releaseCanvas(canvas);
         page?.cleanup();
       }
     })();
@@ -779,6 +813,18 @@ function updateZoom(value: unknown) {
       </Collapsible>
     </div>
 
+    <p
+      v-if="pdfDocument && (pdfDocument.isPureXfa || xfaFormat) && !loadError"
+      class="border-b border-border px-3 py-2 text-xs text-muted-foreground"
+      role="status"
+    >
+      {{
+        pdfDocument.isPureXfa
+          ? "动态 XFA 表单 · 只读预览"
+          : "此文件的 XFA 版式无法渲染，当前显示 PDF 内置页面。"
+      }}
+    </p>
+
     <div
       ref="scrollArea"
       class="preview-area bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
@@ -1023,6 +1069,11 @@ function updateZoom(value: unknown) {
 }
 .preview-paper :deep(canvas) {
   display: block;
+}
+.preview-paper :deep(.xfa-preview) {
+  position: absolute;
+  inset: 0;
+  --xfa-unfocused-field-background: none;
 }
 .preview-paper :deep(.pdf-text) {
   position: absolute;

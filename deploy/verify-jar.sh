@@ -18,7 +18,8 @@ for entry in \
     "$vendor/LICENSE" \
     "$vendor/build/pdf.mjs" \
     "$vendor/build/pdf.worker.mjs" \
-    "$vendor/build/pdf.renderer.mjs"
+    "$vendor/build/pdf.renderer.mjs" \
+    "$vendor/web/xfa-layer.css"
 do
     if ! grep -Fxq "$entry" "$entries"; then
         echo "Missing JAR entry: $entry" >&2

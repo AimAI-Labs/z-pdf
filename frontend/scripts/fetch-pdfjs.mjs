@@ -24,6 +24,7 @@ const manifest = JSON.parse(
 );
 const target = resolve(frontendDir, manifest.targetDir);
 const marker = ".verified-display-sha256";
+const xfaStylesheet = "web/xfa-layer.css";
 const material = [
   "LICENSE",
   "build/pdf.mjs",
@@ -37,6 +38,7 @@ const material = [
 
 if (
   existsSync(resolve(target, marker)) &&
+  existsSync(resolve(target, xfaStylesheet)) &&
   material.every((entry) => existsSync(resolve(target, entry))) &&
   readFileSync(resolve(target, marker), "utf8").trim() === manifest.sha256
 ) {
@@ -90,6 +92,18 @@ try {
       force: false,
     });
   }
+  // The release bundles the XFA stylesheet into viewer.css. Keep only the XFA rules.
+  const viewerCss = readFileSync(resolve(unpacked, "web/viewer.css"), "utf8");
+  const xfaStart = viewerCss.indexOf("\n:root {\n  --xfa-unfocused-field-background:");
+  const xfaEnd = viewerCss.indexOf("\n.toggle-button {", xfaStart);
+  const licenseEnd = viewerCss.indexOf("*/");
+  if (xfaStart < 0 || xfaEnd <= xfaStart || licenseEnd < 0) {
+    throw new Error("PDF.js 归档中的 XFA 样式区段无法识别");
+  }
+  writeFileSync(
+    resolve(prepared, xfaStylesheet),
+    `${viewerCss.slice(0, licenseEnd + 2)}\n${viewerCss.slice(xfaStart, xfaEnd)}`,
+  );
   writeFileSync(resolve(prepared, marker), `${manifest.sha256}\n`);
   mkdirSync(dirname(target), { recursive: true });
   rmSync(target, { recursive: true, force: true });
