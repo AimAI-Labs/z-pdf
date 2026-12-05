@@ -156,7 +156,7 @@ class PdfContentStreamExtractorTest {
     void escapesNonPrintableBinaryBytesInRawContentStream() {
         byte[] raw = new byte[] { 'B', 'T', '\n', '\t', 0x00, 0x1B, (byte) 0xFF, ' ', 'E', 'T' };
 
-        String formatted = PdfContentStreamExtractor.formatContentBytes(raw, raw.length);
+        String formatted = PdfStreamCommandFormatter.formatContentBytes(raw, raw.length);
 
         assertThat(formatted).isEqualTo("BT\n\t\\x00\\x1B\\xFF ET");
     }
