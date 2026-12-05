@@ -644,69 +644,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <header
-      class="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-apple-nav px-4 py-2 text-white sm:px-5"
-    >
-      <div class="flex min-w-0 items-center gap-3">
-        <div class="flex items-center gap-2">
-          <span
-            class="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-white/12 text-white"
-            aria-hidden="true"
-          >
-            <FileText class="size-3.5" />
-          </span>
-          <h1 class="truncate text-[14px] font-semibold tracking-[-0.015em] text-white">
-            ZPDF 工作台
-          </h1>
-        </div>
-        <span class="hidden h-3.5 w-px bg-white/15 lg:inline-block" aria-hidden="true" />
-        <p class="hidden truncate text-[12px] tracking-[-0.01em] text-white/60 lg:block">
-          离线预览 · 本地 PDF ⇄ Base64 · 字段编辑与签章验签（无服务端持久化）
-        </p>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2">
-        <StatusBadge
-          v-if="health && !health.features.writeEnabled"
-          tone="warn"
-          class="border-amber-400/35 bg-amber-400/15 text-amber-200"
-          >只读模式</StatusBadge
-        >
-        <Button
-          type="button"
-          variant="dark"
-          size="sm"
-          :class="
-            base64Open
-              ? 'border-primary-on-dark/70 bg-primary-on-dark/20 text-white hover:bg-primary-on-dark/28'
-              : ''
-          "
-          :aria-expanded="base64Open"
-          aria-controls="base64-drawer"
-          @click="setBase64Open(!base64Open)"
-        >
-          <ArrowLeftRight class="size-3.5" />
-          PDF ⇄ Base64
-        </Button>
-        <input
-          ref="fileInput"
-          type="file"
-          accept="application/pdf,.pdf"
-          class="sr-only"
-          @change="onFileSelected"
-        />
-        <Button
-          type="button"
-          variant="default"
-          size="sm"
-          :disabled="busy || inspecting"
-          @click="triggerFilePick"
-        >
-          <Upload class="size-3.5" />
-          {{ currentSnapshot ? "打开其他 PDF" : "选择本地 PDF" }}
-        </Button>
-      </div>
-    </header>
+    <input
+      ref="fileInput"
+      type="file"
+      accept="application/pdf,.pdf"
+      class="sr-only"
+      @change="onFileSelected"
+    />
 
     <div
       v-if="currentSnapshot"
@@ -731,6 +675,31 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
+        <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn">
+          只读模式
+        </StatusBadge>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :class="base64Open ? 'border-primary text-primary' : ''"
+          :aria-expanded="base64Open"
+          aria-controls="base64-drawer"
+          @click="setBase64Open(!base64Open)"
+        >
+          <ArrowLeftRight class="size-3.5" />
+          PDF ⇄ Base64
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="busy || inspecting"
+          @click="triggerFilePick"
+        >
+          <Upload class="size-3.5" />
+          打开其他 PDF
+        </Button>
         <Button
           v-if="!inspected"
           type="button"
@@ -980,6 +949,9 @@ onBeforeUnmount(() => {
               打开 PDF ⇄ Base64
             </Button>
           </div>
+          <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn">
+            只读模式
+          </StatusBadge>
           <p class="pt-1 text-[12px] tracking-[-0.01em] text-apple-ink-48">
             所有文档仅驻留于当前浏览器内存，服务端不落盘保存
           </p>
