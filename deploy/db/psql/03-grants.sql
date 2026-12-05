@@ -1,5 +1,8 @@
--- psql -v runtime_role=zpdf_app
--- Run as the DBA in the approved application database after its migration succeeds.
+-- Step 3/3: Post-migration table DML grants (psql script for CLI / PG container)
+-- Run in the application database (e.g. zpdf) after Flyway V1-V6 migrations succeed:
+--   psql -U postgres -d zpdf \
+--     -v runtime_role=zpdf_app \
+--     -f deploy/db/psql/03-grants.sql
 \set ON_ERROR_STOP on
 
 GRANT SELECT ON flyway_schema_history TO :"runtime_role";

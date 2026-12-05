@@ -20,39 +20,58 @@ mise exec -- pnpm prepare:pdfjs
 
 ## 数据库初始化（PostgreSQL 18）
 
-表结构由 Flyway（`V1`–`V6`）在后端首次启动时自动创建，初始化分三步执行（将 `CHANGE_ME_*_PASSWORD` 替换为实际密码，并与 `application-local.yml` 或 `app.env` 保持一致）：
+表结构由 Flyway（`V1`–`V6`）在后端首次启动时自动创建。初始化脚本统一放在 `deploy/db/` 下，按使用方式提供两套等价版本（请将 `CHANGE_ME_*_PASSWORD` 替换为实际密码，并与 `application-local.yml` 或 `app.env` 保持一致）：
 
-1. **建角色与建库**（以超级用户连接 `postgres` 库，对应 [db-create.sql](deploy/db-create.sql)）：
+### 方式一：纯 SQL 版（适用于 Navicat / DataGrip / DBeaver）
 
-```sql
-CREATE ROLE zpdf_app LOGIN PASSWORD 'CHANGE_ME_APP_PASSWORD';
-CREATE ROLE zpdf_migrator LOGIN PASSWORD 'CHANGE_ME_MIGRATOR_PASSWORD';
+按顺序在客户端打开或复制执行，不含 `psql` 专属语法：
 
-CREATE DATABASE zpdf
-    OWNER zpdf_migrator
-    ENCODING 'UTF8';
+1. 连接维护库 `postgres`，执行 [01-create.sql](deploy/db/sql/01-create.sql)（建角色与建库）。
+2. 切换到新建的 `zpdf` 库，执行 [02-bootstrap.sql](deploy/db/sql/02-bootstrap.sql)（迁移前 Schema 授权）。
+3. 启动一次后端完成 Flyway `V1`–`V6` 迁移后，在 `zpdf` 库执行 [03-grants.sql](deploy/db/sql/03-grants.sql)（授予运行角色表 DML 权限）。
 
-REVOKE CONNECT ON DATABASE zpdf FROM PUBLIC;
-GRANT CONNECT ON DATABASE zpdf TO zpdf_migrator, zpdf_app;
-```
+### 方式二：`psql` 参数化版（适用于命令行 / 进入 PG 容器内执行）
 
-2. **迁移前 Schema 授权**（连接 `zpdf` 库，对应 [db-bootstrap.sql](deploy/db-bootstrap.sql)）：
+使用 `deploy/db/psql/` 下的脚本，支持 `-v` 传入自定义库名、角色名与密码：
+
+- **进入 PG 容器内执行**（将 `deploy/db/psql` 挂载或拷入容器后）：
 
 ```sh
-psql -U postgres -d zpdf -v runtime_role=zpdf_app -v migration_role=zpdf_migrator -f deploy/db-bootstrap.sql
+# 1. 建角色与建库（连接 postgres 库）
+psql -U postgres -d postgres \
+  -v db_name=zpdf \
+  -v runtime_role=zpdf_app \
+  -v migration_role=zpdf_migrator \
+  -v runtime_password=CHANGE_ME_APP_PASSWORD \
+  -v migration_password=CHANGE_ME_MIGRATOR_PASSWORD \
+  -f deploy/db/psql/01-create.sql
+
+# 2. 迁移前 Schema 授权（连接 zpdf 库）
+psql -U postgres -d zpdf \
+  -v runtime_role=zpdf_app \
+  -v migration_role=zpdf_migrator \
+  -f deploy/db/psql/02-bootstrap.sql
+
+# 3. 启动后端完成 Flyway V1-V6 迁移后，授予表 DML 权限（连接 zpdf 库）
+psql -U postgres -d zpdf \
+  -v runtime_role=zpdf_app \
+  -f deploy/db/psql/03-grants.sql
 ```
 
-3. **运行 Flyway 后授予表 DML 权限**（启动一次后端完成 `V1`–`V6` 迁移后，连接 `zpdf` 库，对应 [db-grants.sql](deploy/db-grants.sql)）：
+- **宿主机直接通过 `docker exec` 管道进入容器执行**（无需手动拷贝文件，将 `<pg-container>` 替换为容器名）：
 
 ```sh
-psql -U postgres -d zpdf -v runtime_role=zpdf_app -f deploy/db-grants.sql
+docker exec -i <pg-container> psql -U postgres -d postgres -v db_name=zpdf -v runtime_role=zpdf_app -v migration_role=zpdf_migrator -v runtime_password=CHANGE_ME_APP_PASSWORD -v migration_password=CHANGE_ME_MIGRATOR_PASSWORD < deploy/db/psql/01-create.sql
+docker exec -i <pg-container> psql -U postgres -d zpdf -v runtime_role=zpdf_app -v migration_role=zpdf_migrator < deploy/db/psql/02-bootstrap.sql
+# 启动后端完成 Flyway V1-V6 迁移后：
+docker exec -i <pg-container> psql -U postgres -d zpdf -v runtime_role=zpdf_app < deploy/db/psql/03-grants.sql
 ```
 
 ## 文档权限与模板
 
-导入者拥有文档查看和编辑权限。其他账号由授权流程为 `document_access` 配置 `READ`、`EDIT`、`SIGN` 或 `VERIFY`。生产身份标识使用单一经批准 OIDC issuer 的 `sub`。运行角色只能读取 ACL 与模板登记，角色权限示例见 [db-grants.sql](deploy/db-grants.sql)。
+导入者拥有文档查看和编辑权限。其他账号由授权流程为 `document_access` 配置 `READ`、`EDIT`、`SIGN` 或 `VERIFY`。生产身份标识使用单一经批准 OIDC issuer 的 `sub`。运行角色只能读取 ACL 与模板登记，角色权限示例见 [03-grants.sql](deploy/db/sql/03-grants.sql)（或 `psql` 版 [03-grants.sql](deploy/db/psql/03-grants.sql)）。
 
-首次迁移由 DBA 先建库与角色、执行 schema 授权并运行 Flyway，迁移后再授予运行角色所需的表权限。生产就绪探针同时检查数据库、已迁移 schema、当前存储和组织登录配置。 [建库与角色](deploy/db-create.sql) · [迁移前授权](deploy/db-bootstrap.sql) · [迁移后授权](deploy/db-grants.sql)
+首次迁移由 DBA 先建库与角色、执行 schema 授权并运行 Flyway，迁移后再授予运行角色所需的表权限。生产就绪探针同时检查数据库、已迁移 schema、当前存储和组织登录配置。 纯 SQL：[01-create](deploy/db/sql/01-create.sql) · [02-bootstrap](deploy/db/sql/02-bootstrap.sql) · [03-grants](deploy/db/sql/03-grants.sql) ｜ `psql` 脚本：[01-create](deploy/db/psql/01-create.sql) · [02-bootstrap](deploy/db/psql/02-bootstrap.sql) · [03-grants](deploy/db/psql/03-grants.sql)
 
 AcroForm 的中文外观需要通过 `APP_PDF_FONT_PATH` 指向经批准可嵌入的 TTF 或 OTF。供应字体需覆盖实际要填的字符。
 
