@@ -34,10 +34,16 @@ interface PdfTextItem {
   height?: number;
 }
 
+interface PdfRenderTask {
+  promise: Promise<void>;
+  cancel(): void;
+}
+
 interface PdfPageProxy {
   getViewport(params: { scale: number }): PdfViewport;
   getAnnotations(): Promise<PdfAnnotation[]>;
   getTextContent(): Promise<{ items: PdfTextItem[] }>;
+  render(params: { canvas: HTMLCanvasElement; viewport: PdfViewport }): PdfRenderTask;
   cleanup(): boolean;
 }
 
@@ -81,6 +87,28 @@ function loadComposerPdfJs(): Promise<PdfJsModule> {
   return pdfModulePromise;
 }
 
+function openDocumentTask(
+  pdfjs: PdfJsModule,
+  bytes: Uint8Array,
+  enableXfa = false,
+): PdfLoadingTask {
+  return pdfjs.getDocument({
+    data: bytes.slice(),
+    cMapUrl: `${PDFJS_DIR}web/cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${PDFJS_DIR}web/standard_fonts/`,
+    iccUrl: `${PDFJS_DIR}web/iccs/`,
+    wasmUrl: `${PDFJS_DIR}web/wasm/`,
+    disableStream: true,
+    disableAutoFetch: true,
+    enableXfa,
+    enableWebGPU: false,
+    canvasMaxAreaInBytes: 24 * 1024 * 1024,
+    maxImageSize: 30_000_000,
+    verbosity: 0,
+  });
+}
+
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
@@ -116,13 +144,14 @@ interface TextSpan {
   x: number;
   y: number;
   right: number;
+  height: number;
 }
 
 function extractTextSpans(viewport: PdfViewport, items: PdfTextItem[]): TextSpan[] {
   const spans: TextSpan[] = [];
   for (const item of items) {
     const raw = (item.str ?? "").trim();
-    if (!raw || raw.length > 40 || !Array.isArray(item.transform) || item.transform.length < 6) {
+    if (!raw || raw.length > 60 || !Array.isArray(item.transform) || item.transform.length < 6) {
       continue;
     }
     const tx = item.transform[4] ?? 0;
@@ -130,9 +159,13 @@ function extractTextSpans(viewport: PdfViewport, items: PdfTextItem[]): TextSpan
     const pt = viewport.convertToViewportPoint(tx, ty);
     const x = pt[0] ?? 0;
     const y = pt[1] ?? 0;
+    const h =
+      typeof item.height === "number" && Number.isFinite(item.height) && item.height > 0
+        ? item.height
+        : 11;
     const w =
       typeof item.width === "number" && Number.isFinite(item.width) ? item.width : raw.length * 8;
-    spans.push({ text: raw, x, y, right: x + w });
+    spans.push({ text: raw, x, y: Math.max(0, y - h), right: x + w, height: h });
   }
   return spans;
 }
@@ -152,8 +185,7 @@ function findNearbyLabel(
     const candidate = cleanLabelText(span.text);
     if (!candidate || candidate.length > 24) continue;
 
-    // 1. 左侧同排标签
-    const verticalDiff = Math.abs(span.y - (box.y + box.height * 0.65));
+    const verticalDiff = Math.abs(span.y - box.y);
     const horizontalGap = box.x - span.right;
     if (
       verticalDiff <= Math.max(14, box.height * 0.6) &&
@@ -167,11 +199,10 @@ function findNearbyLabel(
       }
     }
 
-    // 2. 正上方标签
-    const aboveGap = box.y - span.y;
+    const aboveGap = box.y - (span.y + span.height);
     const alignDiff = Math.abs(span.x - box.x);
-    if (aboveGap >= 0 && aboveGap <= 26 && alignDiff <= 36) {
-      const score = aboveGap + alignDiff * 1.5 + 10;
+    if (aboveGap >= -2 && aboveGap <= 24 && alignDiff <= 36) {
+      const score = Math.max(0, aboveGap) + alignDiff * 1.5 + 10;
       if (score < bestScore) {
         bestScore = score;
         bestText = candidate;
@@ -207,32 +238,130 @@ function inferKind(annot: PdfAnnotation, name: string, label: string): ControlKi
   return null;
 }
 
+function inferVisualKind(label: string): ControlKind {
+  const lower = label.toLowerCase();
+  if (
+    lower.includes("签章") ||
+    lower.includes("签字") ||
+    lower.includes("盖章") ||
+    lower.includes("签名")
+  ) {
+    return "SIGNATURE";
+  }
+  if (lower.includes("日期") || lower.includes("时间") || lower.includes("date")) {
+    return "DATE";
+  }
+  if (lower.includes("备注") || lower.includes("说明") || lower.includes("意见")) {
+    return "TEXTAREA";
+  }
+  return "TEXT";
+}
+
+function extractFallbackTextControls(
+  pageNumber: number,
+  pageWidth: number,
+  pageHeight: number,
+  spans: TextSpan[],
+  seqStart: number,
+): ParsedPdfControl[] {
+  const controls: ParsedPdfControl[] = [];
+  let seq = seqStart;
+
+  for (const span of spans) {
+    if (controls.length >= 120) break;
+    const raw = span.text.trim();
+    if (!raw) continue;
+
+    if (/[□☐☑☒]/.test(raw)) {
+      const label = cleanLabelText(raw.replace(/[□☐☑☒]/g, "")) || `选项 ${++seq}`;
+      controls.push({
+        tempId: `local-vis-${pageNumber}-${++seq}`,
+        name: `checkbox_${seq}`,
+        label,
+        kind: "CHECKBOX",
+        pageNumber,
+        x: round1(Math.max(0, span.x)),
+        y: round1(Math.max(0, span.y)),
+        width: round1(Math.min(pageWidth - span.x, Math.max(90, label.length * 12 + 24))),
+        height: 22,
+        defaultValue: raw.includes("☑") || raw.includes("☒"),
+        required: false,
+        readOnly: false,
+        fontSize: 10.5,
+        labelPosition: "NONE",
+        placeholder: label,
+      });
+      continue;
+    }
+
+    const underlineMatch = /_{3,}/.exec(raw);
+    if (underlineMatch) {
+      const prefix = cleanLabelText(raw.slice(0, underlineMatch.index)) || `填空项 ${++seq}`;
+      const kind = inferVisualKind(prefix);
+      const w = round1(Math.min(pageWidth - span.x, Math.max(110, span.right - span.x)));
+      controls.push({
+        tempId: `local-vis-${pageNumber}-${++seq}`,
+        name: `line_${seq}`,
+        label: prefix,
+        kind,
+        pageNumber,
+        x: round1(Math.max(0, span.x)),
+        y: round1(Math.max(0, span.y)),
+        width: w,
+        height: kind === "TEXTAREA" ? 56 : 24,
+        required: false,
+        readOnly: false,
+        fontSize: 10.5,
+        labelPosition: prefix ? "LEFT" : "NONE",
+        labelWidth: prefix ? 68 : undefined,
+      });
+      continue;
+    }
+
+    if ((raw.endsWith(":") || raw.endsWith("：")) && raw.length <= 24) {
+      const label = cleanLabelText(raw);
+      if (!label) continue;
+      const startX = span.right + 6;
+      const avail = pageWidth - 28 - startX;
+      if (avail < 48 || span.y + 24 > pageHeight) continue;
+      const kind = inferVisualKind(label);
+      controls.push({
+        tempId: `local-vis-${pageNumber}-${++seq}`,
+        name: `prompt_${seq}`,
+        label,
+        kind,
+        pageNumber,
+        x: round1(startX),
+        y: round1(Math.max(0, span.y - 2)),
+        width: round1(Math.min(200, avail)),
+        height: kind === "TEXTAREA" ? 56 : 24,
+        required: false,
+        readOnly: false,
+        fontSize: 10.5,
+        labelPosition: "NONE",
+        placeholder: kind === "SIGNATURE" ? "签章处" : undefined,
+      });
+    }
+  }
+  return controls;
+}
+
 /**
- * 使用离线同源 PDF.js 解析本地 PDF 的 AcroForm 控件，输出结构化控件清单（不持久化原始 PDF）。
+ * 纯前端离线降级解析：优先提取 AcroForm，无 AcroForm 时启发式拆解纯文本表单占位符，
+ * 纯扫描图返回 IMAGE_ONLY（包含各页尺寸以便设为参考底图）。
  */
 export async function parsePdfTemplate(
   bytes: Uint8Array,
   filename: string,
 ): Promise<ParsedPdfTemplate> {
   const pdfjs = await loadComposerPdfJs();
-  const loadingTask = pdfjs.getDocument({
-    data: bytes.slice(),
-    cMapUrl: `${PDFJS_DIR}web/cmaps/`,
-    cMapPacked: true,
-    standardFontDataUrl: `${PDFJS_DIR}web/standard_fonts/`,
-    iccUrl: `${PDFJS_DIR}web/iccs/`,
-    wasmUrl: `${PDFJS_DIR}web/wasm/`,
-    disableStream: true,
-    disableAutoFetch: true,
-    enableXfa: false,
-    enableWebGPU: false,
-    verbosity: 0,
-  });
+  const loadingTask = openDocumentTask(pdfjs, bytes, false);
 
   try {
     const doc = await loadingTask.promise;
     const pagesMeta: { pageNumber: number; width: number; height: number }[] = [];
-    const controls: ParsedPdfControl[] = [];
+    const acroControls: ParsedPdfControl[] = [];
+    const fallbackControls: ParsedPdfControl[] = [];
     let seq = 0;
 
     for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
@@ -327,7 +456,7 @@ export async function parsePdfTemplate(
               : Boolean(defaultValue);
         }
 
-        controls.push({
+        acroControls.push({
           tempId: `parsed-${pageNumber}-${++seq}`,
           name: fieldName,
           label: inferredLabel,
@@ -358,7 +487,7 @@ export async function parsePdfTemplate(
         const spanY = maxY - minY;
         const vertical = group.boxes.length > 1 && spanY > spanX * 1.2;
 
-        controls.push({
+        acroControls.push({
           tempId: `parsed-${pageNumber}-${++seq}`,
           name: group.name,
           label: group.label,
@@ -378,16 +507,105 @@ export async function parsePdfTemplate(
         });
       }
 
+      if (acroControls.length === 0) {
+        const inferred = extractFallbackTextControls(
+          pageNumber,
+          viewport.width,
+          viewport.height,
+          spans,
+          seq,
+        );
+        seq += inferred.length;
+        fallbackControls.push(...inferred);
+      }
+
       page.cleanup();
+    }
+
+    if (acroControls.length > 0) {
+      return {
+        filename,
+        source: "ACROFORM",
+        pageCount: doc.numPages,
+        pages: pagesMeta,
+        controls: acroControls,
+        notice: "已在本地解析出标准 AcroForm 交互表单控件。",
+      };
+    }
+
+    if (fallbackControls.length > 0) {
+      return {
+        filename,
+        source: "LAYOUT_INFERRED",
+        pageCount: doc.numPages,
+        pages: pagesMeta,
+        controls: fallbackControls,
+        notice: "已通过文本排版特征拆解出可复用控件，建议配合参考底图微调坐标。",
+      };
     }
 
     return {
       filename,
+      source: "IMAGE_ONLY",
       pageCount: doc.numPages,
       pages: pagesMeta,
-      controls,
+      controls: [],
+      notice: "该 PDF 为纯图形、扫描件或未含可识别占位符。可直接作为画布参考底图载入。",
     };
   } finally {
     await loadingTask.destroy().catch(() => undefined);
+  }
+}
+
+/**
+ * 将本地 PDF 的每一页离屏渲染为仅驻留内存的 blob URL，用于画布参考底图（绝不落盘）。
+ */
+export async function renderPdfPagesAsBackgrounds(
+  bytes: Uint8Array,
+  scale = 1.5,
+): Promise<string[]> {
+  const pdfjs = await loadComposerPdfJs();
+  const loadingTask = openDocumentTask(pdfjs, bytes, true);
+  const urls: string[] = [];
+
+  try {
+    const doc = await loadingTask.promise;
+    const maxPages = Math.min(doc.numPages, 30);
+    for (let pageNumber = 1; pageNumber <= maxPages; pageNumber += 1) {
+      const page = await doc.getPage(pageNumber);
+      const viewport = page.getViewport({ scale });
+      const canvas = window.document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
+
+      const task = page.render({ canvas, viewport });
+      await task.promise;
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((result) => resolve(result), "image/png"),
+      );
+      if (blob) {
+        urls.push(URL.createObjectURL(blob));
+      } else {
+        urls.push("");
+      }
+      canvas.width = 0;
+      canvas.height = 0;
+      page.cleanup();
+    }
+    return urls;
+  } catch (error) {
+    revokeBackgroundUrls(urls);
+    throw error;
+  } finally {
+    await loadingTask.destroy().catch(() => undefined);
+  }
+}
+
+export function revokeBackgroundUrls(urls: string[]): void {
+  for (const url of urls) {
+    if (url && url.startsWith("blob:")) {
+      URL.revokeObjectURL(url);
+    }
   }
 }

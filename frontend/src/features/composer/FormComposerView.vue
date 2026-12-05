@@ -4,6 +4,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
+  EyeOff,
   FilePlus2,
   FileUp,
   FolderOpen,
@@ -18,7 +20,7 @@ import {
   Trash2,
   Upload,
 } from "@lucide/vue";
-import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import {
@@ -36,7 +38,7 @@ import ComposerCanvas from "./ComposerCanvas.vue";
 import ControlInspector from "./ControlInspector.vue";
 import FolderDialog from "./FolderDialog.vue";
 import ImportTemplateDialog from "./ImportTemplateDialog.vue";
-import { exportComposedPdf, triggerPdfDownload } from "./composerApi";
+import { exportComposedPdf, parsePdfTemplateOnServer, triggerPdfDownload } from "./composerApi";
 import {
   createFolder,
   createUuid,
@@ -49,7 +51,7 @@ import {
   saveControlsBatch,
   updateFolder,
 } from "./idbStore";
-import { parsePdfTemplate } from "./pdfParser";
+import { parsePdfTemplate, renderPdfPagesAsBackgrounds, revokeBackgroundUrls } from "./pdfParser";
 import {
   CONTROL_KIND_META,
   PAGE_PRESETS,
@@ -85,6 +87,10 @@ const snapToGrid = ref(true);
 const busyParsing = ref(false);
 const busyExporting = ref(false);
 
+const pendingImportBytes = shallowRef<Uint8Array | null>(null);
+const pageBackgroundUrls = ref<string[]>([]);
+const showBackground = ref(true);
+
 const folderDialog = ref<{
   open: boolean;
   mode: "create" | "rename";
@@ -104,6 +110,8 @@ const confirmDialog = shallowRef<{
 }>();
 
 const currentPage = computed(() => pages.value[currentPageIndex.value] ?? pages.value[0]!);
+const currentBackgroundUrl = computed(() => pageBackgroundUrls.value[currentPageIndex.value] ?? "");
+const hasAnyBackground = computed(() => pageBackgroundUrls.value.some((url) => Boolean(url)));
 const activeFolder = computed(() => folders.value.find((f) => f.id === activeFolderId.value));
 const selectedControl = computed(
   () =>
@@ -141,6 +149,13 @@ const filteredPresets = computed(() => {
   );
 });
 
+function clearBackgrounds() {
+  if (pageBackgroundUrls.value.length > 0) {
+    revokeBackgroundUrls(pageBackgroundUrls.value);
+    pageBackgroundUrls.value = [];
+  }
+}
+
 async function refreshLibrary(preferFolderId?: string) {
   let all = await listFolders();
   if (all.length === 0) {
@@ -173,6 +188,11 @@ onMounted(() => {
   refreshLibrary().catch((err: unknown) => {
     toast.error(err instanceof Error ? err.message : "初始化本地控件库失败。");
   });
+});
+
+onBeforeUnmount(() => {
+  clearBackgrounds();
+  pendingImportBytes.value = null;
 });
 
 function openCreateFolder() {
@@ -277,10 +297,17 @@ async function importPdfFile(file: File) {
   busyParsing.value = true;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const result = await parsePdfTemplate(bytes, file.name);
+    pendingImportBytes.value = bytes;
+    let result: ParsedPdfTemplate;
+    try {
+      result = await parsePdfTemplateOnServer(bytes, file.name);
+    } catch {
+      result = await parsePdfTemplate(bytes, file.name);
+    }
     parsedTemplate.value = result;
     importDialogOpen.value = true;
   } catch (err: unknown) {
+    pendingImportBytes.value = null;
     toast.error(
       err instanceof Error ? err.message : "解析 PDF 模板失败，请确认文件未损坏且未加密。",
     );
@@ -313,7 +340,10 @@ function parsedToSavedPayload(folderId: string, templateName: string, item: Pars
     readOnly: item.readOnly,
     maxLength: item.maxLength,
     fontSize: item.fontSize ?? 10.5,
+    bold: item.bold,
+    align: item.align,
     labelPosition: item.labelPosition ?? "NONE",
+    labelWidth: item.labelWidth,
     options: item.options ? item.options.map((o) => ({ ...o })) : undefined,
     radioDirection: item.radioDirection,
     placeholder: item.placeholder,
@@ -321,10 +351,45 @@ function parsedToSavedPayload(folderId: string, templateName: string, item: Pars
   };
 }
 
+async function attachPendingBackgrounds() {
+  const bytes = pendingImportBytes.value;
+  if (!bytes) return;
+  try {
+    const urls = await renderPdfPagesAsBackgrounds(bytes, 1.5);
+    clearBackgrounds();
+    pageBackgroundUrls.value = urls;
+    showBackground.value = true;
+  } catch {
+    toast.info("参考底图渲染失败，已仅铺入空白画布与控件。");
+  }
+}
+
+async function handleImportUseBackgroundOnly() {
+  const tpl = parsedTemplate.value;
+  if (!tpl) return;
+  importDialogOpen.value = false;
+
+  pages.value = tpl.pages.map((meta) => ({
+    id: createUuid(),
+    width: meta.width,
+    height: meta.height,
+    items: [],
+  }));
+  currentPageIndex.value = 0;
+  selectedInstanceId.value = null;
+  const base = tpl.filename.replace(/\.pdf$/i, "");
+  exportFilename.value = `${base}-composed.pdf`;
+
+  await attachPendingBackgrounds();
+  libraryTab.value = "preset";
+  toast.success("已载入参考底图，可直接从左侧拖放预设控件进行对照排版并保存到文件夹。");
+}
+
 async function handleImportSave(payload: {
   folderId: string;
   controls: ParsedPdfControl[];
   applyToCanvas: boolean;
+  attachBackground: boolean;
 }) {
   const tpl = parsedTemplate.value;
   if (!tpl) return;
@@ -337,6 +402,7 @@ async function handleImportSave(payload: {
     await refreshLibrary(payload.folderId);
 
     if (payload.applyToCanvas) {
+      clearBackgrounds();
       const nextPages: CanvasPage[] = tpl.pages.map((meta) => ({
         id: createUuid(),
         width: meta.width,
@@ -355,6 +421,9 @@ async function handleImportSave(payload: {
       selectedInstanceId.value = null;
       const base = tpl.filename.replace(/\.pdf$/i, "");
       exportFilename.value = `${base}-composed.pdf`;
+      if (payload.attachBackground) {
+        await attachPendingBackgrounds();
+      }
       toast.success(`已保存 ${saved.length} 个控件到文件夹并铺入画布。`);
     } else {
       toast.success(`已拆分并保存 ${saved.length} 个控件到文件夹。`);
@@ -660,17 +729,22 @@ function addPage() {
 function removeCurrentPage() {
   if (pages.value.length <= 1) return;
   pages.value.splice(currentPageIndex.value, 1);
+  if (currentPageIndex.value < pageBackgroundUrls.value.length) {
+    const removed = pageBackgroundUrls.value.splice(currentPageIndex.value, 1);
+    revokeBackgroundUrls(removed);
+  }
   currentPageIndex.value = Math.max(0, currentPageIndex.value - 1);
   selectedInstanceId.value = null;
 }
 
 function requestClearCanvas() {
-  if (totalCanvasControls.value === 0) return;
+  if (totalCanvasControls.value === 0 && !hasAnyBackground.value) return;
   confirmDialog.value = {
-    title: "清空画布上的全部控件？",
-    description: "仅清除当前画布排版，不会删除您保存在项目文件夹中的控件。",
+    title: "清空画布上的全部控件与底图？",
+    description: "仅清除当前画布排版与内存底图，不会删除您保存在项目文件夹中的控件。",
     confirmText: "清空画布",
     accept: () => {
+      clearBackgrounds();
       pages.value = [
         {
           id: createUuid(),
@@ -735,10 +809,10 @@ function closeConfirm(accept: boolean) {
           <Upload class="size-6 text-primary" />
         </div>
         <p class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
-          松开鼠标以本地解析 PDF 模板并拆分控件
+          松开鼠标以解析 PDF 模板并拆分控件
         </p>
         <p class="text-[13px] text-muted-foreground">
-          仅提取 AcroForm 控件结构存入浏览器 IndexedDB（上限 25 MiB）
+          支持标准 AcroForm、XFA 表单、表格/下划线排版及扫描件底图对照（上限 25 MiB）
         </p>
       </div>
     </div>
@@ -876,6 +950,31 @@ function closeConfirm(accept: boolean) {
           </button>
         </div>
 
+        <!-- 参考底图控制 -->
+        <div
+          v-if="hasAnyBackground"
+          class="flex items-center gap-1 rounded-sm border border-input bg-card px-1.5 py-0.5"
+        >
+          <button
+            type="button"
+            class="flex h-7 items-center gap-1 rounded-xs px-2 text-[12px] text-foreground hover:bg-accent"
+            @click="showBackground = !showBackground"
+          >
+            <Eye v-if="showBackground" class="size-3.5 text-primary" />
+            <EyeOff v-else class="size-3.5 text-muted-foreground" />
+            {{ showBackground ? "隐藏底图" : "显示底图" }}
+          </button>
+          <button
+            type="button"
+            class="flex size-7 items-center justify-center rounded-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            title="移除参考底图"
+            aria-label="移除参考底图"
+            @click="clearBackgrounds"
+          >
+            <Trash2 class="size-3.5" />
+          </button>
+        </div>
+
         <Button type="button" variant="outline" size="sm" @click="openCreateFolder">
           <FolderPlus class="size-3.5" />
           新建项目文件夹
@@ -896,7 +995,7 @@ function closeConfirm(accept: boolean) {
           type="button"
           variant="ghost"
           size="sm"
-          :disabled="totalCanvasControls === 0 || busyExporting"
+          :disabled="(totalCanvasControls === 0 && !hasAnyBackground) || busyExporting"
           @click="requestClearCanvas"
         >
           清空
@@ -1048,8 +1147,8 @@ function closeConfirm(accept: boolean) {
                     {{ folderControls.length === 0 ? "当前文件夹暂无控件" : "没有匹配的控件" }}
                   </p>
                   <p class="text-[11px] leading-relaxed text-muted-foreground">
-                    点击右上角「导入模板」或直接拖入 PDF
-                    文件，拆分后的控件将保存至此；也可从「预设控件」收藏。
+                    点击右上角「导入模板」或直接拖入任意 PDF（AcroForm / XFA / 表格 /
+                    扫描件），拆分后的控件将保存至此。
                   </p>
                   <Button
                     v-if="folderControls.length === 0"
@@ -1185,6 +1284,8 @@ function closeConfirm(accept: boolean) {
         :snap-to-grid="snapToGrid"
         :items="currentPage.items"
         :selected-id="selectedInstanceId"
+        :background-url="currentBackgroundUrl"
+        :show-background="showBackground"
         @select="selectedInstanceId = $event"
         @update-item="updateCanvasItem"
         @delete-item="removeCanvasItem"
@@ -1224,6 +1325,7 @@ function closeConfirm(accept: boolean) {
       :active-folder-id="activeFolderId"
       @close="importDialogOpen = false"
       @create-folder="handleInlineCreateFolder"
+      @use-background-only="handleImportUseBackgroundOnly"
       @save="handleImportSave"
     />
 

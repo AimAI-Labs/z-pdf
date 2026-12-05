@@ -13,6 +13,8 @@ export type LabelPosition = "NONE" | "TOP" | "LEFT";
 
 export type TextAlign = "LEFT" | "CENTER" | "RIGHT";
 
+export type ParseSource = "ACROFORM" | "XFA" | "LAYOUT_INFERRED" | "IMAGE_ONLY";
+
 export interface ControlOption {
   value: string;
   label: string;
@@ -118,7 +120,10 @@ export interface ParsedPdfControl {
   readOnly: boolean;
   maxLength?: number;
   fontSize?: number;
+  bold?: boolean;
+  align?: TextAlign;
   labelPosition?: LabelPosition;
+  labelWidth?: number;
   options?: ControlOption[];
   radioDirection?: "horizontal" | "vertical";
   placeholder?: string;
@@ -126,9 +131,11 @@ export interface ParsedPdfControl {
 
 export interface ParsedPdfTemplate {
   filename: string;
+  source: ParseSource;
   pageCount: number;
   pages: { pageNumber: number; width: number; height: number }[];
   controls: ParsedPdfControl[];
+  notice?: string;
 }
 
 export interface ComposeExportRequest {

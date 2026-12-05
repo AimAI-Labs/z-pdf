@@ -1,4 +1,4 @@
-import type { ComposeExportRequest } from "./types";
+import type { ComposeExportRequest, ParsedPdfTemplate } from "./types";
 
 interface ApiProblemPayload {
   code?: string;
@@ -7,10 +7,15 @@ interface ApiProblemPayload {
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
-  BAD_REQUEST: "拼装页面或控件参数不合法，请检查后重试。",
-  TRANSFER_BUSY: "PDF 生成服务繁忙，请稍后重试。",
-  REQUEST_TOO_LARGE: "拼装控件数据过大，请适当精简后重试。",
+  BAD_REQUEST: "请求参数或 PDF 模板格式不正确，请检查后重试。",
+  PDF_TOO_LARGE: "PDF 文件超过 25 MiB 上限。",
+  PDF_ENCRYPTED: "暂不支持加密 PDF 模板。",
+  PDF_INVALID: "PDF 已损坏或包含不支持的结构。",
+  PAGE_LIMIT: "PDF 页数超过处理上限。",
+  TRANSFER_BUSY: "PDF 服务繁忙，请稍后重试。",
+  REQUEST_TOO_LARGE: "请求数据过大，请适当精简后重试。",
   PROCESSING_BUSY: "PDF 处理繁忙，请稍后重试。",
+  PROCESSING_TIMEOUT: "PDF 解析超时。",
   DEPENDENCY_UNAVAILABLE: "服务暂不可用，请稍后重试。",
 };
 
@@ -26,6 +31,43 @@ function parseFilename(disposition: string | null, fallback: string): string {
   }
   const basicMatch = /filename="([^"]+)"/i.exec(disposition);
   return basicMatch?.[1] || fallback;
+}
+
+function buildProblemError(problem: ApiProblemPayload, status: number, fallback: string): Error {
+  const msg =
+    (problem.code && ERROR_MESSAGES[problem.code]) ||
+    problem.detail ||
+    `${fallback}（HTTP ${status}）。`;
+  return new Error(problem.traceId ? `${msg}（追踪号 ${problem.traceId}）` : msg);
+}
+
+/**
+ * 调用后端独立无状态接口解析 PDF（支持 AcroForm、XFA 表单与纯图形/表格版面）。
+ */
+export async function parsePdfTemplateOnServer(
+  bytes: Uint8Array,
+  filename: string,
+): Promise<ParsedPdfTemplate> {
+  const form = new FormData();
+  form.append("file", new Blob([bytes as BlobPart], { type: "application/pdf" }), filename);
+
+  const response = await fetch("/api/v1/composer/parse", {
+    method: "POST",
+    headers: {
+      Accept: "application/json, application/problem+json",
+      "X-Requested-With": "XMLHttpRequest",
+    },
+    credentials: "same-origin",
+    cache: "no-store",
+    body: form,
+  });
+
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => ({}))) as ApiProblemPayload;
+    throw buildProblemError(problem, response.status, "解析 PDF 模板失败");
+  }
+
+  return (await response.json()) as ParsedPdfTemplate;
 }
 
 export async function exportComposedPdf(payload: ComposeExportRequest): Promise<{
@@ -48,11 +90,7 @@ export async function exportComposedPdf(payload: ComposeExportRequest): Promise<
 
   if (!response.ok) {
     const problem = (await response.json().catch(() => ({}))) as ApiProblemPayload;
-    const msg =
-      (problem.code && ERROR_MESSAGES[problem.code]) ||
-      problem.detail ||
-      `导出 PDF 失败（HTTP ${response.status}）。`;
-    throw new Error(problem.traceId ? `${msg}（追踪号 ${problem.traceId}）` : msg);
+    throw buildProblemError(problem, response.status, "导出 PDF 失败");
   }
 
   const buffer = await response.arrayBuffer();

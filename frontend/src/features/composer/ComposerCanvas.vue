@@ -10,6 +10,9 @@ const props = defineProps<{
   snapToGrid: boolean;
   items: CanvasControl[];
   selectedId: string | null;
+  backgroundUrl?: string;
+  showBackground?: boolean;
+  backgroundOpacity?: number;
 }>();
 
 const emit = defineEmits<{
@@ -243,6 +246,16 @@ onBeforeUnmount(() => {
         @dragleave="handleDragLeave"
         @drop="handleDrop"
       >
+        <!-- 原 PDF 参考底图（纯内存预览，无位移动画） -->
+        <img
+          v-if="showBackground !== false && backgroundUrl"
+          :src="backgroundUrl"
+          alt="参考模板底图"
+          draggable="false"
+          :style="{ opacity: backgroundOpacity ?? 0.55 }"
+          class="pointer-events-none absolute inset-0 size-full select-none object-fill"
+        />
+
         <div
           v-for="item in items"
           :key="item.instanceId"
@@ -318,15 +331,15 @@ onBeforeUnmount(() => {
               :style="{ fontSize: `${Math.min(item.fontSize ?? 10.5, 12) * zoom}px` }"
             >
               <span
-                class="flex shrink-0 items-center justify-center rounded-[2px] border border-[#b8b8bf] bg-[#fafafc]"
+                class="flex shrink-0 items-center justify-center rounded-[2px] border border-[#b8b8bf] bg-[#fafafc]/90"
                 :style="{
                   width: `${Math.min(14, item.height) * zoom}px`,
                   height: `${Math.min(14, item.height) * zoom}px`,
                 }"
               >
-                <span v-if="item.defaultValue === true" class="text-[10px] font-bold text-primary"
-                  >✓</span
-                >
+                <span v-if="item.defaultValue === true" class="text-[10px] font-bold text-primary">
+                  ✓
+                </span>
               </span>
               <span class="truncate">{{ item.placeholder || item.label }}</span>
             </div>
@@ -353,7 +366,7 @@ onBeforeUnmount(() => {
                 class="flex min-w-0 items-center gap-1"
               >
                 <span
-                  class="flex shrink-0 items-center justify-center rounded-full border border-[#b8b8bf] bg-[#fafafc]"
+                  class="flex shrink-0 items-center justify-center rounded-full border border-[#b8b8bf] bg-[#fafafc]/90"
                   :style="{ width: `${11 * zoom}px`, height: `${11 * zoom}px` }"
                 >
                   <span
@@ -368,7 +381,7 @@ onBeforeUnmount(() => {
             <!-- SIGNATURE -->
             <div
               v-else-if="item.kind === 'SIGNATURE'"
-              class="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-[2px] border border-dashed border-[#0066cc] bg-[#f5f9ff] px-2 text-center text-[#6e6e73]"
+              class="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-[2px] border border-dashed border-[#0066cc] bg-[#f5f9ff]/85 px-2 text-center text-[#6e6e73]"
               :style="{ fontSize: `${Math.min(item.fontSize ?? 10.5, 11) * zoom}px` }"
             >
               <span class="truncate">{{ item.placeholder || item.label || "签章域" }}</span>
@@ -377,7 +390,7 @@ onBeforeUnmount(() => {
             <!-- SELECT -->
             <div
               v-else-if="item.kind === 'SELECT'"
-              class="flex min-h-0 min-w-0 flex-1 items-center justify-between rounded-[2px] border border-[#d2d2d7] bg-[#fafafc] px-1.5 text-[#1d1d1f]"
+              class="flex min-h-0 min-w-0 flex-1 items-center justify-between rounded-[2px] border border-[#d2d2d7] bg-[#fafafc]/90 px-1.5 text-[#1d1d1f]"
               :style="{ fontSize: `${(item.fontSize ?? 10.5) * zoom}px` }"
             >
               <span class="truncate">
@@ -396,7 +409,7 @@ onBeforeUnmount(() => {
             <div
               v-else
               :class="[
-                'flex min-h-0 min-w-0 flex-1 rounded-[2px] border border-[#d2d2d7] bg-[#fafafc] px-1.5 py-0.5 text-[#1d1d1f]',
+                'flex min-h-0 min-w-0 flex-1 rounded-[2px] border border-[#d2d2d7] bg-[#fafafc]/88 px-1.5 py-0.5 text-[#1d1d1f]',
                 item.kind === 'TEXTAREA' ? 'items-start' : 'items-center',
               ]"
               :style="{ fontSize: `${(item.fontSize ?? 10.5) * zoom}px` }"

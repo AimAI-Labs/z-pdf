@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { CheckSquare, FileUp, FolderPlus, Layers, Square, X } from "@lucide/vue";
+import { CheckSquare, FileUp, FolderPlus, Image, Square, X } from "@lucide/vue";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { CONTROL_KIND_META } from "./presets";
-import type { ParsedPdfControl, ParsedPdfTemplate, ProjectFolder } from "./types";
+import type { ParsedPdfControl, ParsedPdfTemplate, ParseSource, ProjectFolder } from "./types";
 
 const props = defineProps<{
   open: boolean;
@@ -16,15 +16,31 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   "create-folder": [name: string];
-  save: [payload: { folderId: string; controls: ParsedPdfControl[]; applyToCanvas: boolean }];
+  "use-background-only": [];
+  save: [
+    payload: {
+      folderId: string;
+      controls: ParsedPdfControl[];
+      applyToCanvas: boolean;
+      attachBackground: boolean;
+    },
+  ];
 }>();
 
 const dialogRef = useTemplateRef<HTMLDialogElement>("dialogRef");
 const selectedFolderId = ref("");
 const selectedIds = ref<Set<string>>(new Set());
+const attachBackground = ref(false);
 const creatingInlineFolder = ref(false);
 const inlineFolderName = ref("");
 const inlineError = ref("");
+
+const SOURCE_META: Record<ParseSource, { label: string; tone: "ok" | "warn" }> = {
+  ACROFORM: { label: "标准 AcroForm", tone: "ok" },
+  XFA: { label: "XFA 表单", tone: "ok" },
+  LAYOUT_INFERRED: { label: "版面智能拆解", tone: "ok" },
+  IMAGE_ONLY: { label: "纯图形 / 扫描件", tone: "warn" },
+};
 
 watch(
   () => props.open,
@@ -34,6 +50,7 @@ watch(
     if (isOpen) {
       selectedFolderId.value = props.activeFolderId || props.folders[0]?.id || "";
       selectedIds.value = new Set((props.template?.controls ?? []).map((item) => item.tempId));
+      attachBackground.value = props.template?.source === "LAYOUT_INFERRED";
       creatingInlineFolder.value = false;
       inlineFolderName.value = "";
       inlineError.value = "";
@@ -64,6 +81,9 @@ const selectedControls = computed(() =>
 );
 const allSelected = computed(
   () => allControls.value.length > 0 && selectedControls.value.length === allControls.value.length,
+);
+const sourceBadge = computed(() =>
+  props.template ? SOURCE_META[props.template.source] : SOURCE_META.ACROFORM,
 );
 
 function toggleAll() {
@@ -99,6 +119,7 @@ function handleSave(applyToCanvas: boolean) {
     folderId: selectedFolderId.value,
     controls: selectedControls.value,
     applyToCanvas,
+    attachBackground: applyToCanvas && attachBackground.value,
   });
 }
 
@@ -113,21 +134,24 @@ function handleClose() {
   <dialog
     ref="dialogRef"
     aria-labelledby="import-template-title"
-    class="composer-dialog m-auto w-[min(46rem,calc(100%-2rem))] rounded-xl border border-black/[0.08] bg-card p-0 text-card-foreground apple-overlay-shadow"
+    class="composer-dialog m-auto w-[min(48rem,calc(100%-2rem))] rounded-xl border border-black/[0.08] bg-card p-0 text-card-foreground apple-overlay-shadow"
     @close="handleClose"
   >
-    <div v-if="template" class="flex max-h-[85dvh] flex-col">
+    <div v-if="template" class="flex max-h-[86dvh] flex-col">
       <div class="flex items-start justify-between gap-3 border-b border-border px-6 py-4">
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 min-w-0">
           <div
             class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
           >
             <FileUp class="size-4.5" />
           </div>
           <div class="min-w-0">
-            <h1 id="import-template-title" class="text-[17px] font-semibold tracking-[-0.018em]">
-              导入 PDF 模板并拆分表单控件
-            </h1>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 id="import-template-title" class="text-[17px] font-semibold tracking-[-0.018em]">
+                导入 PDF 模板并拆分表单控件
+              </h1>
+              <StatusBadge :tone="sourceBadge.tone">{{ sourceBadge.label }}</StatusBadge>
+            </div>
             <p class="truncate text-[12px] text-muted-foreground">
               {{ template.filename }} · {{ template.pageCount }} 页 ·
               {{
@@ -149,7 +173,17 @@ function handleClose() {
         </button>
       </div>
 
-      <div class="border-b border-border bg-secondary/70 px-6 py-3.5 space-y-2.5">
+      <div
+        v-if="template.notice"
+        class="border-b border-border bg-primary/[0.04] px-6 py-2 text-[12px] text-foreground/85"
+      >
+        {{ template.notice }}
+      </div>
+
+      <div
+        v-if="allControls.length > 0"
+        class="border-b border-border bg-secondary/70 px-6 py-3.5 space-y-2.5"
+      >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0 flex-1">
             <label
@@ -188,12 +222,12 @@ function handleClose() {
             class="h-8 min-w-[13rem] flex-1 rounded-sm border border-input bg-card px-2.5 text-[13px] focus-visible:outline-2 focus-visible:outline-ring"
             @keydown.enter.prevent="submitInlineFolder"
           />
-          <Button type="button" variant="default" size="xs" @click="submitInlineFolder"
-            >确认创建</Button
-          >
-          <Button type="button" variant="ghost" size="xs" @click="creatingInlineFolder = false"
-            >取消</Button
-          >
+          <Button type="button" variant="default" size="xs" @click="submitInlineFolder">
+            确认创建
+          </Button>
+          <Button type="button" variant="ghost" size="xs" @click="creatingInlineFolder = false">
+            取消
+          </Button>
           <span v-if="inlineError" class="text-[12px] text-destructive">{{ inlineError }}</span>
         </div>
       </div>
@@ -201,18 +235,27 @@ function handleClose() {
       <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <div
           v-if="allControls.length === 0"
-          class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-secondary/40 py-10 text-center"
+          class="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-secondary/40 px-6 py-10 text-center"
         >
-          <Layers class="size-6 text-muted-foreground" />
-          <p class="text-[14px] font-medium text-foreground">未检测到标准 AcroForm 交互控件</p>
-          <p class="max-w-md text-[12px] text-muted-foreground">
-            该 PDF 可能是纯图形/扫描件或动态 XFA
-            表单。你可以关闭此窗口，直接使用左侧「预设控件」设计并导出表单。
-          </p>
+          <div
+            class="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary"
+          >
+            <Image class="size-5" />
+          </div>
+          <div class="space-y-1">
+            <p class="text-[15px] font-semibold text-foreground">
+              该 PDF 为纯图片扫描件或未含可拆分文本/线条
+            </p>
+            <p class="max-w-lg text-[12px] leading-relaxed text-muted-foreground">
+              可以将此 PDF 的
+              {{ template.pageCount }}
+              个页面按原尺寸直接铺为画布参考底图（仅驻留当前页面内存，不写入磁盘），对照底图拖放预设控件即可完成复刻并存入项目文件夹。
+            </p>
+          </div>
         </div>
 
         <template v-else>
-          <div class="mb-3 flex items-center justify-between">
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               class="inline-flex items-center gap-1.5 text-[13px] font-medium text-primary hover:underline"
@@ -276,32 +319,52 @@ function handleClose() {
       </div>
 
       <div
-        class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-6 py-3.5"
+        class="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-6 py-3.5"
       >
-        <p class="text-[12px] text-muted-foreground">
-          仅保存控件元数据至浏览器 IndexedDB，原 PDF 不落盘
+        <label
+          v-if="allControls.length > 0"
+          class="flex cursor-pointer items-center gap-2 text-[12px] text-foreground"
+        >
+          <input v-model="attachBackground" type="checkbox" class="size-3.5 accent-primary" />
+          铺入画布时附带原 PDF 参考底图（仅内存预览）
+        </label>
+        <p v-else class="text-[12px] text-muted-foreground">
+          参考底图仅存在浏览器内存中，不会写入 IndexedDB 或服务端
         </p>
+
         <div class="flex items-center gap-2">
           <Button type="button" variant="outline" size="sm" @click="dialogRef?.close()"
             >取消</Button
           >
+          <template v-if="allControls.length > 0">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              :disabled="selectedControls.length === 0 || !selectedFolderId"
+              @click="handleSave(false)"
+            >
+              仅存入文件夹 ({{ selectedControls.length }})
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              :disabled="selectedControls.length === 0 || !selectedFolderId"
+              @click="handleSave(true)"
+            >
+              存入并铺入画布
+            </Button>
+          </template>
           <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            :disabled="selectedControls.length === 0 || !selectedFolderId"
-            @click="handleSave(false)"
-          >
-            仅存入文件夹 ({{ selectedControls.length }})
-          </Button>
-          <Button
+            v-else
             type="button"
             variant="default"
             size="sm"
-            :disabled="selectedControls.length === 0 || !selectedFolderId"
-            @click="handleSave(true)"
+            @click="emit('use-background-only')"
           >
-            存入并铺入画布
+            <Image class="size-3.5" />
+            作为画布参考底图载入
           </Button>
         </div>
       </div>
