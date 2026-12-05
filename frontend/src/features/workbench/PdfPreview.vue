@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Crosshair, Ruler, X } from "@lucide/vue";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Minus,
+  PanelLeft,
+  Pin,
+  Plus,
+  Ruler,
+  X,
+} from "@lucide/vue";
 import {
   computed,
   nextTick,
@@ -30,7 +40,10 @@ import {
   type Viewport,
 } from "./pdfjs";
 import PdfPageView, { type PageMarker } from "./PdfPageView.vue";
+import PdfThumbnailRail from "./PdfThumbnailRail.vue";
 import {
+  MAX_ZOOM,
+  MIN_ZOOM,
   WHEEL_ZOOM_THRESHOLD,
   clampZoom,
   formatZoomLabel,
@@ -81,6 +94,9 @@ const picking = ref(false);
 const firstCorner = shallowRef<{ pageNumber: number; coords: readonly [number, number] }>();
 const showGuides = ref(true);
 const pinGuidesEnabled = ref(false);
+const thumbnailsOpen = ref(
+  typeof window === "undefined" ? true : window.matchMedia("(min-width: 960px)").matches,
+);
 const coordinateLabels = ["左边界 X", "下边界 Y", "右边界 X", "上边界 Y"];
 
 const visiblePages = shallowRef(new Set<number>());
@@ -361,6 +377,22 @@ function jumpToPage(targetPage: number) {
   emit("page", targetPage);
 }
 
+function handleSelectThumbnail(targetPage: number) {
+  jumpToPage(targetPage);
+  if (typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches) {
+    thumbnailsOpen.value = false;
+  }
+}
+
+function commitPageInput(input: HTMLInputElement) {
+  const value = input.valueAsNumber;
+  if (Number.isInteger(value) && value >= 1 && value <= resolvedPageCount.value) {
+    jumpToPage(value);
+  } else {
+    input.value = String(props.pageNumber);
+  }
+}
+
 function handlePageViewport(payload: {
   pageNumber: number;
   viewport: Viewport | undefined;
@@ -497,96 +529,6 @@ function updateZoom(value: unknown) {
 <template>
   <section class="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="PDF 预览">
     <div
-      class="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] bg-card px-4 py-2"
-    >
-      <div class="flex items-center gap-1.5">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          :disabled="pageNumber <= 1 || resolvedPageCount <= 0"
-          @click="jumpToPage(pageNumber - 1)"
-        >
-          <ChevronLeft class="size-3.5" />
-          上一页
-        </Button>
-        <label class="flex items-center gap-1.5 text-[13px] tabular-nums text-muted-foreground">
-          <span class="sr-only">页码</span>
-          <input
-            type="number"
-            min="1"
-            :max="Math.max(1, resolvedPageCount)"
-            :value="pageNumber"
-            :disabled="resolvedPageCount <= 0"
-            class="h-8 w-14 rounded-sm border border-input bg-card px-2 text-center text-[13px] tabular-nums text-foreground transition-[border-color] duration-150 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-45"
-            @change="
-              (event) => {
-                const input = event.target as HTMLInputElement;
-                const value = input.valueAsNumber;
-                if (Number.isInteger(value) && value >= 1 && value <= resolvedPageCount)
-                  jumpToPage(value);
-                else input.value = String(pageNumber);
-              }
-            "
-          />
-          <span aria-hidden="true">/ {{ resolvedPageCount > 0 ? resolvedPageCount : "—" }}</span>
-        </label>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          :disabled="resolvedPageCount <= 0 || pageNumber >= resolvedPageCount"
-          @click="jumpToPage(pageNumber + 1)"
-        >
-          下一页
-          <ChevronRight class="size-3.5" />
-        </Button>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          :aria-pressed="showGuides"
-          class="inline-flex min-h-8 items-center gap-1.5 rounded-sm border px-2.5 text-[12px] font-normal tracking-[-0.01em] transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.96] motion-reduce:active:scale-100"
-          :class="
-            showGuides
-              ? 'border-primary bg-primary text-primary-foreground hover:bg-primary-focus'
-              : 'border-input bg-card text-foreground hover:bg-muted hover:border-foreground/25'
-          "
-          @click="toggleGuides"
-        >
-          <Ruler class="size-3.5" />
-          坐标线
-        </button>
-        <Button
-          type="button"
-          :variant="pinGuidesEnabled ? 'default' : 'outline'"
-          size="sm"
-          class="rounded-sm text-[12px]"
-          :aria-pressed="pinGuidesEnabled"
-          :disabled="!showGuides"
-          title="在 PDF 页面右击固定坐标线，再右击解除"
-          @click="pinGuidesEnabled = !pinGuidesEnabled"
-        >
-          右击固定
-        </Button>
-        <span class="text-[12px] text-muted-foreground">缩放</span>
-        <Select :model-value="String(zoom)" @update:model-value="updateZoom">
-          <SelectTrigger class="min-h-8 w-28 text-[12px]" aria-label="缩放比例">
-            <SelectValue>{{ formatZoomLabel(zoom) }}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="0.75">75%</SelectItem>
-            <SelectItem value="1">适合宽度</SelectItem>
-            <SelectItem value="1.25">125%</SelectItem>
-            <SelectItem value="1.5">150%</SelectItem>
-            <SelectItem value="2">200%</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-    </div>
-
-    <div
       v-if="placementEnabled"
       class="shrink-0 grid gap-2 border-b border-black/[0.06] bg-secondary px-4 py-2.5"
     >
@@ -695,63 +637,227 @@ function updateZoom(value: unknown) {
       }}
     </p>
 
-    <div
-      ref="scrollArea"
-      class="preview-area bg-background focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-      tabindex="0"
-      aria-label="可滚动的 PDF 页面"
-    >
-      <p v-if="loadError" class="m-2 text-[14px] text-muted-foreground" role="status">
-        {{ loadError }}
-      </p>
-      <p v-else-if="!pdfDocument" class="m-2 text-[14px] text-muted-foreground" role="status">
-        正在加载 PDF…
-      </p>
-      <div v-else class="preview-pages">
+    <div class="preview-body relative flex min-h-0 min-w-0 flex-1">
+      <PdfThumbnailRail
+        :pdf-document="pdfDocument"
+        :page-count="resolvedPageCount"
+        :active-page="pageNumber"
+        :open="thumbnailsOpen"
+        @select="handleSelectThumbnail"
+        @close="thumbnailsOpen = false"
+      />
+
+      <div class="preview-stage relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div
-          v-for="num in pageNumbers"
-          :key="num"
-          :ref="(el) => setPageSlot(num, el)"
-          :data-page-number="num"
-          class="preview-page-slot"
+          ref="scrollArea"
+          class="preview-area bg-background focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          tabindex="0"
+          aria-label="可滚动的 PDF 页面"
+        >
+          <p v-if="loadError" class="m-2 text-[14px] text-muted-foreground" role="status">
+            {{ loadError }}
+          </p>
+          <p v-else-if="!pdfDocument" class="m-2 text-[14px] text-muted-foreground" role="status">
+            正在加载 PDF…
+          </p>
+          <div v-else class="preview-pages">
+            <div
+              v-for="num in pageNumbers"
+              :key="num"
+              :ref="(el) => setPageSlot(num, el)"
+              :data-page-number="num"
+              class="preview-page-slot"
+            >
+              <div
+                v-if="resolvedPageCount > 1"
+                class="mb-2 text-center text-[11px] font-normal tabular-nums tracking-[-0.01em] text-muted-foreground"
+                aria-hidden="true"
+              >
+                第 {{ num }} / {{ resolvedPageCount }} 页
+              </div>
+              <PdfPageView
+                :pdf-document="pdfDocument"
+                :page-number="num"
+                :zoom="zoom"
+                :available-width="width"
+                :visible="isPageVisible(num)"
+                :fallback-size="fallbackSize"
+                :show-guides="showGuides"
+                :pin-guides-enabled="pinGuidesEnabled"
+                :markers="markersByPage.get(num) ?? []"
+                :active-field="activeField"
+                :placement="placement?.pageIndex === num - 1 ? placement : undefined"
+                :picking="picking"
+                :first-corner="firstCorner?.pageNumber === num ? firstCorner.coords : undefined"
+                :stream-highlight="
+                  streamHighlight?.pageNumber === num ? streamHighlight : undefined
+                "
+                :stream-hover="streamHover?.pageNumber === num ? streamHover : undefined"
+                :stream-events="streamEventsByPage.get(num)"
+                :stream-sync-enabled="streamSyncEnabled"
+                :stream-scroll-token="streamHighlight?.pageNumber === num ? streamScrollToken : 0"
+                @viewport="handlePageViewport"
+                @field="emit('field', $event)"
+                @pick-corner="handlePickCorner"
+                @open-coordinate-form="handleOpenCoordinateForm"
+                @cancel-picking="
+                  stopPicking();
+                  placementToggle?.focus();
+                "
+                @stream-hover="emit('stream-hover', $event)"
+                @stream-select="emit('stream-select', $event)"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div
+          class="canvas-dock-wrap pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-end"
         >
           <div
-            v-if="resolvedPageCount > 1"
-            class="mb-2 text-center text-[11px] font-normal tabular-nums tracking-[-0.01em] text-muted-foreground"
-            aria-hidden="true"
+            role="toolbar"
+            aria-label="PDF 画布控制栏"
+            class="canvas-dock apple-frosted-white apple-overlay-shadow pointer-events-auto inline-flex max-w-full flex-wrap items-center justify-end gap-1 rounded-[14px] border border-black/[0.08] p-1.5"
           >
-            第 {{ num }} / {{ resolvedPageCount }} 页
+            <button
+              type="button"
+              :aria-pressed="thumbnailsOpen"
+              aria-label="切换页面缩略图"
+              title="显示/隐藏页面缩略图"
+              class="inline-flex size-7 items-center justify-center rounded-[8px] transition-[color,background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.95] motion-reduce:active:scale-100"
+              :class="
+                thumbnailsOpen
+                  ? 'bg-primary/12 text-primary hover:bg-primary/18'
+                  : 'text-foreground hover:bg-black/[0.05]'
+              "
+              @click="thumbnailsOpen = !thumbnailsOpen"
+            >
+              <PanelLeft class="size-3.5" />
+            </button>
+
+            <span class="mx-0.5 h-4 w-px shrink-0 bg-black/[0.08]" aria-hidden="true"></span>
+
+            <div class="flex items-center gap-0.5">
+              <button
+                type="button"
+                aria-label="上一页"
+                title="上一页"
+                :disabled="pageNumber <= 1 || resolvedPageCount <= 0"
+                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-black/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
+                @click="jumpToPage(pageNumber - 1)"
+              >
+                <ChevronLeft class="size-3.5" />
+              </button>
+              <label
+                class="flex items-center gap-1 px-0.5 text-[12px] tabular-nums text-muted-foreground"
+              >
+                <span class="sr-only">页码</span>
+                <input
+                  type="number"
+                  min="1"
+                  :max="Math.max(1, resolvedPageCount)"
+                  :value="pageNumber"
+                  :disabled="resolvedPageCount <= 0"
+                  class="dock-page-input h-7 w-11 rounded-[6px] border border-black/[0.08] bg-card/90 px-1.5 text-center text-[12px] tabular-nums text-foreground transition-[border-color] duration-150 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-45"
+                  @change="commitPageInput($event.target as HTMLInputElement)"
+                  @keydown.enter.prevent="commitPageInput($event.target as HTMLInputElement)"
+                />
+                <span aria-hidden="true"
+                  >/ {{ resolvedPageCount > 0 ? resolvedPageCount : "—" }}</span
+                >
+              </label>
+              <button
+                type="button"
+                aria-label="下一页"
+                title="下一页"
+                :disabled="resolvedPageCount <= 0 || pageNumber >= resolvedPageCount"
+                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-black/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
+                @click="jumpToPage(pageNumber + 1)"
+              >
+                <ChevronRight class="size-3.5" />
+              </button>
+            </div>
+
+            <span class="mx-0.5 h-4 w-px shrink-0 bg-black/[0.08]" aria-hidden="true"></span>
+
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                :aria-pressed="showGuides"
+                aria-label="坐标线"
+                title="显示/隐藏坐标线"
+                class="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] font-normal tracking-[-0.01em] transition-[color,background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.96] motion-reduce:active:scale-100"
+                :class="
+                  showGuides
+                    ? 'bg-primary text-primary-foreground hover:bg-primary-focus'
+                    : 'text-foreground hover:bg-black/[0.05]'
+                "
+                @click="toggleGuides"
+              >
+                <Ruler class="size-3.5 shrink-0" />
+                <span class="dock-label">坐标线</span>
+              </button>
+              <button
+                type="button"
+                :aria-pressed="pinGuidesEnabled"
+                :disabled="!showGuides"
+                aria-label="右击固定"
+                title="在 PDF 页面右击固定坐标线，再右击解除"
+                class="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] font-normal tracking-[-0.01em] transition-[color,background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.96] motion-reduce:active:scale-100"
+                :class="
+                  pinGuidesEnabled
+                    ? 'bg-primary text-primary-foreground hover:bg-primary-focus'
+                    : 'text-foreground hover:bg-black/[0.05]'
+                "
+                @click="pinGuidesEnabled = !pinGuidesEnabled"
+              >
+                <Pin class="size-3.5 shrink-0" />
+                <span class="dock-label">右击固定</span>
+              </button>
+            </div>
+
+            <span class="mx-0.5 h-4 w-px shrink-0 bg-black/[0.08]" aria-hidden="true"></span>
+
+            <div class="flex items-center gap-0.5">
+              <button
+                type="button"
+                aria-label="缩小"
+                title="缩小"
+                :disabled="zoom <= MIN_ZOOM"
+                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-black/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
+                @click="zoom = stepZoom(zoom, -1)"
+              >
+                <Minus class="size-3.5" />
+              </button>
+              <Select :model-value="String(zoom)" @update:model-value="updateZoom">
+                <SelectTrigger
+                  class="min-h-7 h-7 w-[92px] border-transparent bg-transparent px-2 py-0.5 text-[12px] tabular-nums hover:border-transparent hover:bg-black/[0.05]"
+                  aria-label="缩放比例"
+                >
+                  <SelectValue>{{ formatZoomLabel(zoom) }}</SelectValue>
+                </SelectTrigger>
+                <SelectContent side="top" align="end">
+                  <SelectItem value="0.5">50%</SelectItem>
+                  <SelectItem value="0.75">75%</SelectItem>
+                  <SelectItem value="1">适合宽度</SelectItem>
+                  <SelectItem value="1.25">125%</SelectItem>
+                  <SelectItem value="1.5">150%</SelectItem>
+                  <SelectItem value="2">200%</SelectItem>
+                  <SelectItem value="3">300%</SelectItem>
+                </SelectContent>
+              </Select>
+              <button
+                type="button"
+                aria-label="放大"
+                title="放大"
+                :disabled="zoom >= MAX_ZOOM"
+                class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-black/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
+                @click="zoom = stepZoom(zoom, 1)"
+              >
+                <Plus class="size-3.5" />
+              </button>
+            </div>
           </div>
-          <PdfPageView
-            :pdf-document="pdfDocument"
-            :page-number="num"
-            :zoom="zoom"
-            :available-width="width"
-            :visible="isPageVisible(num)"
-            :fallback-size="fallbackSize"
-            :show-guides="showGuides"
-            :pin-guides-enabled="pinGuidesEnabled"
-            :markers="markersByPage.get(num) ?? []"
-            :active-field="activeField"
-            :placement="placement?.pageIndex === num - 1 ? placement : undefined"
-            :picking="picking"
-            :first-corner="firstCorner?.pageNumber === num ? firstCorner.coords : undefined"
-            :stream-highlight="streamHighlight?.pageNumber === num ? streamHighlight : undefined"
-            :stream-hover="streamHover?.pageNumber === num ? streamHover : undefined"
-            :stream-events="streamEventsByPage.get(num)"
-            :stream-sync-enabled="streamSyncEnabled"
-            :stream-scroll-token="streamHighlight?.pageNumber === num ? streamScrollToken : 0"
-            @viewport="handlePageViewport"
-            @field="emit('field', $event)"
-            @pick-corner="handlePickCorner"
-            @open-coordinate-form="handleOpenCoordinateForm"
-            @cancel-picking="
-              stopPicking();
-              placementToggle?.focus();
-            "
-            @stream-hover="emit('stream-hover', $event)"
-            @stream-select="emit('stream-select', $event)"
-          />
         </div>
       </div>
     </div>
@@ -759,13 +865,16 @@ function updateZoom(value: unknown) {
 </template>
 
 <style scoped>
+.preview-stage {
+  container-type: inline-size;
+}
 .preview-area {
   position: relative;
   flex: 1 1 0%;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 24px 20px;
+  padding: 24px 20px 84px;
 }
 .preview-pages {
   display: flex;
@@ -777,8 +886,21 @@ function updateZoom(value: unknown) {
   width: max-content;
   margin-inline: auto;
 }
+.dock-page-input {
+  -moz-appearance: textfield;
+}
+.dock-page-input::-webkit-inner-spin-button,
+.dock-page-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+@container (max-width: 560px) {
+  .dock-label {
+    display: none;
+  }
+}
 @media (max-width: 960px) {
-  .preview-area {
+  .preview-body {
     flex: none;
     min-height: 22rem;
     height: 62dvh;
