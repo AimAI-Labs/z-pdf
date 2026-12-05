@@ -10,7 +10,7 @@ import { Toaster } from "@/components/ui/toast";
   >
     <RouterView />
     <Toaster />
-    <div class="fixed right-4 bottom-4 z-40 sm:right-5 sm:bottom-5">
+    <div class="fixed top-3 right-3 z-40 sm:top-4 sm:right-4">
       <ThemeToggle />
     </div>
   </div>

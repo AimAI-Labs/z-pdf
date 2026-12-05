@@ -43,7 +43,7 @@ async function selectMode(id: ThemeMode, event: MouseEvent) {
     </PopoverTrigger>
 
     <PopoverContent
-      side="top"
+      side="bottom"
       align="end"
       :side-offset="8"
       class="w-44 p-1.5 data-[state=closed]:animate-none"

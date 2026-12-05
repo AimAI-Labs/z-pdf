@@ -256,7 +256,7 @@ onUnmounted(() => {
     aria-labelledby="base64-drawer-title"
   >
     <header
-      class="shrink-0 flex items-start justify-between gap-2 border-b border-foreground/[0.06] px-4 py-3"
+      class="shrink-0 flex items-start justify-between gap-2 border-b border-foreground/[0.06] py-3 pr-14 pl-4 sm:pr-16"
     >
       <div class="min-w-0 space-y-1">
         <div class="flex flex-wrap items-center gap-2">
