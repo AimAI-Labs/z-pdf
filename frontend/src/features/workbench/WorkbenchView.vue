@@ -111,9 +111,11 @@ const dynamicXfa = computed(() => currentSnapshot.value?.dynamicXfa === true);
 const markers = computed(
   () =>
     inspected.value?.fields.flatMap((field) =>
-      field.widgets
-        .filter((widget) => widget.pageIndex + 1 === page.value)
-        .map((widget) => ({ name: field.fullName, rect: widget.rect })),
+      field.widgets.map((widget) => ({
+        name: field.fullName,
+        pageIndex: widget.pageIndex,
+        rect: widget.rect,
+      })),
     ) ?? [],
 );
 const dirty = computed(() => draft.value.size > 0);
@@ -137,9 +139,6 @@ const streamSyncEnabled = computed(
   () => !base64Open.value && tab.value === "stream" && !dynamicXfa.value,
 );
 const displayedMarkers = computed(() => (streamSyncEnabled.value ? [] : markers.value));
-const currentPageStreamEvents = computed(
-  () => currentStream.value?.pages.find((item) => item.pageNumber === page.value)?.events ?? [],
-);
 const displayedStreamHighlight = computed(() => {
   if (!streamSyncEnabled.value) return undefined;
   return activeStreamItem.value;
@@ -567,7 +566,7 @@ watch(
   { immediate: true },
 );
 
-watch([tab, base64Open, page], () => {
+watch([tab, base64Open], () => {
   hoveredStreamItem.value = undefined;
 });
 
@@ -764,7 +763,7 @@ onBeforeUnmount(() => {
           "
           :stream-highlight="displayedStreamHighlight"
           :stream-hover="displayedStreamHover"
-          :stream-events="streamSyncEnabled ? currentPageStreamEvents : undefined"
+          :stream-pages="streamSyncEnabled ? currentStream?.pages : undefined"
           :stream-sync-enabled="streamSyncEnabled"
           :stream-scroll-token="streamScrollToken"
           @loaded="handlePreviewLoaded"
