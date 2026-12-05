@@ -328,6 +328,12 @@ watch(
   { flush: "post" },
 );
 
+function streamTone(kind: StreamHighlight["kind"]): "image" | "line" | "text" {
+  if (kind === "IMAGE") return "image";
+  if (kind === "LINE") return "line";
+  return "text";
+}
+
 function rectangleStyle(view: Viewport, rect: readonly number[], minSize = 0) {
   const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = rect;
   const [left = 0, top = 0] = view.convertToViewportPoint(x1, y1);
@@ -625,7 +631,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
           <span
             v-if="streamHoverBox"
             class="stream-hover"
-            :class="streamHoverBox.kind === 'IMAGE' ? 'stream-hover-image' : 'stream-hover-text'"
+            :class="`stream-hover-${streamTone(streamHoverBox.kind)}`"
             :style="streamHoverBox.style"
             aria-hidden="true"
           ></span>
@@ -633,7 +639,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
             v-if="streamBox"
             ref="streamHighlightEl"
             class="stream-highlight"
-            :class="streamBox.kind === 'IMAGE' ? 'stream-highlight-image' : 'stream-highlight-text'"
+            :class="`stream-highlight-${streamTone(streamBox.kind)}`"
             :style="streamBox.style"
             aria-hidden="true"
           ></span>
@@ -876,6 +882,10 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
   border: 1.5px dashed #0891b2;
   background: rgb(6 182 212 / 10%);
 }
+.stream-hover-line {
+  border: 1.5px dashed #7c3aed;
+  background: rgb(124 58 237 / 10%);
+}
 .stream-highlight-text {
   border: 2px solid #d97706;
   background: rgb(245 158 11 / 20%);
@@ -883,6 +893,10 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
 .stream-highlight-image {
   border: 2px solid #0891b2;
   background: rgb(6 182 212 / 16%);
+}
+.stream-highlight-line {
+  border: 2px solid #7c3aed;
+  background: rgb(124 58 237 / 18%);
 }
 .signature-placement {
   border: 2px solid #a32222;

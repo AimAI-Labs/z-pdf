@@ -5,6 +5,7 @@ import {
   findSplitKeywordPages,
   formatBaselinePosition,
   hasEdgeWhitespace,
+  hitTestStreamEvent,
   splitHighlightSegments,
 } from "./streamSearch";
 
@@ -41,6 +42,18 @@ const samplePages: StreamPage[] = [
         rect: [72, 118, 127, 130],
         fontName: "Helvetica",
         fontSize: 10,
+      },
+      {
+        index: 3,
+        type: "LINE",
+        baseline: null,
+        rect: [72, 118, 200, 118],
+        segments: [[72, 118, 200, 118]],
+        closed: false,
+        stroke: true,
+        fill: false,
+        lineWidth: 0.5,
+        segmentsTruncated: false,
       },
     ],
     contentStream: "BT /F1 12 Tf ET",
@@ -111,6 +124,12 @@ describe("streamSearch", () => {
       { text: "a", matched: true },
     ]);
     expect(splitHighlightSegments("hello", "")).toEqual([{ text: "hello", matched: false }]);
+  });
+
+  it("prefers text over overlapping form lines and still hits standalone lines", () => {
+    const events = samplePages[0].events;
+    expect(hitTestStreamEvent(events, 80, 118)?.type).toBe("TEXT");
+    expect(hitTestStreamEvent(events, 180, 118)?.type).toBe("LINE");
   });
 
   it("detects edge or blank whitespace and formats baseline position summary", () => {

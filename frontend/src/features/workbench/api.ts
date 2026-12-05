@@ -16,7 +16,7 @@ export interface SignaturePlacement {
 export interface StreamHighlight {
   pageNumber: number;
   rect: readonly [number, number, number, number];
-  kind: "TEXT" | "IMAGE";
+  kind: "TEXT" | "IMAGE" | "LINE";
 }
 
 export interface StreamBaseline {
@@ -47,7 +47,20 @@ export interface StreamImageEvent {
   pixelHeight: number | null;
 }
 
-export type StreamEvent = StreamTextEvent | StreamImageEvent;
+export interface StreamLineEvent {
+  index: number;
+  type: "LINE";
+  baseline: null;
+  rect: readonly [number, number, number, number];
+  segments: readonly (readonly [number, number, number, number])[];
+  closed: boolean;
+  stroke: boolean;
+  fill: boolean;
+  lineWidth: number | null;
+  segmentsTruncated: boolean;
+}
+
+export type StreamEvent = StreamTextEvent | StreamImageEvent | StreamLineEvent;
 
 export interface StreamPage {
   pageNumber: number;

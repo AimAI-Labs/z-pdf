@@ -8,6 +8,7 @@ import {
   Crosshair,
   Image as ImageIcon,
   Layers,
+  Minus,
   RefreshCw,
   Search,
   Type,
@@ -29,7 +30,7 @@ import {
   type TextSegment,
 } from "./streamSearch";
 
-type EventFilter = "ALL" | "TEXT" | "IMAGE";
+type EventFilter = "ALL" | "TEXT" | "IMAGE" | "LINE";
 type EventScope = "PAGE" | "MATCHES";
 
 const props = defineProps<{
@@ -107,8 +108,18 @@ interface DisplayEventItem {
   segments: TextSegment[];
   /** 预计算的首尾/纯空白标记。 */
   edgeWhitespace: boolean;
-  /** 预计算的矩形度量，供 IMAGE 事件展示。 */
+  /** 预计算的矩形度量，供 IMAGE / LINE 事件展示。 */
   metrics: { x: number; y: number; width: number; height: number };
+  /** 预计算的线条摘要，供 LINE 事件展示。 */
+  line?: {
+    count: number;
+    closed: boolean;
+    stroke: boolean;
+    fill: boolean;
+    lineWidth: number | null;
+    truncated: boolean;
+    first?: readonly [number, number, number, number];
+  };
 }
 
 function toDisplayItem(
@@ -126,7 +137,19 @@ function toDisplayItem(
     matched,
     segments: event.type === "TEXT" ? splitHighlightSegments(text, keyword) : [],
     edgeWhitespace: event.type === "TEXT" ? hasEdgeWhitespace(text) : false,
-    metrics: event.type === "IMAGE" ? rectMetrics(event.rect) : { x: 0, y: 0, width: 0, height: 0 },
+    metrics: event.type === "TEXT" ? { x: 0, y: 0, width: 0, height: 0 } : rectMetrics(event.rect),
+    line:
+      event.type === "LINE"
+        ? {
+            count: event.segments.length,
+            closed: event.closed,
+            stroke: event.stroke,
+            fill: event.fill,
+            lineWidth: event.lineWidth,
+            truncated: event.segmentsTruncated,
+            first: event.segments[0],
+          }
+        : undefined,
   };
 }
 
@@ -134,7 +157,7 @@ const displayedEvents = computed<DisplayEventItem[]>(() => {
   const keyword = props.keyword;
   if (scope.value === "MATCHES" && keyword && matches.value.length > 0) {
     return matches.value
-      .filter(() => typeFilter.value !== "IMAGE")
+      .filter(() => typeFilter.value === "ALL" || typeFilter.value === "TEXT")
       .map((match) => toDisplayItem(match.key, match.pageNumber, match.event, true, keyword));
   }
 
@@ -160,15 +183,22 @@ const currentPageCounts = computed(() => {
   const events = currentPage.value?.events ?? [];
   let text = 0;
   let image = 0;
+  let line = 0;
   for (const event of events) {
     if (event.type === "TEXT") text += 1;
-    else image += 1;
+    else if (event.type === "IMAGE") image += 1;
+    else line += 1;
   }
-  return { total: events.length, text, image };
+  return { total: events.length, text, image, line };
 });
 
 function formatNumber(value: number) {
   return Number.isFinite(value) ? value.toFixed(2) : "0.00";
+}
+
+function linePaintLabel(event: { stroke: boolean; fill: boolean }) {
+  if (event.stroke && event.fill) return "描边 + 填充";
+  return event.stroke ? "描边" : "填充";
 }
 
 function formatByteLength(bytes: number) {
@@ -301,7 +331,7 @@ async function copyText(value: string, successMessage: string) {
       >
         <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700" />
         <span>
-          渲染事件超过单文档上限，仅展示前 {{ stream.totalEvents.toLocaleString() }} 条事件。
+          渲染事件或线条段超过单文档上限，仅展示前 {{ stream.totalEvents.toLocaleString() }} 条事件。
         </span>
       </div>
 
@@ -509,6 +539,16 @@ async function copyText(value: string, successMessage: string) {
                 <ImageIcon class="size-3" />
                 图片
               </Button>
+              <Button
+                type="button"
+                size="xs"
+                class="rounded-sm"
+                :variant="typeFilter === 'LINE' ? 'default' : 'outline'"
+                @click="typeFilter = 'LINE'"
+              >
+                <Minus class="size-3" />
+                线条
+              </Button>
             </div>
 
             <div
@@ -542,8 +582,8 @@ async function copyText(value: string, successMessage: string) {
             </template>
             <template v-else>
               第 {{ pageNumber }} 页 · 共 {{ currentPageCounts.total }} 条（文本
-              {{ currentPageCounts.text }} / 图片 {{ currentPageCounts.image }}）· 当前显示
-              {{ displayedEvents.length }} 条
+              {{ currentPageCounts.text }} / 图片 {{ currentPageCounts.image }} / 线条
+              {{ currentPageCounts.line }}）· 当前显示 {{ displayedEvents.length }} 条
             </template>
           </p>
 
@@ -573,11 +613,15 @@ async function copyText(value: string, successMessage: string) {
                   item.key === selectedKey
                     ? item.event.type === 'IMAGE'
                       ? 'border-cyan-600 bg-cyan-50/75'
-                      : 'border-amber-600 bg-amber-50/80'
+                      : item.event.type === 'LINE'
+                        ? 'border-violet-600 bg-violet-50/75'
+                        : 'border-amber-600 bg-amber-50/80'
                     : item.key === hoveredKey
                       ? item.event.type === 'IMAGE'
                         ? 'border-cyan-500/80 bg-cyan-50/45'
-                        : 'border-amber-500/80 bg-amber-50/55'
+                        : item.event.type === 'LINE'
+                          ? 'border-violet-500/80 bg-violet-50/45'
+                          : 'border-amber-500/80 bg-amber-50/55'
                       : item.matched
                         ? 'border-amber-400/75 bg-amber-50/35 hover:bg-amber-50/60'
                         : 'border-black/[0.08] bg-card hover:bg-background'
@@ -600,7 +644,9 @@ async function copyText(value: string, successMessage: string) {
                       :class="
                         item.event.type === 'TEXT'
                           ? 'bg-amber-100/85 text-amber-900'
-                          : 'bg-cyan-100/85 text-cyan-900'
+                          : item.event.type === 'LINE'
+                            ? 'bg-violet-100/85 text-violet-900'
+                            : 'bg-cyan-100/85 text-cyan-900'
                       "
                     >
                       {{ item.event.type }}
@@ -624,6 +670,12 @@ async function copyText(value: string, successMessage: string) {
                     class="text-[10px] text-muted-foreground"
                   >
                     {{ item.event.inline ? "内联图片" : (item.event.resourceName ?? "图片资源") }}
+                  </span>
+                  <span
+                    v-else-if="item.event.type === 'LINE'"
+                    class="text-[10px] text-muted-foreground"
+                  >
+                    {{ item.line?.count ?? 0 }} 段
                   </span>
                 </div>
 
@@ -660,6 +712,43 @@ async function copyText(value: string, successMessage: string) {
                       class="rounded-[5px] bg-background px-1.5 py-0.5 font-sans text-[10px] text-amber-800"
                     >
                       含首尾/纯空白
+                    </span>
+                  </div>
+                </template>
+
+                <template v-else-if="item.event.type === 'LINE'">
+                  <div
+                    class="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-[5px] bg-background px-2 py-1 font-mono text-[11px] tabular-nums text-foreground"
+                  >
+                    <span>{{ item.event.segments.length }} 段</span>
+                    <span class="text-muted-foreground">·</span>
+                    <span>{{ linePaintLabel(item.event) }}</span>
+                    <template v-if="item.event.closed">
+                      <span class="text-muted-foreground">·</span>
+                      <span>闭合</span>
+                    </template>
+                    <template v-if="item.event.lineWidth !== null">
+                      <span class="text-muted-foreground">·</span>
+                      <span>线宽 {{ formatNumber(item.event.lineWidth) }}</span>
+                    </template>
+                    <span v-if="item.event.segmentsTruncated" class="text-amber-800"
+                      >· 线段已截断</span
+                    >
+                  </div>
+                  <div
+                    class="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] tabular-nums text-muted-foreground"
+                  >
+                    <span>
+                      x={{ formatNumber(item.metrics.x) }}, y={{ formatNumber(item.metrics.y) }},
+                      w={{ formatNumber(item.metrics.width) }}, h={{
+                        formatNumber(item.metrics.height)
+                      }}
+                    </span>
+                    <span v-if="item.line?.first">
+                      ({{ formatNumber(item.line.first[0]) }},
+                      {{ formatNumber(item.line.first[1]) }}) → ({{
+                        formatNumber(item.line.first[2])
+                      }}, {{ formatNumber(item.line.first[3]) }})
                     </span>
                   </div>
                 </template>

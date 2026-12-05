@@ -92,7 +92,7 @@ export function formatBaselinePosition(match: KeywordMatch): string {
 
 /**
  * 根据 PDF 坐标系下的点击/悬停位置，命中当前页最贴合的渲染事件。
- * 优先级：严格命中优先于容差命中 -> TEXT 优先于 IMAGE -> 包围盒面积更小 -> 后绘制（index 更大）。
+ * 优先级：严格命中优先于容差命中 -> TEXT 优先于 LINE 优先于 IMAGE -> 包围盒面积更小 -> 后绘制（index 更大）。
  */
 export function hitTestStreamEvent(
   events: readonly StreamEvent[],
@@ -103,7 +103,7 @@ export function hitTestStreamEvent(
   if (!Number.isFinite(x) || !Number.isFinite(y) || events.length === 0) return undefined;
 
   let best:
-    | { event: StreamEvent; exact: boolean; isText: boolean; area: number; index: number }
+    | { event: StreamEvent; exact: boolean; priority: number; area: number; index: number }
     | undefined;
 
   for (const event of events) {
@@ -123,9 +123,14 @@ export function hitTestStreamEvent(
     }
 
     const exact = x >= minX && x <= maxX && y >= minY && y <= maxY;
-    const isText = event.type === "TEXT";
     const area = Math.max(0, maxX - minX) * Math.max(0, maxY - minY);
-    const candidate = { event, exact, isText, area, index: event.index };
+    const candidate = {
+      event,
+      exact,
+      priority: eventPriority(event.type),
+      area,
+      index: event.index,
+    };
 
     if (!best || isBetterHit(candidate, best)) {
       best = candidate;
@@ -135,12 +140,18 @@ export function hitTestStreamEvent(
   return best?.event;
 }
 
+function eventPriority(type: StreamEvent["type"]): number {
+  if (type === "TEXT") return 0;
+  if (type === "LINE") return 1;
+  return 2;
+}
+
 function isBetterHit(
-  a: { exact: boolean; isText: boolean; area: number; index: number },
-  b: { exact: boolean; isText: boolean; area: number; index: number },
+  a: { exact: boolean; priority: number; area: number; index: number },
+  b: { exact: boolean; priority: number; area: number; index: number },
 ): boolean {
   if (a.exact !== b.exact) return a.exact;
-  if (a.isText !== b.isText) return a.isText;
+  if (a.priority !== b.priority) return a.priority < b.priority;
   if (Math.abs(a.area - b.area) > 1e-3) return a.area < b.area;
   return a.index > b.index;
 }

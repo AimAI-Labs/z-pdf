@@ -99,6 +99,60 @@ class PdfContentStreamExtractorTest {
     }
 
     @Test
+    void extractsStrokeAndFilledLineEventsWithPageCoordinates() throws IOException {
+        Path pdf = tempDir.resolve("sample-lines.pdf");
+        try (var document = new PdfDocument(new PdfWriter(pdf.toFile()))) {
+            var page = document.addNewPage(PageSize.A4);
+            new PdfCanvas(page)
+                    .setLineWidth(0.5f)
+                    .moveTo(50f, 700f)
+                    .lineTo(250f, 700f)
+                    .stroke()
+                    .moveTo(50f, 680f)
+                    .lineTo(50f, 500f)
+                    .lineTo(200f, 500f)
+                    .stroke()
+                    .rectangle(300f, 400f, 100f, 50f)
+                    .stroke();
+        }
+
+        var result = new PdfContentStreamExtractor(newInspection()).extract(pdf);
+
+        var lineEvents = result.pages().getFirst().events().stream()
+                .filter(PdfContentStreamExtractor.LineEvent.class::isInstance)
+                .map(PdfContentStreamExtractor.LineEvent.class::cast)
+                .toList();
+        assertThat(lineEvents).hasSize(3);
+
+        var horizontal = lineEvents.get(0);
+        assertThat(horizontal.type()).isEqualTo("LINE");
+        assertThat(horizontal.baseline()).isNull();
+        assertThat(horizontal.stroke()).isTrue();
+        assertThat(horizontal.fill()).isFalse();
+        assertThat(horizontal.lineWidth()).isCloseTo(0.5f, within(0.01f));
+        assertThat(horizontal.closed()).isFalse();
+        assertThat(horizontal.segments()).hasSize(1);
+        assertThat(horizontal.segments().getFirst())
+                .containsExactly(50f, 700f, 250f, 700f);
+        assertThat(horizontal.rect().get(0)).isCloseTo(50f, within(0.1f));
+        assertThat(horizontal.rect().get(1)).isCloseTo(700f, within(0.1f));
+        assertThat(horizontal.rect().get(2)).isCloseTo(250f, within(0.1f));
+        assertThat(horizontal.rect().get(3)).isCloseTo(700f, within(0.1f));
+
+        var polyline = lineEvents.get(1);
+        assertThat(polyline.segments()).hasSize(2);
+
+        var rectangle = lineEvents.get(2);
+        assertThat(rectangle.closed()).isTrue();
+        assertThat(rectangle.segments()).hasSize(4);
+        assertThat(rectangle.rect().get(0)).isCloseTo(300f, within(0.1f));
+        assertThat(rectangle.rect().get(1)).isCloseTo(400f, within(0.1f));
+        assertThat(rectangle.rect().get(2)).isCloseTo(400f, within(0.1f));
+        assertThat(rectangle.rect().get(3)).isCloseTo(450f, within(0.1f));
+        assertThat(result.eventsTruncated()).isFalse();
+    }
+
+    @Test
     void escapesNonPrintableBinaryBytesInRawContentStream() {
         byte[] raw = new byte[] { 'B', 'T', '\n', '\t', 0x00, 0x1B, (byte) 0xFF, ' ', 'E', 'T' };
 

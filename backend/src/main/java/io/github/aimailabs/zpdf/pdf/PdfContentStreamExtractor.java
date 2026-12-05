@@ -7,9 +7,13 @@ import java.util.List;
 import java.util.Set;
 
 import com.itextpdf.kernel.font.PdfFont;
+import com.itextpdf.kernel.geom.IShape;
+import com.itextpdf.kernel.geom.Line;
 import com.itextpdf.kernel.geom.LineSegment;
 import com.itextpdf.kernel.geom.Matrix;
+import com.itextpdf.kernel.geom.Point;
 import com.itextpdf.kernel.geom.Rectangle;
+import com.itextpdf.kernel.geom.Subpath;
 import com.itextpdf.kernel.geom.Vector;
 import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfNumber;
@@ -18,6 +22,7 @@ import com.itextpdf.kernel.pdf.canvas.parser.EventType;
 import com.itextpdf.kernel.pdf.canvas.parser.PdfCanvasProcessor;
 import com.itextpdf.kernel.pdf.canvas.parser.data.IEventData;
 import com.itextpdf.kernel.pdf.canvas.parser.data.ImageRenderInfo;
+import com.itextpdf.kernel.pdf.canvas.parser.data.PathRenderInfo;
 import com.itextpdf.kernel.pdf.canvas.parser.data.TextRenderInfo;
 import com.itextpdf.kernel.pdf.canvas.parser.listener.IEventListener;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,30 +36,43 @@ public class PdfContentStreamExtractor {
     static final int DEFAULT_MAX_TOTAL_EVENTS = 20_000;
     static final int DEFAULT_MAX_PAGE_RAW_BYTES = 64 * 1024;
     static final int DEFAULT_MAX_TOTAL_RAW_BYTES = 512 * 1024;
+    static final int DEFAULT_MAX_TOTAL_SEGMENTS = 100_000;
+    private static final int MAX_SEGMENTS_PER_PATH = 256;
+    private static final float MIN_FILLED_LINE_THICKNESS = 2.5f;
+    private static final float MIN_SEGMENT_LENGTH = 0.01f;
 
     private static final Set<EventType> SUPPORTED_EVENTS = EnumSet.of(
             EventType.RENDER_TEXT,
-            EventType.RENDER_IMAGE);
+            EventType.RENDER_IMAGE,
+            EventType.RENDER_PATH);
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
     private final PdfInspection inspection;
     private final int maxTotalEvents;
     private final int maxPageRawBytes;
     private final int maxTotalRawBytes;
+    private final int maxTotalSegments;
 
     @Autowired
     public PdfContentStreamExtractor(PdfInspection inspection) {
-        this(inspection, DEFAULT_MAX_TOTAL_EVENTS, DEFAULT_MAX_PAGE_RAW_BYTES, DEFAULT_MAX_TOTAL_RAW_BYTES);
+        this(inspection, DEFAULT_MAX_TOTAL_EVENTS, DEFAULT_MAX_PAGE_RAW_BYTES, DEFAULT_MAX_TOTAL_RAW_BYTES,
+                DEFAULT_MAX_TOTAL_SEGMENTS);
     }
 
     PdfContentStreamExtractor(PdfInspection inspection, int maxTotalEvents, int maxPageRawBytes, int maxTotalRawBytes) {
-        if (maxTotalEvents < 1 || maxPageRawBytes < 1 || maxTotalRawBytes < 1) {
+        this(inspection, maxTotalEvents, maxPageRawBytes, maxTotalRawBytes, DEFAULT_MAX_TOTAL_SEGMENTS);
+    }
+
+    PdfContentStreamExtractor(PdfInspection inspection, int maxTotalEvents, int maxPageRawBytes, int maxTotalRawBytes,
+            int maxTotalSegments) {
+        if (maxTotalEvents < 1 || maxPageRawBytes < 1 || maxTotalRawBytes < 1 || maxTotalSegments < 1) {
             throw new IllegalArgumentException("Stream extraction limits must be positive");
         }
         this.inspection = inspection;
         this.maxTotalEvents = maxTotalEvents;
         this.maxPageRawBytes = maxPageRawBytes;
         this.maxTotalRawBytes = maxTotalRawBytes;
+        this.maxTotalSegments = maxTotalSegments;
     }
 
     public Extraction extract(Path path) {
@@ -64,6 +82,7 @@ public class PdfContentStreamExtractor {
             int totalEvents = 0;
             boolean eventsTruncated = false;
             int remainingRawBytes = maxTotalRawBytes;
+            int remainingSegments = maxTotalSegments;
 
             for (int pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
                 checkDeadline.run();
@@ -72,10 +91,12 @@ public class PdfContentStreamExtractor {
 
                 List<StreamEvent> pageEvents = new ArrayList<>();
                 if (!eventsTruncated) {
-                    var collector = new PageEventCollector(maxTotalEvents - totalEvents, checkDeadline);
+                    var collector = new PageEventCollector(
+                            maxTotalEvents - totalEvents, remainingSegments, checkDeadline);
                     new PdfCanvasProcessor(collector).processPageContent(page);
                     pageEvents = collector.events();
                     totalEvents += pageEvents.size();
+                    remainingSegments -= collector.segmentCount();
                     if (collector.truncated()) {
                         eventsTruncated = true;
                     }
@@ -258,13 +279,16 @@ public class PdfContentStreamExtractor {
 
     private static final class PageEventCollector implements IEventListener {
         private final int remainingLimit;
+        private final int segmentBudget;
         private final Runnable checkDeadline;
         private final List<StreamEvent> events = new ArrayList<>();
         private boolean truncated;
         private int seenCount;
+        private int segmentsUsed;
 
-        private PageEventCollector(int remainingLimit, Runnable checkDeadline) {
+        private PageEventCollector(int remainingLimit, int segmentBudget, Runnable checkDeadline) {
             this.remainingLimit = remainingLimit;
+            this.segmentBudget = segmentBudget;
             this.checkDeadline = checkDeadline;
         }
 
@@ -277,7 +301,6 @@ public class PdfContentStreamExtractor {
                 truncated = true;
                 return;
             }
-            int index = events.size();
             if (type == EventType.RENDER_TEXT && data instanceof TextRenderInfo textInfo) {
                 String text = textInfo.getText();
                 if (text == null) {
@@ -287,7 +310,7 @@ public class PdfContentStreamExtractor {
                         textInfo.getBaseline() == null ? null : textInfo.getBaseline().getBoundingRectangle());
                 List<Float> rect = toTextRect(textInfo, baseline);
                 events.add(new TextEvent(
-                        index,
+                        events.size(),
                         "TEXT",
                         text,
                         baseline,
@@ -298,7 +321,7 @@ public class PdfContentStreamExtractor {
                 PdfName resourceName = imageInfo.getImageResourceName();
                 Integer[] pixels = safeImagePixels(imageInfo);
                 events.add(new ImageEvent(
-                        index,
+                        events.size(),
                         "IMAGE",
                         resourceName == null ? null : resourceName.getValue(),
                         imageInfo.isInline(),
@@ -306,6 +329,114 @@ public class PdfContentStreamExtractor {
                         toImageRect(imageInfo.getImageCtm()),
                         pixels[0],
                         pixels[1]));
+            } else if (type == EventType.RENDER_PATH && data instanceof PathRenderInfo pathInfo
+                    && pathInfo.getOperation() != PathRenderInfo.NO_OP) {
+                LineEvent lineEvent = toLineEvent(events.size(), pathInfo);
+                if (lineEvent != null) {
+                    events.add(lineEvent);
+                }
+            }
+        }
+
+        private LineEvent toLineEvent(int index, PathRenderInfo info) {
+            if (info.getPath() == null || info.getPath().isEmpty()) {
+                return null;
+            }
+            com.itextpdf.kernel.geom.Path path = new com.itextpdf.kernel.geom.Path(info.getPath());
+            boolean closed = false;
+            for (Subpath subpath : path.getSubpaths()) {
+                if (subpath.isClosed()) {
+                    closed = true;
+                    break;
+                }
+            }
+            path.replaceCloseWithLine();
+
+            Matrix ctm = info.getCtm();
+            List<List<Float>> segments = new ArrayList<>();
+            float minX = Float.POSITIVE_INFINITY;
+            float minY = Float.POSITIVE_INFINITY;
+            float maxX = Float.NEGATIVE_INFINITY;
+            float maxY = Float.NEGATIVE_INFINITY;
+            boolean segmentsTruncated = false;
+
+            search:
+            for (Subpath subpath : path.getSubpaths()) {
+                for (IShape shape : subpath.getSegments()) {
+                    if (!(shape instanceof Line line)) {
+                        continue;
+                    }
+                    List<Point> points = line.getBasePoints();
+                    if (points.size() < 2) {
+                        continue;
+                    }
+                    Vector start = transformPoint(points.get(0), ctm);
+                    Vector end = transformPoint(points.get(1), ctm);
+                    float x1 = start.get(Vector.I1);
+                    float y1 = start.get(Vector.I2);
+                    float x2 = end.get(Vector.I1);
+                    float y2 = end.get(Vector.I2);
+                    if (!Float.isFinite(x1) || !Float.isFinite(y1) || !Float.isFinite(x2)
+                            || !Float.isFinite(y2)) {
+                        continue;
+                    }
+                    if (Math.abs(x2 - x1) < MIN_SEGMENT_LENGTH && Math.abs(y2 - y1) < MIN_SEGMENT_LENGTH) {
+                        continue;
+                    }
+                    if (segments.size() >= MAX_SEGMENTS_PER_PATH
+                            || segmentsUsed + segments.size() >= segmentBudget) {
+                        segmentsTruncated = true;
+                        if (segmentsUsed + segments.size() >= segmentBudget) {
+                            truncated = true;
+                        }
+                        break search;
+                    }
+                    segments.add(List.of(finiteOrZero(x1), finiteOrZero(y1), finiteOrZero(x2), finiteOrZero(y2)));
+                    minX = Math.min(minX, Math.min(x1, x2));
+                    minY = Math.min(minY, Math.min(y1, y2));
+                    maxX = Math.max(maxX, Math.max(x1, x2));
+                    maxY = Math.max(maxY, Math.max(y1, y2));
+                }
+            }
+
+            if (segments.isEmpty()) {
+                return null;
+            }
+
+            boolean stroke = (info.getOperation() & PathRenderInfo.STROKE) != 0;
+            boolean fill = (info.getOperation() & PathRenderInfo.FILL) != 0;
+            Float lineWidth = safeLineWidth(info);
+            float thickness = Math.min(maxX - minX, maxY - minY);
+            float thinLimit = Math.max(MIN_FILLED_LINE_THICKNESS, lineWidth == null ? 0f : lineWidth);
+            if (!stroke && fill && thickness > thinLimit) {
+                return null;
+            }
+
+            segmentsUsed += segments.size();
+            return new LineEvent(
+                    index,
+                    "LINE",
+                    null,
+                    List.of(finiteOrZero(minX), finiteOrZero(minY), finiteOrZero(maxX), finiteOrZero(maxY)),
+                    List.copyOf(segments),
+                    closed,
+                    stroke,
+                    fill,
+                    lineWidth,
+                    segmentsTruncated);
+        }
+
+        private static Vector transformPoint(Point point, Matrix ctm) {
+            Vector vector = new Vector((float) point.getX(), (float) point.getY(), 1f);
+            return ctm == null ? vector : vector.cross(ctm);
+        }
+
+        private static Float safeLineWidth(PathRenderInfo info) {
+            try {
+                float width = info.getLineWidth();
+                return Float.isFinite(width) ? width : null;
+            } catch (RuntimeException ignored) {
+                return null;
             }
         }
 
@@ -321,6 +452,10 @@ public class PdfContentStreamExtractor {
         boolean truncated() {
             return truncated;
         }
+
+        int segmentCount() {
+            return segmentsUsed;
+        }
     }
 
     private record RawStreamSlice(String content, Integer originalByteLength, boolean truncated, int consumedBytes) {
@@ -329,7 +464,7 @@ public class PdfContentStreamExtractor {
     public record Baseline(float x, float y, float width, float height) {
     }
 
-    public sealed interface StreamEvent permits TextEvent, ImageEvent {
+    public sealed interface StreamEvent permits TextEvent, ImageEvent, LineEvent {
         int index();
 
         String type();
@@ -345,6 +480,11 @@ public class PdfContentStreamExtractor {
 
     public record ImageEvent(int index, String type, String resourceName, boolean inline, Baseline baseline,
             List<Float> rect, Integer pixelWidth, Integer pixelHeight) implements StreamEvent {
+    }
+
+    public record LineEvent(int index, String type, Baseline baseline, List<Float> rect,
+            List<List<Float>> segments, boolean closed, boolean stroke, boolean fill, Float lineWidth,
+            boolean segmentsTruncated) implements StreamEvent {
     }
 
     public record PageStream(int pageNumber, float width, float height, List<StreamEvent> events,
