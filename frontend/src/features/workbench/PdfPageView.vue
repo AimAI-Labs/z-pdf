@@ -31,6 +31,7 @@ const props = defineProps<{
   streamEvents?: readonly StreamEvent[];
   streamSyncEnabled?: boolean;
   streamScrollToken?: number;
+  streamFlashToken?: number;
   xfaTarget?: { elementId: string; token: number };
 }>();
 
@@ -69,6 +70,8 @@ const GUIDE_GUTTER = 30;
 const GUIDE_BAND = 20;
 let lastHoveredStreamIndex: number | undefined;
 let pendingStreamScrollToken = 0;
+let pendingStreamFlashToken = 0;
+let streamFlashAnimation: Animation | undefined;
 let scrolledXfaToken = 0;
 let xfaFieldMap = new Map<string, XfaCanvasFieldInfo>();
 
@@ -353,6 +356,48 @@ watch(
   },
   { flush: "post" },
 );
+
+watch(
+  () => props.streamFlashToken,
+  (token) => {
+    if (token) pendingStreamFlashToken = token;
+  },
+);
+
+watch(
+  [() => props.streamFlashToken, pageReady, streamBox],
+  async ([token, ready, box]) => {
+    if (!token || token !== pendingStreamFlashToken || !ready || !box) return;
+    pendingStreamFlashToken = 0;
+    await nextTick();
+    flashStreamHighlight();
+  },
+  { flush: "post" },
+);
+
+function flashStreamHighlight() {
+  const el = streamHighlightEl.value;
+  if (!el) return;
+  if (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    return;
+  }
+  streamFlashAnimation?.cancel();
+  streamFlashAnimation = el.animate(
+    [
+      { opacity: 1 },
+      { opacity: 0.15 },
+      { opacity: 1 },
+      { opacity: 0.15 },
+      { opacity: 1 },
+      { opacity: 0.15 },
+      { opacity: 1 },
+    ],
+    { duration: 900, easing: "ease-in-out" },
+  );
+}
 
 function streamTone(kind: StreamHighlight["kind"]): "image" | "line" | "text" {
   if (kind === "TEXT") return "text";

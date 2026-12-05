@@ -159,6 +159,7 @@ const activeStreamItem = shallowRef<StreamHighlight & { key: string }>();
 const hoveredStreamItem = shallowRef<StreamHighlight & { key: string }>();
 const streamRevealToken = ref(0);
 const streamScrollToken = ref(0);
+const streamFlashToken = ref(0);
 const confirmation = shallowRef<{
   title: string;
   description: string;
@@ -633,6 +634,7 @@ function handleSelectStreamEvent(payload: StreamHighlight & { eventIndex: number
   };
   page.value = payload.pageNumber;
   streamScrollToken.value += 1;
+  streamFlashToken.value += 1;
 }
 
 function handlePreviewSelectStreamEvent(payload: StreamHighlight & { eventIndex: number }) {
@@ -1233,6 +1235,7 @@ onBeforeUnmount(() => {
           :stream-pages="streamSyncEnabled ? currentStream?.pages : undefined"
           :stream-sync-enabled="streamSyncEnabled"
           :stream-scroll-token="streamScrollToken"
+          :stream-flash-token="streamFlashToken"
           :xfa-target="xfaActive ? locatedXfa?.field : undefined"
           @loaded="handlePreviewLoaded"
           @placement="signaturePlacement = $event"

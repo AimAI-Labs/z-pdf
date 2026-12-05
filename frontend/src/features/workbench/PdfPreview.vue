@@ -73,6 +73,7 @@ const props = defineProps<{
   streamPages?: readonly StreamPage[];
   streamSyncEnabled?: boolean;
   streamScrollToken?: number;
+  streamFlashToken?: number;
   xfaTarget?: XfaPageField & { token: number };
 }>();
 const emit = defineEmits<{
@@ -920,6 +921,7 @@ function updateZoom(value: unknown) {
                 :stream-events="streamEventsByPage.get(num)"
                 :stream-sync-enabled="streamSyncEnabled"
                 :stream-scroll-token="streamHighlight?.pageNumber === num ? streamScrollToken : 0"
+                :stream-flash-token="streamHighlight?.pageNumber === num ? streamFlashToken : 0"
                 :xfa-target="xfaTarget?.pageNumber === num ? xfaTarget : undefined"
                 @viewport="handlePageViewport"
                 @field="emit('field', $event)"
