@@ -61,6 +61,9 @@ const props = defineProps<{
   pageNumber: number;
   pageCount?: number;
   pdfFormat?: PdfFormat;
+  inspected?: boolean;
+  hasSignature?: boolean;
+  editable?: boolean;
   markers?: readonly PageMarker[];
   activeField?: string | null;
   placement?: SignaturePlacement;
@@ -103,6 +106,8 @@ defineExpose({ locateXfaField });
 const loadError = ref("");
 const xfaFallback = ref(false);
 const hasAcroForm = ref(false);
+const hasXfa = ref(false);
+const pdfVersion = ref("");
 const picking = ref(false);
 const firstCorner = shallowRef<{ pageNumber: number; coords: readonly [number, number] }>();
 const showGuides = ref(true);
@@ -246,6 +251,8 @@ watch(
     loadError.value = "";
     xfaFallback.value = false;
     hasAcroForm.value = false;
+    hasXfa.value = false;
+    pdfVersion.value = "";
     visiblePages.value = new Set();
     pageStates.value = new Map();
     fallbackSize.value = undefined;
@@ -292,21 +299,24 @@ watch(
         if (!cancelled) {
           xfaFallback.value = fallback;
           pdfDocument.value = loaded;
-          if (!loaded.isPureXfa && !fallback) {
-            void loaded
-              .getMetadata()
-              .then((meta) => {
-                if (cancelled) return;
-                hasAcroForm.value = Boolean(meta?.info?.IsAcroFormPresent);
-                if (import.meta.env.DEV && meta?.info?.IsXFAPresent) {
-                  console.info("[PdfPreview] XFA document rendered as built-in pages", {
-                    isAcroFormPresent: Boolean(meta.info.IsAcroFormPresent),
-                    isPureXfa: loaded.isPureXfa,
-                  });
-                }
-              })
-              .catch(() => undefined);
-          }
+          void loaded
+            .getMetadata()
+            .then((meta) => {
+              if (cancelled) return;
+              hasAcroForm.value = Boolean(meta?.info?.IsAcroFormPresent);
+              hasXfa.value = Boolean(meta?.info?.IsXFAPresent);
+              pdfVersion.value =
+                typeof meta?.info?.PDFFormatVersion === "string"
+                  ? meta.info.PDFFormatVersion.trim()
+                  : "";
+              if (import.meta.env.DEV && !loaded.isPureXfa && !fallback && meta?.info?.IsXFAPresent) {
+                console.info("[PdfPreview] XFA document rendered as built-in pages", {
+                  isAcroFormPresent: Boolean(meta.info.IsAcroFormPresent),
+                  isPureXfa: loaded.isPureXfa,
+                });
+              }
+            })
+            .catch(() => undefined);
           emit("loaded", snapshotKey, loaded.numPages, loaded.isPureXfa);
           if (props.pageNumber > 1) {
             void nextTick(() => scrollToPage(props.pageNumber));
@@ -344,38 +354,93 @@ onBeforeUnmount(() => {
 });
 
 const resolvedPageCount = computed(() => pdfDocument.value?.numPages ?? props.pageCount ?? 0);
-const xfaNotice = computed<{
+const pdfTypeNotice = computed<{
   tone: InfoNoticeTone;
   title: string;
   description: string;
 } | null>(() => {
   const doc = pdfDocument.value;
   if (!doc || loadError.value) return null;
+  const versionSuffix = pdfVersion.value ? ` · PDF ${pdfVersion.value}` : "";
   if (doc.isPureXfa) {
-    return { tone: "info", title: "动态 XFA 表单", description: "只读预览" };
+    return {
+      tone: "info",
+      title: `动态 XFA 表单${versionSuffix}`,
+      description: "由 XFA 模板与数据动态生成页面（只读预览）。",
+    };
   }
   if (xfaFallback.value) {
     return {
       tone: "warn",
-      title: "动态 XFA 版式无法渲染",
-      description: "当前显示 PDF 内置页面（只读）。",
+      title: `动态 XFA 表单（已降级）${versionSuffix}`,
+      description: "动态版式无法渲染，当前显示 PDF 内置页面（只读）。",
     };
   }
-  if (props.pdfFormat === "HYBRID_XFA" || (props.pdfFormat === "XFA" && hasAcroForm.value)) {
+  if (
+    props.pdfFormat === "HYBRID_XFA" ||
+    (props.pdfFormat === "XFA" && hasAcroForm.value) ||
+    (!props.pdfFormat && hasXfa.value && hasAcroForm.value)
+  ) {
     return {
       tone: "neutral",
-      title: "混合 XFA 表单",
-      description: "当前显示 PDF 内置页面（只读）。",
+      title: `混合 XFA 表单${versionSuffix}`,
+      description: "同时包含 XFA 数据流与 AcroForm 控件，当前显示 PDF 内置页面（只读）。",
     };
   }
-  if (props.pdfFormat === "XFA") {
+  if (props.pdfFormat === "XFA" || (!props.pdfFormat && hasXfa.value)) {
     return {
       tone: "neutral",
-      title: "XFA 表单",
-      description: "未启用动态版式（静态 XFA 或版式不受支持），当前显示 PDF 内置页面（只读）。",
+      title: `静态 XFA 表单${versionSuffix}`,
+      description: "未启用动态版式，当前显示 PDF 内置页面（只读）。",
     };
   }
-  return null;
+  if (props.pdfFormat === "ACROFORM" || (!props.pdfFormat && hasAcroForm.value)) {
+    if (props.hasSignature) {
+      return {
+        tone: "warn",
+        title: `AcroForm 表单（含数字签名）${versionSuffix}`,
+        description: "检测到数字签名，表单字段为只读。",
+      };
+    }
+    if (!props.inspected) {
+      return {
+        tone: "neutral",
+        title: `AcroForm 表单（本地预览）${versionSuffix}`,
+        description: "检测到 AcroForm 表单控件，解析后可查看与编辑字段。",
+      };
+    }
+    if (props.editable) {
+      return {
+        tone: "info",
+        title: `AcroForm 表单${versionSuffix}`,
+        description: "标准交互式表单 PDF，支持字段编辑与签章。",
+      };
+    }
+    return {
+      tone: "neutral",
+      title: `AcroForm 表单（只读）${versionSuffix}`,
+      description: "包含 AcroForm 表单字段，当前文档为只读状态。",
+    };
+  }
+  if (props.hasSignature) {
+    return {
+      tone: "warn",
+      title: `普通 PDF（含数字签名）${versionSuffix}`,
+      description: "无表单字段，文档包含数字签名，支持验签与内容流查看。",
+    };
+  }
+  if (!props.inspected) {
+    return {
+      tone: "neutral",
+      title: `普通 PDF（本地预览）${versionSuffix}`,
+      description: "仅在浏览器本地渲染，尚未解析服务端结构与签章信息。",
+    };
+  }
+  return {
+    tone: "neutral",
+    title: `普通 PDF${versionSuffix}`,
+    description: "标准文档页面（无表单字段），支持预览、内容流排查与签章。",
+  };
 });
 const pageNumbers = computed(() =>
   Array.from({ length: resolvedPageCount.value }, (_, index) => index + 1),
@@ -731,11 +796,11 @@ function updateZoom(value: unknown) {
     </div>
 
     <InfoNotice
-      v-if="xfaNotice"
+      v-if="pdfTypeNotice"
       variant="banner"
-      :tone="xfaNotice.tone"
-      :title="xfaNotice.title"
-      :description="xfaNotice.description"
+      :tone="pdfTypeNotice.tone"
+      :title="pdfTypeNotice.title"
+      :description="pdfTypeNotice.description"
     />
 
     <div class="preview-body relative flex min-h-0 min-w-0 flex-1 overflow-hidden">

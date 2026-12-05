@@ -35,6 +35,7 @@ export interface PdfDocument {
     info?: {
       IsAcroFormPresent?: boolean;
       IsXFAPresent?: boolean;
+      PDFFormatVersion?: string;
     };
   }>;
 }
