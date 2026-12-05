@@ -45,7 +45,7 @@
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 
-		<!-- iText Core Java 9.8.1：仅引入同版 kernel 与 forms -->
+		<!-- iText Core Java 9.8.1：同版 kernel、forms 与 font-asian（CJK CMap 支持） -->
 		<dependency>
 			<groupId>com.itextpdf</groupId>
 			<artifactId>kernel</artifactId>
@@ -54,6 +54,11 @@
 		<dependency>
 			<groupId>com.itextpdf</groupId>
 			<artifactId>forms</artifactId>
+			<version>${itext.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>com.itextpdf</groupId>
+			<artifactId>font-asian</artifactId>
 			<version>${itext.version}</version>
 		</dependency>
 		<dependency>

@@ -131,6 +131,30 @@ class PdfContentStreamExtractorTest {
         assertThat(page2.contentStream()).isEmpty();
     }
 
+    @Test
+    void extractsChineseTextWithAsianCMapFont() throws IOException {
+        Path pdf = tempDir.resolve("sample-cjk.pdf");
+        try (var document = new PdfDocument(new PdfWriter(pdf.toFile()))) {
+            PdfFont cjkFont = PdfFontFactory.createFont("STSong-Light", "UniGB-UCS2-H");
+            var page = document.addNewPage(PageSize.A4);
+            new PdfCanvas(page)
+                    .beginText()
+                    .setFontAndSize(cjkFont, 12f)
+                    .moveText(72f, 700f)
+                    .showText("中文测试")
+                    .endText();
+        }
+
+        var result = new PdfContentStreamExtractor(newInspection()).extract(pdf);
+
+        var textEvents = result.pages().getFirst().events().stream()
+                .filter(PdfContentStreamExtractor.TextEvent.class::isInstance)
+                .map(PdfContentStreamExtractor.TextEvent.class::cast)
+                .toList();
+        assertThat(textEvents).hasSize(1);
+        assertThat(textEvents.getFirst().text()).isEqualTo("中文测试");
+    }
+
     private Path createTwoPageSamplePdf() throws IOException {
         Path target = tempDir.resolve("sample-stream.pdf");
         try (var document = new PdfDocument(new PdfWriter(target.toFile()))) {

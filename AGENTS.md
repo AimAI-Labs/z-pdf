@@ -5,7 +5,7 @@
 ## 固定基线
 - **单仓库、单 JAR、无数据库、无服务端文件持久化**：不引入 PostgreSQL、Flyway、Redis、消息队列、对象存储或独立前端容器；PDF 文件仅在请求级临时目录中流式处理并在请求结束时立即删除。
 - **前端**：Vue 3.5.47、TypeScript 5.9.3、Vue Router 4.x（Hash 模式）、Vite+ 1.9.0、Reka UI 2.12.0、Tailwind CSS 4.3.5（`@tailwindcss/vite`）+ `tw-animate-css` 1.4.0 + `class-variance-authority` / `clsx` / `tailwind-merge` + `@lucide/vue`（shadcn-vue v4 风格）、Mozilla PDF.js v6.5.438 官方 Release（离线同源加载，不装 `pdfjs-dist`，不走 CDN）。
-- **后端**：Temurin JDK 25、Spring Boot 4.2.0、mvnd 1.0.6（内嵌 Maven 3.9.16，由 mise 固定）、iText Core Java 9.8.1（`kernel` + `forms`）。
+- **后端**：Temurin JDK 25、Spring Boot 4.2.0、mvnd 1.0.6（内嵌 Maven 3.9.16，由 mise 固定）、iText Core Java 9.8.1（`kernel` + `forms` + `font-asian`）。
 
 ## 红线约束
 - 禁止在仓库中提交真实业务 PDF 样本、真实凭据或 `app.env`。
