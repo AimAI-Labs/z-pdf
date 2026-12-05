@@ -47,6 +47,7 @@ app:
     write-enabled: ${APP_WRITE_ENABLED:true}
   signing:
     provider: ${APP_SIGNING_PROVIDER:}
+    trust-store-path: ${APP_SIGNING_TRUST_STORE_PATH:}
   limits:
     max-upload-bytes: 26214400
     max-pages: 150

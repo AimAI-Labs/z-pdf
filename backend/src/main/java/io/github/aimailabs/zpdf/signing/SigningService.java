@@ -23,10 +23,13 @@ public class SigningService {
 
     private final SigningConfiguration configuration;
     private final PdfInspection pdf;
+    private final LocalPdfSignatureVerifier localVerifier;
 
-    public SigningService(SigningConfiguration configuration, PdfInspection pdf) {
+    public SigningService(SigningConfiguration configuration, PdfInspection pdf,
+            LocalPdfSignatureVerifier localVerifier) {
         this.configuration = configuration;
         this.pdf = pdf;
+        this.localVerifier = localVerifier;
     }
 
     public boolean canSign(PdfInspection.Metadata metadata) {
@@ -183,17 +186,21 @@ public class SigningService {
     public VerifyResult verify(PdfTempWorkspace.Captured source, PdfInspection.Metadata metadata, UUID traceId) {
         Instant checkedAt = Instant.now();
         if (!metadata.hasSignature()) {
-            log.debug("pdf_verify result=UNSIGNED traceId={} pages={}", traceId, metadata.pageCount());
-            return new VerifyResult(source.sha256(), metadata.pageCount(), false, VerificationState.UNSIGNED, checkedAt);
+            log.debug("pdf_verify mode=NONE result=UNSIGNED traceId={} pages={}", traceId, metadata.pageCount());
+            return new VerifyResult(source.sha256(), metadata.pageCount(), false, VerificationState.UNSIGNED,
+                    VerificationMode.NONE, List.of(), checkedAt);
         }
 
         var verifier = configuration.activeVerifier();
         if (verifier == null) {
-            log.debug("pdf_verify result=SIGNATURE_DETECTED reason=VERIFIER_NOT_CONFIGURED traceId={}", traceId);
-            return new VerifyResult(source.sha256(), metadata.pageCount(), true, VerificationState.SIGNATURE_DETECTED,
-                    checkedAt);
+            var local = localVerifier.verify(source.path());
+            log.info("pdf_verify mode=LOCAL result={} signatures={} traceId={}",
+                    local.state(), local.signatures().size(), traceId);
+            return new VerifyResult(source.sha256(), metadata.pageCount(), true, local.state(),
+                    VerificationMode.LOCAL, local.signatures(), checkedAt);
         }
 
+        List<SignatureDetail> details = localVerifier.inspectDetailsSafely(source.path());
         try {
             var verdict = verifier.verifyStandalone(source.path());
             VerificationState state = switch (verdict) {
@@ -202,14 +209,16 @@ public class SigningService {
                 case UNAVAILABLE -> VerificationState.VERIFIER_UNAVAILABLE;
             };
             if (state == VerificationState.REJECTED) {
-                log.warn("pdf_verify result=REJECTED traceId={} verifier={}", traceId, verifier.gatewayKey());
+                log.warn("pdf_verify mode=EXTERNAL result=REJECTED traceId={} verifier={}", traceId,
+                        verifier.gatewayKey());
             }
-            return new VerifyResult(source.sha256(), metadata.pageCount(), true, state, checkedAt);
+            return new VerifyResult(source.sha256(), metadata.pageCount(), true, state,
+                    VerificationMode.EXTERNAL, details, checkedAt);
         } catch (IOException | RuntimeException e) {
             log.warn("Standalone verification error traceId={} type={}", traceId, e.getClass().getSimpleName());
             log.debug("Standalone verification failure detail", e);
             return new VerifyResult(source.sha256(), metadata.pageCount(), true,
-                    VerificationState.VERIFIER_UNAVAILABLE, checkedAt);
+                    VerificationState.VERIFIER_UNAVAILABLE, VerificationMode.EXTERNAL, details, checkedAt);
         }
     }
 
@@ -263,10 +272,43 @@ public class SigningService {
     }
 
     public enum VerificationState {
-        UNSIGNED, SIGNATURE_DETECTED, VERIFIED, REJECTED, VERIFIER_UNAVAILABLE
+        UNSIGNED, SIGNATURE_DETECTED, INTEGRITY_ONLY, VERIFIED, REJECTED, VERIFIER_UNAVAILABLE
     }
 
-    public record VerifyResult(String sha256, int pageCount, boolean hasSignature, VerificationState state,
+    public enum VerificationMode {
+        NONE, LOCAL, EXTERNAL
+    }
+
+    public enum CertificateStatus {
+        TRUSTED, UNTRUSTED, EXPIRED, INVALID
+    }
+
+    public record SignatureDetail(
+            String fieldName,
+            String signerName,
+            String issuerName,
+            Instant signedAt,
+            boolean integrityValid,
+            boolean coversWholeDocument,
+            int revision,
+            int totalRevisions,
+            String digestAlgorithm,
+            String encryptionAlgorithm,
+            String reason,
+            String location,
+            CertificateStatus certificateStatus,
+            Instant certNotBefore,
+            Instant certNotAfter,
+            String failureReason) {
+    }
+
+    public record VerifyResult(
+            String sha256,
+            int pageCount,
+            boolean hasSignature,
+            VerificationState state,
+            VerificationMode mode,
+            List<SignatureDetail> signatures,
             Instant checkedAt) {
     }
 }

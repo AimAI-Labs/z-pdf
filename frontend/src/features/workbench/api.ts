@@ -103,15 +103,41 @@ export interface InspectResult {
 export type VerificationState =
   | "UNSIGNED"
   | "SIGNATURE_DETECTED"
+  | "INTEGRITY_ONLY"
   | "VERIFIED"
   | "REJECTED"
   | "VERIFIER_UNAVAILABLE";
+
+export type VerificationMode = "NONE" | "LOCAL" | "EXTERNAL";
+
+export type CertificateStatus = "TRUSTED" | "UNTRUSTED" | "EXPIRED" | "INVALID";
+
+export interface SignatureDetail {
+  fieldName: string;
+  signerName: string | null;
+  issuerName: string | null;
+  signedAt: string | null;
+  integrityValid: boolean;
+  coversWholeDocument: boolean;
+  revision: number;
+  totalRevisions: number;
+  digestAlgorithm: string | null;
+  encryptionAlgorithm: string | null;
+  reason: string | null;
+  location: string | null;
+  certificateStatus: CertificateStatus;
+  certNotBefore: string | null;
+  certNotAfter: string | null;
+  failureReason: string | null;
+}
 
 export interface VerifyResult {
   sha256: string;
   pageCount: number;
   hasSignature: boolean;
   state: VerificationState;
+  mode: VerificationMode;
+  signatures: SignatureDetail[];
   checkedAt: string;
 }
 
@@ -164,10 +190,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
+// Blob 构造本身会复制数据，无需先在主线程做一次 Uint8Array 全量拷贝。
+// 注意：PDF.js 仍必须传副本（Worker transfer 会 detach 缓冲区），此处仅用于上传。
 function pdfBlob(bytes: Uint8Array) {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return new Blob([copy], { type: "application/pdf" });
+  return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }
 
 function parseFilename(disposition: string | null, fallback: string) {

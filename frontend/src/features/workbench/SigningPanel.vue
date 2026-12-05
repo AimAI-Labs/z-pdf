@@ -18,8 +18,10 @@ import {
   signPdf,
   verifyPdf,
   type BinaryPdfResult,
+  type CertificateStatus,
   type InspectResult,
   type SignaturePlacement,
+  type VerificationMode,
   type VerificationState,
   type VerifyResult,
 } from "./api";
@@ -58,11 +60,37 @@ const canSubmit = computed(
 
 const verificationLabel: Record<VerificationState, { text: string; tone?: "ok" | "warn" }> = {
   UNSIGNED: { text: "未检测到数字签名" },
-  SIGNATURE_DETECTED: { text: "检测到数字签名（未配置独立验签器）", tone: "warn" },
+  SIGNATURE_DETECTED: { text: "检测到签名标记", tone: "warn" },
+  INTEGRITY_ONLY: { text: "签名完整（证书未受信任）", tone: "warn" },
   VERIFIED: { text: "验签通过", tone: "ok" },
   REJECTED: { text: "验签未通过", tone: "warn" },
   VERIFIER_UNAVAILABLE: { text: "验签服务暂不可用", tone: "warn" },
 };
+
+const modeLabel: Record<VerificationMode, string | null> = {
+  NONE: null,
+  LOCAL: "本地密码学验签",
+  EXTERNAL: "外部验签服务",
+};
+
+const certStatusLabel: Record<CertificateStatus, { text: string; tone: "ok" | "warn" }> = {
+  TRUSTED: { text: "证书受信任", tone: "ok" },
+  UNTRUSTED: { text: "证书未受信任", tone: "warn" },
+  EXPIRED: { text: "证书已过期", tone: "warn" },
+  INVALID: { text: "证书无效", tone: "warn" },
+};
+
+const failureReasonLabel: Record<string, string> = {
+  INTEGRITY_FAILED: "摘要或签名值校验失败，文档可能已被篡改。",
+  INVALID_SIGNATURE_DATA: "签名数据格式无效或无法解析。",
+  DOCUMENT_MODIFIED_AFTER_SIGN: "签名后文档存在未受保护的增量修改。",
+};
+
+function formatDateTime(value: string | null) {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+}
 
 watch(
   () => props.snapshotKey,
@@ -197,12 +225,88 @@ onBeforeUnmount(() => {
     <Transition name="fade-soft">
       <div
         v-if="verification"
-        class="grid justify-items-start gap-2 rounded-lg border border-border bg-muted/35 p-3"
+        class="grid gap-2.5 rounded-lg border border-border bg-muted/35 p-3"
         aria-live="polite"
       >
-        <StatusBadge :tone="verificationLabel[verification.state].tone">
-          {{ verificationLabel[verification.state].text }}
-        </StatusBadge>
+        <div class="flex flex-wrap items-center gap-2">
+          <StatusBadge :tone="verificationLabel[verification.state].tone">
+            {{ verificationLabel[verification.state].text }}
+          </StatusBadge>
+          <span
+            v-if="modeLabel[verification.mode]"
+            class="text-[11px] font-medium text-muted-foreground"
+          >
+            {{ modeLabel[verification.mode] }}
+          </span>
+        </div>
+
+        <p
+          v-if="verification.state === 'INTEGRITY_ONLY'"
+          class="text-xs leading-relaxed text-amber-900"
+        >
+          文档内容未被篡改，但签章证书不在当前信任库中或已超出有效期。
+        </p>
+
+        <ul v-if="verification.signatures.length > 0" class="grid gap-2">
+          <li
+            v-for="(sig, index) in verification.signatures"
+            :key="`${sig.fieldName}-${index}`"
+            class="grid gap-1.5 rounded-md border border-border/80 bg-background/80 p-2.5 text-xs"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <span class="font-medium text-foreground break-all">
+                {{ sig.signerName || sig.fieldName }}
+              </span>
+              <StatusBadge :tone="certStatusLabel[sig.certificateStatus].tone">
+                {{ certStatusLabel[sig.certificateStatus].text }}
+              </StatusBadge>
+            </div>
+
+            <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+              <span :class="sig.integrityValid ? 'text-emerald-700' : 'text-amber-800 font-medium'">
+                {{ sig.integrityValid ? "完整性校验通过" : "完整性校验未通过" }}
+              </span>
+              <span>
+                {{
+                  sig.coversWholeDocument
+                    ? "覆盖全文档"
+                    : `修订 ${sig.revision}/${sig.totalRevisions}（未覆盖至末尾）`
+                }}
+              </span>
+              <span v-if="sig.digestAlgorithm">
+                {{
+                  sig.encryptionAlgorithm
+                    ? `${sig.digestAlgorithm} / ${sig.encryptionAlgorithm}`
+                    : sig.digestAlgorithm
+                }}
+              </span>
+            </div>
+
+            <dl class="grid gap-0.5 text-[11px] text-muted-foreground">
+              <div v-if="sig.signedAt" class="flex flex-wrap gap-1">
+                <dt class="text-foreground/70">签名时间：</dt>
+                <dd>{{ formatDateTime(sig.signedAt) }}</dd>
+              </div>
+              <div v-if="sig.issuerName" class="flex flex-wrap gap-1">
+                <dt class="text-foreground/70">颁发者：</dt>
+                <dd class="break-all">{{ sig.issuerName }}</dd>
+              </div>
+              <div v-if="sig.reason" class="flex flex-wrap gap-1">
+                <dt class="text-foreground/70">签章原因：</dt>
+                <dd class="break-all">{{ sig.reason }}</dd>
+              </div>
+              <div v-if="sig.location" class="flex flex-wrap gap-1">
+                <dt class="text-foreground/70">签章地点：</dt>
+                <dd class="break-all">{{ sig.location }}</dd>
+              </div>
+            </dl>
+
+            <p v-if="sig.failureReason" class="text-[11px] font-medium text-amber-800">
+              {{ failureReasonLabel[sig.failureReason] ?? sig.failureReason }}
+            </p>
+          </li>
+        </ul>
+
         <p class="font-mono text-[11px] leading-relaxed text-muted-foreground break-all">
           检查时间 {{ new Date(verification.checkedAt).toLocaleString() }}<br />
           页数 {{ verification.pageCount }} · SHA-256 {{ verification.sha256.slice(0, 12) }}…

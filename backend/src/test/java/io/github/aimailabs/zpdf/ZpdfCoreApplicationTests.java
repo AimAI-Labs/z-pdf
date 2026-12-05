@@ -169,7 +169,8 @@ class ZpdfCoreApplicationTests {
 		mockMvc.perform(multipart("/api/v1/pdf/verify").file(signed))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.hasSignature").value(true))
-				.andExpect(jsonPath("$.state").value("SIGNATURE_DETECTED"));
+				.andExpect(jsonPath("$.mode").value("LOCAL"))
+				.andExpect(jsonPath("$.state").value("REJECTED"));
 
 		mockMvc.perform(multipart("/api/v1/pdf/sign").file(unsigned))
 				.andExpect(status().isServiceUnavailable())
