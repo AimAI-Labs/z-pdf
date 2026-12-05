@@ -1,7 +1,10 @@
 package io.github.aimailabs.zpdf.pdf;
 
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -18,10 +21,18 @@ import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.geom.Subpath;
 import com.itextpdf.kernel.geom.Vector;
 import com.itextpdf.kernel.pdf.PdfArray;
+import com.itextpdf.kernel.pdf.PdfBoolean;
 import com.itextpdf.kernel.pdf.PdfDictionary;
+import com.itextpdf.kernel.pdf.PdfIndirectReference;
+import com.itextpdf.kernel.pdf.PdfLiteral;
 import com.itextpdf.kernel.pdf.PdfName;
+import com.itextpdf.kernel.pdf.PdfNull;
 import com.itextpdf.kernel.pdf.PdfNumber;
+import com.itextpdf.kernel.pdf.PdfObject;
 import com.itextpdf.kernel.pdf.PdfPage;
+import com.itextpdf.kernel.pdf.PdfResources;
+import com.itextpdf.kernel.pdf.PdfStream;
+import com.itextpdf.kernel.pdf.PdfString;
 import com.itextpdf.kernel.pdf.canvas.parser.EventType;
 import com.itextpdf.kernel.pdf.canvas.parser.PdfCanvasProcessor;
 import com.itextpdf.kernel.pdf.canvas.parser.data.IEventData;
@@ -42,6 +53,9 @@ public class PdfContentStreamExtractor {
     private static final int MAX_SEGMENTS_PER_PATH = 256;
     private static final float MIN_FILLED_LINE_THICKNESS = 2.5f;
     private static final float MIN_SEGMENT_LENGTH = 0.01f;
+    private static final int MAX_EVENT_RAW_CHARS = 2048;
+    private static final int MAX_TOTAL_EVENT_RAW_CHARS = 1_024 * 1024;
+    private static final int MAX_TRACKED_RAW_COMMANDS = 48;
 
     private static final Set<EventType> SUPPORTED_EVENTS = EnumSet.of(
             EventType.RENDER_TEXT,
@@ -300,9 +314,302 @@ public class PdfContentStreamExtractor {
         return name == null ? null : name.getValue();
     }
 
+    private static String formatCommand(PdfLiteral operator, List<PdfObject> operands) {
+        String op = operator.toString();
+        if (operands == null || operands.isEmpty()) {
+            return op;
+        }
+        int end = operands.size();
+        PdfObject last = operands.get(end - 1);
+        if (last == operator || (last instanceof PdfLiteral lit && op.equals(lit.toString()))) {
+            end--;
+        }
+        if (end <= 0) {
+            return op;
+        }
+        StringBuilder out = new StringBuilder();
+        Set<PdfObject> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int i = 0; i < end; i++) {
+            if (i > 0) {
+                out.append(' ');
+            }
+            appendPdfObject(out, operands.get(i), 0, visited);
+            if (out.length() >= MAX_EVENT_RAW_CHARS) {
+                return out.substring(0, MAX_EVENT_RAW_CHARS);
+            }
+        }
+        out.append(' ').append(op);
+        return out.toString();
+    }
+
+    private static String formatPdfDictionary(PdfDictionary dict) {
+        if (dict == null) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder("<<\n");
+        Set<PdfObject> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        visited.add(dict);
+        int count = 0;
+        for (PdfName key : dict.keySet()) {
+            if (count++ >= 40) {
+                out.append("  ...\n");
+                break;
+            }
+            out.append("  ").append(key).append(' ');
+            PdfObject value = dict.get(key, false);
+            if (PdfName.P.equals(key) || PdfName.Parent.equals(key) || PdfName.Kids.equals(key)) {
+                appendBriefReference(out, value);
+            } else {
+                appendPdfObject(out, value, 1, visited);
+            }
+            out.append('\n');
+            if (out.length() >= MAX_EVENT_RAW_CHARS) {
+                return out.substring(0, MAX_EVENT_RAW_CHARS);
+            }
+        }
+        out.append(">>");
+        return out.toString();
+    }
+
+    private static void appendBriefReference(StringBuilder out, PdfObject value) {
+        if (value == null || value instanceof PdfNull) {
+            out.append("null");
+        } else if (value.getIndirectReference() != null) {
+            PdfIndirectReference ref = value.getIndirectReference();
+            out.append(ref.getObjNumber()).append(' ').append(ref.getGenNumber()).append(" R");
+        } else if (value instanceof PdfArray arr) {
+            out.append('[').append(arr.size()).append(" items]");
+        } else if (value instanceof PdfDictionary) {
+            out.append("<<...>>");
+        } else {
+            out.append(value);
+        }
+    }
+
+    private static void appendPdfObject(StringBuilder out, PdfObject obj, int depth, Set<PdfObject> visited) {
+        if (out.length() >= MAX_EVENT_RAW_CHARS) {
+            return;
+        }
+        if (obj == null || obj instanceof PdfNull) {
+            out.append("null");
+            return;
+        }
+        if (obj instanceof PdfIndirectReference ref) {
+            out.append(ref.getObjNumber()).append(' ').append(ref.getGenNumber()).append(" R");
+            return;
+        }
+        if (obj instanceof PdfName || obj instanceof PdfNumber || obj instanceof PdfBoolean || obj instanceof PdfLiteral) {
+            out.append(obj);
+            return;
+        }
+        if (obj instanceof PdfString str) {
+            appendPdfString(out, str);
+            return;
+        }
+        if (depth >= 2 && obj.getIndirectReference() != null) {
+            PdfIndirectReference ref = obj.getIndirectReference();
+            out.append(ref.getObjNumber()).append(' ').append(ref.getGenNumber()).append(" R");
+            return;
+        }
+        if (!visited.add(obj)) {
+            out.append("...");
+            return;
+        }
+        try {
+            if (obj instanceof PdfArray array) {
+                if (depth >= 3) {
+                    out.append("[...]");
+                    return;
+                }
+                out.append('[');
+                int limit = Math.min(array.size(), 24);
+                for (int i = 0; i < limit; i++) {
+                    if (i > 0) {
+                        out.append(' ');
+                    }
+                    appendPdfObject(out, array.get(i, false), depth + 1, visited);
+                    if (out.length() >= MAX_EVENT_RAW_CHARS) {
+                        break;
+                    }
+                }
+                if (array.size() > limit) {
+                    out.append(" ...");
+                }
+                out.append(']');
+                return;
+            }
+            if (obj instanceof PdfStream stream) {
+                out.append("<<");
+                int count = 0;
+                for (PdfName key : stream.keySet()) {
+                    if (count++ >= 16) {
+                        out.append(" ...");
+                        break;
+                    }
+                    if (count > 1) {
+                        out.append(' ');
+                    }
+                    out.append(key).append(' ');
+                    appendPdfObject(out, stream.get(key, false), depth + 1, visited);
+                }
+                out.append(">> stream(").append(stream.getLength()).append(" B)");
+                return;
+            }
+            if (obj instanceof PdfDictionary dict) {
+                if (depth >= 2) {
+                    out.append("<<...>>");
+                    return;
+                }
+                out.append("<<");
+                int count = 0;
+                for (PdfName key : dict.keySet()) {
+                    if (count++ >= 20) {
+                        out.append(" ...");
+                        break;
+                    }
+                    if (count > 1) {
+                        out.append(' ');
+                    }
+                    out.append(key).append(' ');
+                    if (PdfName.P.equals(key) || PdfName.Parent.equals(key)) {
+                        appendBriefReference(out, dict.get(key, false));
+                    } else {
+                        appendPdfObject(out, dict.get(key, false), depth + 1, visited);
+                    }
+                }
+                out.append(">>");
+                return;
+            }
+            out.append(obj);
+        } finally {
+            visited.remove(obj);
+        }
+    }
+
+    private static void appendPdfString(StringBuilder out, PdfString str) {
+        byte[] bytes = str.getValueBytes();
+        if (bytes == null) {
+            out.append("()");
+            return;
+        }
+        if (str.isHexWriting()) {
+            out.append('<');
+            int limit = Math.min(bytes.length, 256);
+            for (int i = 0; i < limit; i++) {
+                int b = bytes[i] & 0xFF;
+                out.append(HEX[(b >>> 4) & 0x0F]).append(HEX[b & 0x0F]);
+            }
+            if (bytes.length > limit) {
+                out.append("...");
+            }
+            out.append('>');
+            return;
+        }
+        out.append('(');
+        int limit = Math.min(bytes.length, 512);
+        for (int i = 0; i < limit; i++) {
+            int value = bytes[i] & 0xFF;
+            if (value == '(' || value == ')' || value == '\\') {
+                out.append('\\').append((char) value);
+            } else if (value == '\r') {
+                out.append("\\r");
+            } else if (value == '\n') {
+                out.append("\\n");
+            } else if (value == '\t') {
+                out.append("\\t");
+            } else if (value >= 0x20 && value <= 0x7E) {
+                out.append((char) value);
+            } else {
+                out.append("\\x")
+                        .append(HEX[(value >>> 4) & 0x0F])
+                        .append(HEX[value & 0x0F]);
+            }
+        }
+        if (bytes.length > limit) {
+            out.append("...");
+        }
+        out.append(')');
+    }
+
+    private static final class StreamCapture {
+        private final Deque<String> stateCtmStack = new ArrayDeque<>();
+        private final List<String> textCommands = new ArrayList<>();
+        private final List<String> pathCommands = new ArrayList<>();
+        private String lastCtm;
+        private String lastLineWidth;
+
+        private void pushState() {
+            stateCtmStack.push(lastCtm == null ? "" : lastCtm);
+        }
+
+        private void popState() {
+            if (!stateCtmStack.isEmpty()) {
+                String saved = stateCtmStack.pop();
+                lastCtm = saved.isEmpty() ? null : saved;
+            }
+        }
+
+        private static void appendBounded(List<String> target, String command) {
+            if (target.size() >= MAX_TRACKED_RAW_COMMANDS) {
+                target.removeFirst();
+            }
+            target.add(command);
+        }
+
+        private String buildTextSnippet(String drawCommand) {
+            StringBuilder out = new StringBuilder();
+            for (String header : textCommands) {
+                out.append(header).append('\n');
+            }
+            out.append(drawCommand);
+            textCommands.clear();
+            return out.toString();
+        }
+
+        private String buildPathSnippet(String paintCommand) {
+            if (pathCommands.isEmpty()) {
+                return paintCommand;
+            }
+            StringBuilder out = new StringBuilder();
+            if (lastCtm != null) {
+                out.append(lastCtm).append('\n');
+            }
+            if (lastLineWidth != null) {
+                out.append(lastLineWidth).append('\n');
+            }
+            for (String segment : pathCommands) {
+                out.append(segment).append('\n');
+            }
+            out.append(paintCommand);
+            pathCommands.clear();
+            lastLineWidth = null;
+            return out.toString();
+        }
+
+        private String buildResourceSnippet(String command) {
+            if (lastCtm == null) {
+                return command;
+            }
+            String snippet = lastCtm + '\n' + command;
+            lastCtm = null;
+            return snippet;
+        }
+    }
+
     private static final class PageProcessor extends PdfCanvasProcessor {
+        private static final Set<String> TEXT_STATE_OPS = Set.of(
+                "Tf", "Tm", "Td", "TD", "T*", "Tc", "Tw", "Tz", "TL", "Tr", "Ts");
+        private static final Set<String> TEXT_DRAW_OPS = Set.of("Tj", "TJ", "'", "\"");
+        private static final Set<String> PATH_BUILD_OPS = Set.of("m", "l", "c", "v", "y", "h", "re", "W", "W*");
+        private static final Set<String> PATH_PAINT_OPS = Set.of(
+                "S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "n");
+
+        private final PageEventCollector collector;
+        private final Deque<StreamCapture> captures = new ArrayDeque<>();
+
         private PageProcessor(PageEventCollector collector) {
             super(collector);
+            this.collector = collector;
             var operators = new PdfName[] { PdfName.XObject, PdfName.Shading };
             for (PdfName category : operators) {
                 String operator = PdfName.XObject.equals(category) ? "Do" : "sh";
@@ -331,6 +638,82 @@ public class PdfContentStreamExtractor {
                 });
             }
         }
+
+        @Override
+        public void processContent(byte[] contentBytes, PdfResources resources) {
+            collector.clearPendingRawContent();
+            captures.push(new StreamCapture());
+            try {
+                super.processContent(contentBytes, resources);
+            } finally {
+                captures.pop();
+                collector.clearPendingRawContent();
+            }
+        }
+
+        @Override
+        protected void invokeOperator(PdfLiteral operator, List<PdfObject> operands) {
+            StreamCapture capture = captures.peek();
+            if (capture != null && operator != null) {
+                String op = operator.toString();
+                switch (op) {
+                    case "q" -> capture.pushState();
+                    case "Q" -> capture.popState();
+                    case "cm" -> capture.lastCtm = formatCommand(operator, operands);
+                    case "w" -> capture.lastLineWidth = formatCommand(operator, operands);
+                    case "BT" -> {
+                        capture.textCommands.clear();
+                        StreamCapture.appendBounded(capture.textCommands, "BT");
+                    }
+                    case "ET" -> capture.textCommands.clear();
+                    case "Do", "sh" -> collector.setPendingRawContent(
+                            capture.buildResourceSnippet(formatCommand(operator, operands)));
+                    case "EI" -> {
+                        if (!operands.isEmpty() && operands.getFirst() instanceof PdfStream stream) {
+                            String dict = formatInlineImageDict(stream);
+                            collector.setPendingRawContent(capture.buildResourceSnippet(
+                                    "BI\n" + dict + "\nID <" + stream.getLength() + " bytes>\nEI"));
+                        }
+                    }
+                    default -> {
+                        if (TEXT_STATE_OPS.contains(op)) {
+                            StreamCapture.appendBounded(capture.textCommands, formatCommand(operator, operands));
+                        } else if (TEXT_DRAW_OPS.contains(op)) {
+                            collector.setPendingRawContent(
+                                    capture.buildTextSnippet(formatCommand(operator, operands)));
+                        } else if (PATH_BUILD_OPS.contains(op)) {
+                            StreamCapture.appendBounded(capture.pathCommands, formatCommand(operator, operands));
+                        } else if (PATH_PAINT_OPS.contains(op)) {
+                            collector.setPendingRawContent(
+                                    capture.buildPathSnippet(formatCommand(operator, operands)));
+                        }
+                    }
+                }
+            }
+            try {
+                super.invokeOperator(operator, operands);
+            } finally {
+                collector.clearPendingRawContent();
+            }
+        }
+
+        private static String formatInlineImageDict(PdfStream stream) {
+            StringBuilder out = new StringBuilder();
+            Set<PdfObject> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            int count = 0;
+            for (PdfName key : stream.keySet()) {
+                if (count++ >= 16) {
+                    out.append("  ...");
+                    break;
+                }
+                if (count > 1) {
+                    out.append('\n');
+                }
+                out.append("  ").append(key).append(' ');
+                appendPdfObject(out, stream.get(key, false), 1, visited);
+            }
+            return out.toString();
+        }
     }
 
     private static final class PageEventCollector implements IEventListener {
@@ -341,11 +724,39 @@ public class PdfContentStreamExtractor {
         private boolean truncated;
         private int seenCount;
         private int segmentsUsed;
+        private String pendingRawContent;
+        private int rawCharsUsed;
 
         private PageEventCollector(int remainingLimit, int segmentBudget, Runnable checkDeadline) {
             this.remainingLimit = remainingLimit;
             this.segmentBudget = segmentBudget;
             this.checkDeadline = checkDeadline;
+        }
+
+        private void setPendingRawContent(String raw) {
+            this.pendingRawContent = raw;
+        }
+
+        private void clearPendingRawContent() {
+            this.pendingRawContent = null;
+        }
+
+        private String consumeRawContent() {
+            return budgetRawContent(pendingRawContent);
+        }
+
+        private String budgetRawContent(String raw) {
+            if (raw == null || raw.isEmpty()) {
+                return null;
+            }
+            int remaining = MAX_TOTAL_EVENT_RAW_CHARS - rawCharsUsed;
+            if (remaining <= 0) {
+                return null;
+            }
+            int limit = Math.min(MAX_EVENT_RAW_CHARS, remaining);
+            String result = raw.length() <= limit ? raw : raw.substring(0, Math.max(0, limit - 1)) + "…";
+            rawCharsUsed += result.length();
+            return result;
         }
 
         @Override
@@ -368,7 +779,8 @@ public class PdfContentStreamExtractor {
                         baseline,
                         rect,
                         safeFontName(textInfo),
-                        safeFontSize(textInfo)));
+                        safeFontSize(textInfo),
+                        consumeRawContent()));
             } else if (type == EventType.RENDER_IMAGE && data instanceof ImageRenderInfo imageInfo) {
                 PdfName resourceName = imageInfo.getImageResourceName();
                 Integer[] pixels = safeImagePixels(imageInfo);
@@ -380,7 +792,8 @@ public class PdfContentStreamExtractor {
                         null,
                         toImageRect(imageInfo.getImageCtm()),
                         pixels[0],
-                        pixels[1]));
+                        pixels[1],
+                        consumeRawContent()));
             } else if (type == EventType.RENDER_PATH && data instanceof PathRenderInfo pathInfo
                     && (pathInfo.getOperation() != PathRenderInfo.NO_OP || pathInfo.isPathModifiesClippingPath())) {
                 LineEvent pathEvent = toPathEvent(events.size(), pathInfo);
@@ -403,7 +816,7 @@ public class PdfContentStreamExtractor {
 
         private void addObject(String type, String subtype, String name, List<Float> rect) {
             if (canAddEvent()) {
-                events.add(new ObjectEvent(events.size(), type, null, rect, subtype, name));
+                events.add(new ObjectEvent(events.size(), type, null, rect, subtype, name, consumeRawContent()));
             }
         }
 
@@ -425,7 +838,8 @@ public class PdfContentStreamExtractor {
                 if (PdfName.Widget.equals(subtype)) {
                     events.add(widgetEvent(annotation, rect));
                 } else {
-                    events.add(new ObjectEvent(events.size(), "ANNOTATION", null, rect, nameValue(subtype), null));
+                    events.add(new ObjectEvent(events.size(), "ANNOTATION", null, rect, nameValue(subtype), null,
+                            budgetRawContent(formatPdfDictionary(annotation))));
                 }
             }
         }
@@ -462,7 +876,8 @@ public class PdfContentStreamExtractor {
             };
             String name = names.isEmpty() ? null : String.join(".", names.reversed());
             return new ObjectEvent(events.size(), "WIDGET", null, rect, kind,
-                    name == null ? null : name.substring(0, Math.min(512, name.length())));
+                    name == null ? null : name.substring(0, Math.min(512, name.length())),
+                    budgetRawContent(formatPdfDictionary(widget)));
         }
 
         private LineEvent toPathEvent(int index, PathRenderInfo info) {
@@ -581,7 +996,8 @@ public class PdfContentStreamExtractor {
                     clip,
                     pattern,
                     fill ? info.getRule() : null,
-                    clip ? info.getClippingRule() : null);
+                    clip ? info.getClippingRule() : null,
+                    consumeRawContent());
         }
 
         private static Vector transformPoint(Point point, Matrix ctm) {
@@ -630,24 +1046,26 @@ public class PdfContentStreamExtractor {
         Baseline baseline();
 
         List<Float> rect();
+
+        String rawContent();
     }
 
     public record TextEvent(int index, String type, String text, Baseline baseline, List<Float> rect,
-            String fontName, Float fontSize) implements StreamEvent {
+            String fontName, Float fontSize, String rawContent) implements StreamEvent {
     }
 
     public record ImageEvent(int index, String type, String resourceName, boolean inline, Baseline baseline,
-            List<Float> rect, Integer pixelWidth, Integer pixelHeight) implements StreamEvent {
+            List<Float> rect, Integer pixelWidth, Integer pixelHeight, String rawContent) implements StreamEvent {
     }
 
     public record LineEvent(int index, String type, Baseline baseline, List<Float> rect,
             List<List<Float>> segments, boolean closed, boolean stroke, boolean fill, Float lineWidth,
             boolean segmentsTruncated, String shape, boolean clip, boolean pattern, Integer fillRule,
-            Integer clipRule) implements StreamEvent {
+            Integer clipRule, String rawContent) implements StreamEvent {
     }
 
     public record ObjectEvent(int index, String type, Baseline baseline, List<Float> rect,
-            String subtype, String name) implements StreamEvent {
+            String subtype, String name, String rawContent) implements StreamEvent {
     }
 
     public record PageStream(int pageNumber, float width, float height, List<StreamEvent> events,

@@ -11,9 +11,10 @@ import {
   Search,
   X,
 } from "@lucide/vue";
-import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import CodePreview from "@/components/ui/CodePreview.vue";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
 import type { PdfStreamResult, StreamEvent, StreamHighlight } from "./api";
@@ -125,6 +126,110 @@ const subTab = ref("events");
 const typeFilter = ref<EventFilter>("ALL");
 const scope = ref<EventScope>("PAGE");
 const activeMatchCursor = ref(0);
+
+const popoverOpen = ref(false);
+const popoverItem = shallowRef<DisplayEventItem>();
+const popoverAnchor = shallowRef<HTMLElement>();
+let openPopoverTimer: number | undefined;
+let closePopoverTimer: number | undefined;
+let pointerInsidePopover = false;
+
+function clearPopoverTimers() {
+  if (openPopoverTimer !== undefined) {
+    window.clearTimeout(openPopoverTimer);
+    openPopoverTimer = undefined;
+  }
+  if (closePopoverTimer !== undefined) {
+    window.clearTimeout(closePopoverTimer);
+    closePopoverTimer = undefined;
+  }
+}
+
+function closePopoverImmediately() {
+  clearPopoverTimers();
+  pointerInsidePopover = false;
+  popoverOpen.value = false;
+  popoverItem.value = undefined;
+  popoverAnchor.value = undefined;
+}
+
+function scheduleOpenPopover(item: DisplayEventItem, target: HTMLElement) {
+  if (!item.event.rawContent) {
+    closePopoverImmediately();
+    return;
+  }
+  clearPopoverTimers();
+  if (popoverOpen.value) {
+    popoverAnchor.value = target;
+    popoverItem.value = item;
+    return;
+  }
+  openPopoverTimer = window.setTimeout(() => {
+    openPopoverTimer = undefined;
+    popoverAnchor.value = target;
+    popoverItem.value = item;
+    popoverOpen.value = true;
+  }, 180);
+}
+
+function scheduleClosePopover() {
+  if (openPopoverTimer !== undefined) {
+    window.clearTimeout(openPopoverTimer);
+    openPopoverTimer = undefined;
+  }
+  if (closePopoverTimer !== undefined) {
+    window.clearTimeout(closePopoverTimer);
+  }
+  closePopoverTimer = window.setTimeout(() => {
+    closePopoverTimer = undefined;
+    if (!pointerInsidePopover) {
+      popoverOpen.value = false;
+      popoverItem.value = undefined;
+      popoverAnchor.value = undefined;
+    }
+  }, 120);
+}
+
+function handleCardMouseEnter(item: DisplayEventItem, event: MouseEvent) {
+  hoverEvent(item.pageNumber, item.event);
+  if (event.currentTarget instanceof HTMLElement) {
+    scheduleOpenPopover(item, event.currentTarget);
+  }
+}
+
+function handleCardMouseLeave() {
+  scheduleClosePopover();
+}
+
+function handleCardFocus(item: DisplayEventItem, event: FocusEvent) {
+  hoverEvent(item.pageNumber, item.event);
+  if (event.currentTarget instanceof HTMLElement && item.event.rawContent) {
+    scheduleOpenPopover(item, event.currentTarget);
+  }
+}
+
+function handleCardBlur() {
+  emit("hover", undefined);
+  scheduleClosePopover();
+}
+
+function handleListMouseLeave() {
+  emit("hover", undefined);
+  scheduleClosePopover();
+}
+
+function handlePopoverMouseEnter() {
+  pointerInsidePopover = true;
+  if (closePopoverTimer !== undefined) {
+    window.clearTimeout(closePopoverTimer);
+    closePopoverTimer = undefined;
+  }
+}
+
+function handlePopoverMouseLeave() {
+  pointerInsidePopover = false;
+  scheduleClosePopover();
+}
 
 const pages = computed(() => props.stream?.pages ?? []);
 const currentPage = computed(() =>
@@ -313,6 +418,18 @@ watch(
 
 watch([subTab, typeFilter, scope], () => {
   emit("hover", undefined);
+  closePopoverImmediately();
+});
+
+watch(
+  () => [props.pageNumber, props.active, props.stream?.sha256] as const,
+  () => {
+    closePopoverImmediately();
+  },
+);
+
+onBeforeUnmount(() => {
+  clearPopoverTimers();
 });
 
 function jumpToMatch(index: number) {
@@ -630,12 +747,15 @@ async function copyText(value: string, successMessage: string) {
             v-else
             ref="eventList"
             class="m-0 min-h-0 list-none space-y-1.5 overflow-y-auto overscroll-contain scroll-p-1 p-1 [scrollbar-gutter:stable]"
-            @mouseleave="emit('hover', undefined)"
+            @scroll.passive="closePopoverImmediately"
+            @mouseleave="handleListMouseLeave"
           >
             <li
               v-for="(item, listIndex) in displayedEvents"
               :key="item.key"
               :class="{ 'deferred-event-item': listIndex >= 12 }"
+              @mouseenter="handleCardMouseEnter(item, $event)"
+              @mouseleave="handleCardMouseLeave"
             >
               <button
                 type="button"
@@ -660,9 +780,8 @@ async function copyText(value: string, successMessage: string) {
                         : 'border-foreground/[0.08] bg-card hover:bg-background'
                 "
                 @click="selectEvent(item.pageNumber, item.event)"
-                @mouseenter="hoverEvent(item.pageNumber, item.event)"
-                @focus="hoverEvent(item.pageNumber, item.event)"
-                @blur="emit('hover', undefined)"
+                @focus="handleCardFocus(item, $event)"
+                @blur="handleCardBlur"
               >
                 <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                   <div class="flex items-center gap-1.5">
@@ -814,6 +933,43 @@ async function copyText(value: string, successMessage: string) {
               </button>
             </li>
           </ol>
+
+          <Popover :open="popoverOpen && Boolean(popoverItem?.event.rawContent) && Boolean(popoverAnchor)">
+            <PopoverAnchor v-if="popoverAnchor" :reference="popoverAnchor" />
+            <PopoverContent
+              side="left"
+              align="start"
+              :side-offset="10"
+              :collision-padding="12"
+              class="w-[min(28rem,calc(100vw-2rem))] p-3"
+              @open-auto-focus.prevent
+              @close-auto-focus.prevent
+              @mouseenter="handlePopoverMouseEnter"
+              @mouseleave="handlePopoverMouseLeave"
+            >
+              <div v-if="popoverItem?.event.rawContent" class="space-y-2">
+                <div class="flex items-center justify-between gap-2 text-[11px]">
+                  <span class="font-semibold text-foreground">
+                    #{{ popoverItem.event.index }} · {{ eventLabels[popoverItem.event.type] }} ·
+                    原始 Content
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    class="h-6 px-1.5 text-[11px]"
+                    @click="copyText(popoverItem.event.rawContent, '已复制原始 Content 信息。')"
+                  >
+                    <Copy class="size-3" />
+                    复制
+                  </Button>
+                </div>
+                <pre
+                  class="max-h-72 overflow-auto rounded-sm border border-foreground/[0.08] bg-background p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground select-text"
+                ><code>{{ popoverItem.event.rawContent }}</code></pre>
+              </div>
+            </PopoverContent>
+          </Popover>
         </TabsContent>
 
         <TabsContent value="raw" class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex">

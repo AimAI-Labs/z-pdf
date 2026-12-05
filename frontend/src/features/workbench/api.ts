@@ -34,6 +34,7 @@ export interface StreamTextEvent {
   rect: readonly [number, number, number, number];
   fontName: string | null;
   fontSize: number | null;
+  rawContent?: string | null;
 }
 
 export interface StreamImageEvent {
@@ -45,6 +46,7 @@ export interface StreamImageEvent {
   rect: readonly [number, number, number, number];
   pixelWidth: number | null;
   pixelHeight: number | null;
+  rawContent?: string | null;
 }
 
 export interface StreamLineEvent {
@@ -63,6 +65,7 @@ export interface StreamLineEvent {
   pattern?: boolean;
   fillRule?: number | null;
   clipRule?: number | null;
+  rawContent?: string | null;
 }
 
 export interface StreamObjectEvent {
@@ -72,6 +75,7 @@ export interface StreamObjectEvent {
   rect: StreamHighlight["rect"] | null;
   subtype: string | null;
   name: string | null;
+  rawContent?: string | null;
 }
 
 export type StreamEvent = StreamTextEvent | StreamImageEvent | StreamLineEvent | StreamObjectEvent;
