@@ -17,7 +17,9 @@ import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfNumber;
 import com.itextpdf.kernel.pdf.PdfReader;
 import com.itextpdf.kernel.pdf.PdfWriter;
+import com.itextpdf.kernel.pdf.ReaderProperties;
 import com.itextpdf.kernel.pdf.StampingProperties;
+import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
@@ -85,7 +87,7 @@ class MockSigningPlatform implements SigningGateway, SigningVerifier {
 
     private static byte[] stampDemoSignature(Path sourcePdf, Placement placement) throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        try (PdfReader reader = new PdfReader(sourcePdf.toString());
+        try (PdfReader reader = PdfInspection.openReader(sourcePdf, new ReaderProperties());
                 PdfWriter writer = new PdfWriter(buffer);
                 PdfDocument document = new PdfDocument(reader, writer, new StampingProperties().useAppendMode())) {
             int pageNumber = placement == null ? 1 : placement.pageIndex() + 1;

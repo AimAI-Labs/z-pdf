@@ -10,6 +10,8 @@ import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
+import com.itextpdf.io.source.GetBufferedRandomAccessSource;
+import com.itextpdf.io.source.RandomAccessSourceFactory;
 import com.itextpdf.kernel.exceptions.BadPasswordException;
 import com.itextpdf.kernel.pdf.MemoryLimitsAwareHandler;
 import com.itextpdf.kernel.pdf.PdfArray;
@@ -188,8 +190,26 @@ public class PdfInspection {
                 .setMaxSizeOfSingleDecompressedPdfStream(16 * 1024 * 1024)
                 .setMaxSizeOfDecompressedPdfStreamsSum(64L * 1024 * 1024);
         memory.setMaxNumberOfElementsInXrefStructure(250_000);
-        return new PdfReader(path.toString(), new ReaderProperties().setMemoryLimitsAwareHandler(memory))
+        return openReader(path, new ReaderProperties().setMemoryLimitsAwareHandler(memory))
                 .setMemorySavingMode(true);
+    }
+
+    public static PdfReader openReader(Path path, ReaderProperties properties) throws IOException {
+        var source = new GetBufferedRandomAccessSource(
+                new RandomAccessSourceFactory()
+                        .setForceRead(false)
+                        .setUsePlainRandomAccess(true)
+                        .createBestSource(path.toString()));
+        try {
+            return new PdfReader(source, properties);
+        } catch (IOException | RuntimeException e) {
+            try {
+                source.close();
+            } catch (IOException suppressed) {
+                e.addSuppressed(suppressed);
+            }
+            throw e;
+        }
     }
 
     private void checkDocument(PdfReader reader, PdfDocument document, long deadline) {
