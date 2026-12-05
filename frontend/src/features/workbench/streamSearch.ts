@@ -107,6 +107,7 @@ export function hitTestStreamEvent(
     | undefined;
 
   for (const event of events) {
+    if (!event.rect) continue;
     const [x1, y1, x2, y2] = event.rect;
     const minX = Math.min(x1, x2);
     const maxX = Math.max(x1, x2);
@@ -143,7 +144,8 @@ export function hitTestStreamEvent(
 function eventPriority(type: StreamEvent["type"]): number {
   if (type === "TEXT") return 0;
   if (type === "LINE") return 1;
-  return 2;
+  if (type === "PATH" || type === "IMAGE" || type === "WIDGET" || type === "ANNOTATION") return 2;
+  return 3;
 }
 
 function isBetterHit(

@@ -329,9 +329,9 @@ watch(
 );
 
 function streamTone(kind: StreamHighlight["kind"]): "image" | "line" | "text" {
-  if (kind === "IMAGE") return "image";
-  if (kind === "LINE") return "line";
-  return "text";
+  if (kind === "TEXT") return "text";
+  if (kind === "LINE" || kind === "PATH") return "line";
+  return "image";
 }
 
 function rectangleStyle(view: Viewport, rect: readonly number[], minSize = 0) {
@@ -473,7 +473,7 @@ function trackCursor(event: MouseEvent) {
   lastHoveredStreamIndex = hit?.index;
   emit(
     "stream-hover",
-    hit
+    hit?.rect
       ? {
           pageNumber: props.pageNumber,
           eventIndex: hit.index,
@@ -507,7 +507,7 @@ function handlePageClick(event: MouseEvent) {
   const point = pointerToPdf(event);
   if (!point) return;
   const hit = hitTestStreamEvent(props.streamEvents, point.x, point.y);
-  if (!hit) return;
+  if (!hit?.rect) return;
   emit("stream-select", {
     pageNumber: props.pageNumber,
     eventIndex: hit.index,

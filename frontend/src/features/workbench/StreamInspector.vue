@@ -6,12 +6,9 @@ import {
   Code2,
   Copy,
   Crosshair,
-  Image as ImageIcon,
   Layers,
-  Minus,
   RefreshCw,
   Search,
-  Type,
   X,
 } from "@lucide/vue";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
@@ -30,7 +27,75 @@ import {
   type TextSegment,
 } from "./streamSearch";
 
-type EventFilter = "ALL" | "TEXT" | "IMAGE" | "LINE";
+type EventFilter = "ALL" | StreamEvent["type"];
+
+const eventLabels: Record<StreamEvent["type"], string> = {
+  TEXT: "文本",
+  IMAGE: "图片",
+  LINE: "线条",
+  PATH: "矢量路径",
+  SHADING: "渐变",
+  XOBJECT: "外部对象",
+  ANNOTATION: "批注",
+  WIDGET: "表单控件",
+};
+const widgetLabels: Record<string, string> = {
+  Text: "文本框",
+  MultilineText: "多行文本框",
+  Password: "密码框",
+  FileSelect: "文件选择框",
+  PushButton: "按钮",
+  RadioButton: "单选按钮",
+  CheckBox: "复选框",
+  ComboBox: "组合框",
+  ListBox: "列表框",
+  Signature: "签名域",
+};
+const shadingLabels: Record<string, string> = {
+  1: "函数渐变",
+  2: "轴向渐变",
+  3: "径向渐变",
+  4: "自由三角网格",
+  5: "晶格三角网格",
+  6: "Coons 补片网格",
+  7: "张量积补片网格",
+};
+const pathLabels = {
+  CURVE: "贝塞尔曲线",
+  RECTANGLE: "矩形",
+  POLYGON: "多边形",
+  LINE: "直线",
+  POLYLINE: "折线",
+};
+const annotationLabels = new Map([
+  ["Text", "便笺"],
+  ["Link", "链接"],
+  ["FreeText", "自由文本"],
+  ["Line", "线段"],
+  ["Square", "矩形"],
+  ["Circle", "椭圆"],
+  ["Polygon", "多边形"],
+  ["PolyLine", "折线"],
+  ["Highlight", "高亮"],
+  ["Underline", "下划线"],
+  ["Squiggly", "波浪线"],
+  ["StrikeOut", "删除线"],
+  ["Stamp", "图章"],
+  ["Caret", "插入标记"],
+  ["Ink", "墨迹"],
+  ["Popup", "弹出批注"],
+  ["FileAttachment", "附件"],
+  ["Sound", "音频"],
+  ["Movie", "影片"],
+  ["Screen", "媒体屏幕"],
+  ["PrinterMark", "印刷标记"],
+  ["TrapNet", "陷印网络"],
+  ["Watermark", "水印"],
+  ["3D", "三维模型"],
+  ["Redact", "密文标记"],
+  ["RichMedia", "富媒体"],
+  ["Projection", "投影"],
+]);
 type EventScope = "PAGE" | "MATCHES";
 
 const props = defineProps<{
@@ -108,18 +173,7 @@ interface DisplayEventItem {
   segments: TextSegment[];
   /** 预计算的首尾/纯空白标记。 */
   edgeWhitespace: boolean;
-  /** 预计算的矩形度量，供 IMAGE / LINE 事件展示。 */
-  metrics: { x: number; y: number; width: number; height: number };
-  /** 预计算的线条摘要，供 LINE 事件展示。 */
-  line?: {
-    count: number;
-    closed: boolean;
-    stroke: boolean;
-    fill: boolean;
-    lineWidth: number | null;
-    truncated: boolean;
-    first?: readonly [number, number, number, number];
-  };
+  metrics: ReturnType<typeof rectMetrics> | null;
 }
 
 function toDisplayItem(
@@ -137,19 +191,7 @@ function toDisplayItem(
     matched,
     segments: event.type === "TEXT" ? splitHighlightSegments(text, keyword) : [],
     edgeWhitespace: event.type === "TEXT" ? hasEdgeWhitespace(text) : false,
-    metrics: event.type === "TEXT" ? { x: 0, y: 0, width: 0, height: 0 } : rectMetrics(event.rect),
-    line:
-      event.type === "LINE"
-        ? {
-            count: event.segments.length,
-            closed: event.closed,
-            stroke: event.stroke,
-            fill: event.fill,
-            lineWidth: event.lineWidth,
-            truncated: event.segmentsTruncated,
-            first: event.segments[0],
-          }
-        : undefined,
+    metrics: event.rect ? rectMetrics(event.rect) : null,
   };
 }
 
@@ -179,17 +221,14 @@ const displayedEvents = computed<DisplayEventItem[]>(() => {
   return list;
 });
 
-const currentPageCounts = computed(() => {
-  const events = currentPage.value?.events ?? [];
-  let text = 0;
-  let image = 0;
-  let line = 0;
-  for (const event of events) {
-    if (event.type === "TEXT") text += 1;
-    else if (event.type === "IMAGE") image += 1;
-    else line += 1;
+const eventFilters = computed(() => {
+  const counts = new Map<StreamEvent["type"], number>();
+  for (const event of currentPage.value?.events ?? []) {
+    counts.set(event.type, (counts.get(event.type) ?? 0) + 1);
   }
-  return { total: events.length, text, image, line };
+  return (Object.keys(eventLabels) as StreamEvent["type"][])
+    .filter((type) => counts.has(type) || type === typeFilter.value)
+    .map((type) => ({ type, label: eventLabels[type], count: counts.get(type) ?? 0 }));
 });
 
 function formatNumber(value: number) {
@@ -198,7 +237,8 @@ function formatNumber(value: number) {
 
 function linePaintLabel(event: { stroke: boolean; fill: boolean }) {
   if (event.stroke && event.fill) return "描边 + 填充";
-  return event.stroke ? "描边" : "填充";
+  if (event.stroke) return "描边";
+  return event.fill ? "填充" : "";
 }
 
 function formatByteLength(bytes: number) {
@@ -217,6 +257,7 @@ function rectMetrics(rect: readonly [number, number, number, number]) {
 }
 
 function selectEvent(pageNumber: number, event: StreamEvent) {
+  if (!event.rect) return;
   emit("select", {
     pageNumber,
     eventIndex: event.index,
@@ -226,6 +267,10 @@ function selectEvent(pageNumber: number, event: StreamEvent) {
 }
 
 function hoverEvent(pageNumber: number, event: StreamEvent) {
+  if (!event.rect) {
+    emit("hover", undefined);
+    return;
+  }
   emit("hover", {
     pageNumber,
     eventIndex: event.index,
@@ -331,7 +376,8 @@ async function copyText(value: string, successMessage: string) {
       >
         <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700" />
         <span>
-          渲染事件或线条段超过单文档上限，仅展示前 {{ stream.totalEvents.toLocaleString() }} 条事件。
+          页面对象数量或路径段数超过单文档上限。已返回
+          {{ stream.totalEvents.toLocaleString() }} 条对象记录，部分数据已截断。
         </span>
       </div>
 
@@ -496,7 +542,7 @@ async function copyText(value: string, successMessage: string) {
         <TabsList aria-label="数据流视图" class="shrink-0">
           <TabsTrigger value="events" class="px-2 text-[12px]">
             <Layers class="size-3.5" />
-            渲染事件流
+            页面对象
           </TabsTrigger>
           <TabsTrigger value="raw" class="px-2 text-[12px]">
             <Code2 class="size-3.5" />
@@ -509,45 +555,28 @@ async function copyText(value: string, successMessage: string) {
           class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex"
         >
           <div class="flex shrink-0 flex-wrap items-center justify-between gap-1.5">
-            <div class="inline-flex items-center gap-1" role="group" aria-label="事件类型筛选">
+            <div class="flex flex-wrap items-center gap-1" role="group" aria-label="对象类型筛选">
               <Button
                 type="button"
                 size="xs"
                 class="rounded-sm"
                 :variant="typeFilter === 'ALL' ? 'default' : 'outline'"
+                :aria-pressed="typeFilter === 'ALL'"
                 @click="typeFilter = 'ALL'"
               >
                 全部
               </Button>
               <Button
+                v-for="filter in eventFilters"
+                :key="filter.type"
                 type="button"
                 size="xs"
                 class="rounded-sm"
-                :variant="typeFilter === 'TEXT' ? 'default' : 'outline'"
-                @click="typeFilter = 'TEXT'"
+                :variant="typeFilter === filter.type ? 'default' : 'outline'"
+                :aria-pressed="typeFilter === filter.type"
+                @click="typeFilter = filter.type"
               >
-                <Type class="size-3" />
-                文本
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                class="rounded-sm"
-                :variant="typeFilter === 'IMAGE' ? 'default' : 'outline'"
-                @click="typeFilter = 'IMAGE'"
-              >
-                <ImageIcon class="size-3" />
-                图片
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                class="rounded-sm"
-                :variant="typeFilter === 'LINE' ? 'default' : 'outline'"
-                @click="typeFilter = 'LINE'"
-              >
-                <Minus class="size-3" />
-                线条
+                {{ filter.label }} {{ filter.count }}
               </Button>
             </div>
 
@@ -581,9 +610,8 @@ async function copyText(value: string, successMessage: string) {
               跨页命中 {{ displayedEvents.length }} 条 · 点击卡片可跳转并高亮预览
             </template>
             <template v-else>
-              第 {{ pageNumber }} 页 · 共 {{ currentPageCounts.total }} 条（文本
-              {{ currentPageCounts.text }} / 图片 {{ currentPageCounts.image }} / 线条
-              {{ currentPageCounts.line }}）· 当前显示 {{ displayedEvents.length }} 条
+              第 {{ pageNumber }} 页 · 共 {{ currentPage?.events.length ?? 0 }} 条 · 当前显示
+              {{ displayedEvents.length }} 条
             </template>
           </p>
 
@@ -591,7 +619,7 @@ async function copyText(value: string, successMessage: string) {
             v-if="displayedEvents.length === 0"
             class="rounded-md border border-dashed border-input px-3 py-6 text-center text-[12px] text-muted-foreground"
           >
-            当前筛选条件下没有渲染事件。
+            当前筛选条件下没有页面对象。
           </p>
 
           <ol
@@ -608,18 +636,19 @@ async function copyText(value: string, successMessage: string) {
               <button
                 type="button"
                 :data-stream-key="item.key"
+                :disabled="!item.event.rect"
                 class="w-full rounded-sm border px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
                 :class="
                   item.key === selectedKey
                     ? item.event.type === 'IMAGE'
                       ? 'border-cyan-600 bg-cyan-50/75'
-                      : item.event.type === 'LINE'
+                      : item.event.type === 'LINE' || item.event.type === 'PATH'
                         ? 'border-violet-600 bg-violet-50/75'
                         : 'border-amber-600 bg-amber-50/80'
                     : item.key === hoveredKey
                       ? item.event.type === 'IMAGE'
                         ? 'border-cyan-500/80 bg-cyan-50/45'
-                        : item.event.type === 'LINE'
+                        : item.event.type === 'LINE' || item.event.type === 'PATH'
                           ? 'border-violet-500/80 bg-violet-50/45'
                           : 'border-amber-500/80 bg-amber-50/55'
                       : item.matched
@@ -644,12 +673,12 @@ async function copyText(value: string, successMessage: string) {
                       :class="
                         item.event.type === 'TEXT'
                           ? 'bg-amber-100/85 text-amber-900'
-                          : item.event.type === 'LINE'
+                          : item.event.type !== 'IMAGE'
                             ? 'bg-violet-100/85 text-violet-900'
                             : 'bg-cyan-100/85 text-cyan-900'
                       "
                     >
-                      {{ item.event.type }}
+                      {{ eventLabels[item.event.type] }}
                     </span>
                   </div>
 
@@ -672,10 +701,19 @@ async function copyText(value: string, successMessage: string) {
                     {{ item.event.inline ? "内联图片" : (item.event.resourceName ?? "图片资源") }}
                   </span>
                   <span
-                    v-else-if="item.event.type === 'LINE'"
-                    class="text-[10px] text-muted-foreground"
+                    v-else-if="'subtype' in item.event"
+                    class="break-all text-[10px] text-muted-foreground"
                   >
-                    {{ item.line?.count ?? 0 }} 段
+                    {{
+                      item.event.type === "WIDGET"
+                        ? (widgetLabels[item.event.subtype ?? ""] ?? item.event.subtype ?? "Widget")
+                        : item.event.type === "SHADING"
+                          ? (shadingLabels[item.event.subtype ?? ""] ?? item.event.subtype)
+                          : item.event.type === "ANNOTATION" && item.event.subtype
+                            ? (annotationLabels.get(item.event.subtype) ?? item.event.subtype)
+                            : item.event.subtype
+                    }}
+                    <template v-if="item.event.name"> · {{ item.event.name }}</template>
                   </span>
                 </div>
 
@@ -716,13 +754,17 @@ async function copyText(value: string, successMessage: string) {
                   </div>
                 </template>
 
-                <template v-else-if="item.event.type === 'LINE'">
+                <template v-else-if="item.event.type === 'LINE' || item.event.type === 'PATH'">
                   <div
                     class="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-[5px] bg-background px-2 py-1 font-mono text-[11px] tabular-nums text-foreground"
                   >
                     <span>{{ item.event.segments.length }} 段</span>
-                    <span class="text-muted-foreground">·</span>
-                    <span>{{ linePaintLabel(item.event) }}</span>
+                    <span v-if="item.event.shape">· {{ pathLabels[item.event.shape] }}</span>
+                    <span v-if="item.event.stroke || item.event.fill"
+                      >· {{ linePaintLabel(item.event) }}</span
+                    >
+                    <span v-if="item.event.clip">· 裁剪路径</span>
+                    <span v-if="item.event.pattern">· 图案着色</span>
                     <template v-if="item.event.closed">
                       <span class="text-muted-foreground">·</span>
                       <span>闭合</span>
@@ -735,42 +777,34 @@ async function copyText(value: string, successMessage: string) {
                       >· 线段已截断</span
                     >
                   </div>
-                  <div
-                    class="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] tabular-nums text-muted-foreground"
-                  >
-                    <span>
-                      x={{ formatNumber(item.metrics.x) }}, y={{ formatNumber(item.metrics.y) }},
-                      w={{ formatNumber(item.metrics.width) }}, h={{
-                        formatNumber(item.metrics.height)
-                      }}
-                    </span>
-                    <span v-if="item.line?.first">
-                      ({{ formatNumber(item.line.first[0]) }},
-                      {{ formatNumber(item.line.first[1]) }}) → ({{
-                        formatNumber(item.line.first[2])
-                      }}, {{ formatNumber(item.line.first[3]) }})
-                    </span>
-                  </div>
                 </template>
 
-                <template v-else>
-                  <div
-                    class="mt-1.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[11px] tabular-nums text-foreground"
+                <div
+                  v-if="item.event.type !== 'TEXT'"
+                  class="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] tabular-nums text-muted-foreground"
+                >
+                  <span v-if="item.metrics">
+                    x={{ formatNumber(item.metrics.x) }}, y={{ formatNumber(item.metrics.y) }}, w={{
+                      formatNumber(item.metrics.width)
+                    }}, h={{ formatNumber(item.metrics.height) }}
+                  </span>
+                  <span v-else>无边界坐标</span>
+                  <span v-if="item.event.type === 'LINE' && item.event.segments[0]?.length === 4">
+                    ({{ formatNumber(item.event.segments[0][0] ?? 0) }},
+                    {{ formatNumber(item.event.segments[0][1] ?? 0) }}) → ({{
+                      formatNumber(item.event.segments[0][2] ?? 0)
+                    }}, {{ formatNumber(item.event.segments[0][3] ?? 0) }})
+                  </span>
+                  <span
+                    v-if="
+                      item.event.type === 'IMAGE' &&
+                      item.event.pixelWidth !== null &&
+                      item.event.pixelHeight !== null
+                    "
                   >
-                    <span>
-                      x={{ formatNumber(item.metrics.x) }}, y={{ formatNumber(item.metrics.y) }},
-                      w={{ formatNumber(item.metrics.width) }}, h={{
-                        formatNumber(item.metrics.height)
-                      }}
-                    </span>
-                    <span
-                      v-if="item.event.pixelWidth !== null && item.event.pixelHeight !== null"
-                      class="text-[10px] text-muted-foreground"
-                    >
-                      {{ item.event.pixelWidth }} × {{ item.event.pixelHeight }} px
-                    </span>
-                  </div>
-                </template>
+                    {{ item.event.pixelWidth }} × {{ item.event.pixelHeight }} px
+                  </span>
+                </div>
               </button>
             </li>
           </ol>

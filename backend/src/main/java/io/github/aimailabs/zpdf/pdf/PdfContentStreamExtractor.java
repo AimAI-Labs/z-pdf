@@ -3,9 +3,11 @@ package io.github.aimailabs.zpdf.pdf;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
+import com.itextpdf.kernel.colors.PatternColor;
 import com.itextpdf.kernel.font.PdfFont;
 import com.itextpdf.kernel.geom.IShape;
 import com.itextpdf.kernel.geom.Line;
@@ -15,6 +17,8 @@ import com.itextpdf.kernel.geom.Point;
 import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.geom.Subpath;
 import com.itextpdf.kernel.geom.Vector;
+import com.itextpdf.kernel.pdf.PdfArray;
+import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfNumber;
 import com.itextpdf.kernel.pdf.PdfPage;
@@ -28,9 +32,7 @@ import com.itextpdf.kernel.pdf.canvas.parser.listener.IEventListener;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-/**
- * 基于 iText 9.8.1 提取 PDF 全页渲染事件流（RENDER_TEXT / RENDER_IMAGE）与页面原始 Content Stream。
- */
+/** Extracts page graphics, annotations and decoded content streams. */
 @Component
 public class PdfContentStreamExtractor {
     static final int DEFAULT_MAX_TOTAL_EVENTS = 20_000;
@@ -90,10 +92,11 @@ public class PdfContentStreamExtractor {
                 Rectangle cropBox = page.getCropBox();
 
                 List<StreamEvent> pageEvents = new ArrayList<>();
-                if (!eventsTruncated) {
+                if (totalEvents < maxTotalEvents || !eventsTruncated) {
                     var collector = new PageEventCollector(
                             maxTotalEvents - totalEvents, remainingSegments, checkDeadline);
-                    new PdfCanvasProcessor(collector).processPageContent(page);
+                    new PageProcessor(collector).processPageContent(page);
+                    collector.collectAnnotations(page);
                     pageEvents = collector.events();
                     totalEvents += pageEvents.size();
                     remainingSegments -= collector.segmentCount();
@@ -277,6 +280,59 @@ public class PdfContentStreamExtractor {
         return Float.isFinite(value) ? value : 0f;
     }
 
+    private static List<Float> objectRect(PdfArray coordinates, Matrix transform) {
+        if (coordinates == null || coordinates.size() != 4) {
+            return null;
+        }
+        float[] values = new float[4];
+        for (int i = 0; i < values.length; i++) {
+            PdfNumber number = coordinates.getAsNumber(i);
+            if (number == null || !Float.isFinite(number.floatValue())) {
+                return null;
+            }
+            values[i] = number.floatValue();
+        }
+        return toImageRect(new Matrix(values[2] - values[0], 0, 0, values[3] - values[1], values[0], values[1])
+                .multiply(transform));
+    }
+
+    private static String nameValue(PdfName name) {
+        return name == null ? null : name.getValue();
+    }
+
+    private static final class PageProcessor extends PdfCanvasProcessor {
+        private PageProcessor(PageEventCollector collector) {
+            super(collector);
+            var operators = new PdfName[] { PdfName.XObject, PdfName.Shading };
+            for (PdfName category : operators) {
+                String operator = PdfName.XObject.equals(category) ? "Do" : "sh";
+                var original = registerContentOperator(operator, (processor, literal, operands) -> {});
+                registerContentOperator(operator, (processor, literal, operands) -> {
+                    if (!operands.isEmpty() && operands.getFirst() instanceof PdfName name
+                            && getResources().getResourceObject(category, name) instanceof PdfDictionary resource) {
+                        Matrix ctm = getGraphicsState().getCtm();
+                        if (PdfName.Shading.equals(category)) {
+                            Integer shadingType = resource.getAsInt(PdfName.ShadingType);
+                            collector.addObject("SHADING", shadingType == null ? null : shadingType.toString(),
+                                    name.getValue(), objectRect(resource.getAsArray(PdfName.BBox), ctm));
+                        } else if (!PdfName.Image.equals(resource.getAsName(PdfName.Subtype))) {
+                            var matrix = resource.getAsArray(PdfName.Matrix);
+                            if (matrix != null && matrix.size() == 6) {
+                                float[] m = matrix.toFloatArray();
+                                ctm = new Matrix(m[0], m[1], m[2], m[3], m[4], m[5]).multiply(ctm);
+                            }
+                            collector.addObject("XOBJECT", nameValue(resource.getAsName(PdfName.Subtype)),
+                                    name.getValue(), objectRect(resource.getAsArray(PdfName.BBox), ctm));
+                        }
+                    }
+                    if (original != null) {
+                        original.invoke(processor, literal, operands);
+                    }
+                });
+            }
+        }
+    }
+
     private static final class PageEventCollector implements IEventListener {
         private final int remainingLimit;
         private final int segmentBudget;
@@ -294,11 +350,7 @@ public class PdfContentStreamExtractor {
 
         @Override
         public void eventOccurred(IEventData data, EventType type) {
-            if ((++seenCount & 0xFF) == 0) {
-                checkDeadline.run();
-            }
-            if (events.size() >= remainingLimit) {
-                truncated = true;
+            if (!canAddEvent()) {
                 return;
             }
             if (type == EventType.RENDER_TEXT && data instanceof TextRenderInfo textInfo) {
@@ -330,15 +382,90 @@ public class PdfContentStreamExtractor {
                         pixels[0],
                         pixels[1]));
             } else if (type == EventType.RENDER_PATH && data instanceof PathRenderInfo pathInfo
-                    && pathInfo.getOperation() != PathRenderInfo.NO_OP) {
-                LineEvent lineEvent = toLineEvent(events.size(), pathInfo);
-                if (lineEvent != null) {
-                    events.add(lineEvent);
+                    && (pathInfo.getOperation() != PathRenderInfo.NO_OP || pathInfo.isPathModifiesClippingPath())) {
+                LineEvent pathEvent = toPathEvent(events.size(), pathInfo);
+                if (pathEvent != null) {
+                    events.add(pathEvent);
                 }
             }
         }
 
-        private LineEvent toLineEvent(int index, PathRenderInfo info) {
+        private boolean canAddEvent() {
+            if ((++seenCount & 0xFF) == 0) {
+                checkDeadline.run();
+            }
+            if (events.size() < remainingLimit) {
+                return true;
+            }
+            truncated = true;
+            return false;
+        }
+
+        private void addObject(String type, String subtype, String name, List<Float> rect) {
+            if (canAddEvent()) {
+                events.add(new ObjectEvent(events.size(), type, null, rect, subtype, name));
+            }
+        }
+
+        private void collectAnnotations(PdfPage page) {
+            PdfArray annotations = page.getPdfObject().getAsArray(PdfName.Annots);
+            if (annotations == null) {
+                return;
+            }
+            for (int i = 0; i < annotations.size(); i++) {
+                if (!canAddEvent()) {
+                    return;
+                }
+                PdfDictionary annotation = annotations.getAsDictionary(i);
+                if (annotation == null) {
+                    continue;
+                }
+                PdfName subtype = annotation.getAsName(PdfName.Subtype);
+                var rect = objectRect(annotation.getAsArray(PdfName.Rect), new Matrix());
+                if (PdfName.Widget.equals(subtype)) {
+                    events.add(widgetEvent(annotation, rect));
+                } else {
+                    events.add(new ObjectEvent(events.size(), "ANNOTATION", null, rect, nameValue(subtype), null));
+                }
+            }
+        }
+
+        private ObjectEvent widgetEvent(PdfDictionary widget, List<Float> rect) {
+            List<String> names = new ArrayList<>();
+            var visited = new IdentityHashMap<PdfDictionary, Boolean>();
+            PdfName fieldType = null;
+            Integer flags = null;
+            for (PdfDictionary field = widget; field != null && visited.size() < 64
+                    && visited.put(field, Boolean.TRUE) == null; field = field.getAsDictionary(PdfName.Parent)) {
+                var title = field.getAsString(PdfName.T);
+                if (title != null) {
+                    String part = title.toUnicodeString();
+                    names.add(part.substring(0, Math.min(128, part.length())));
+                }
+                if (fieldType == null) {
+                    fieldType = field.getAsName(PdfName.FT);
+                }
+                if (flags == null) {
+                    flags = field.getAsInt(PdfName.Ff);
+                }
+            }
+            int mask = flags == null ? 0 : flags;
+            String kind = switch (fieldType == null ? "" : fieldType.getValue()) {
+                case "Tx" -> (mask & (1 << 20)) != 0 ? "FileSelect"
+                        : (mask & (1 << 13)) != 0 ? "Password"
+                        : (mask & (1 << 12)) != 0 ? "MultilineText" : "Text";
+                case "Btn" -> (mask & (1 << 16)) != 0 ? "PushButton"
+                        : (mask & (1 << 15)) != 0 ? "RadioButton" : "CheckBox";
+                case "Ch" -> (mask & (1 << 17)) != 0 ? "ComboBox" : "ListBox";
+                case "Sig" -> "Signature";
+                default -> nameValue(fieldType);
+            };
+            String name = names.isEmpty() ? null : String.join(".", names.reversed());
+            return new ObjectEvent(events.size(), "WIDGET", null, rect, kind,
+                    name == null ? null : name.substring(0, Math.min(512, name.length())));
+        }
+
+        private LineEvent toPathEvent(int index, PathRenderInfo info) {
             if (info.getPath() == null || info.getPath().isEmpty()) {
                 return null;
             }
@@ -359,71 +486,102 @@ public class PdfContentStreamExtractor {
             float maxX = Float.NEGATIVE_INFINITY;
             float maxY = Float.NEGATIVE_INFINITY;
             boolean segmentsTruncated = false;
+            boolean curved = false;
+            int segmentsSeen = 0;
+            int segmentCount = 0;
+            int subpathsWithGeometry = 0;
+            int previousAxis = 0;
+            boolean rectangular = closed;
 
-            search:
             for (Subpath subpath : path.getSubpaths()) {
+                int startSegmentCount = segmentCount;
                 for (IShape shape : subpath.getSegments()) {
-                    if (!(shape instanceof Line line)) {
+                    if ((++segmentsSeen & 0xFF) == 0) {
+                        checkDeadline.run();
+                    }
+                    List<Point> points = shape.getBasePoints();
+                    List<Float> coordinates = new ArrayList<>(points.size() * 2);
+                    for (Point point : points) {
+                        Vector transformed = transformPoint(point, ctm);
+                        float x = transformed.get(Vector.I1);
+                        float y = transformed.get(Vector.I2);
+                        if (!Float.isFinite(x) || !Float.isFinite(y)) {
+                            break;
+                        }
+                        coordinates.add(x);
+                        coordinates.add(y);
+                    }
+                    if (points.size() < 2 || coordinates.size() != points.size() * 2) {
                         continue;
                     }
-                    List<Point> points = line.getBasePoints();
-                    if (points.size() < 2) {
+                    boolean straight = shape instanceof Line;
+                    if (straight && Math.abs(coordinates.get(2) - coordinates.get(0)) < MIN_SEGMENT_LENGTH
+                            && Math.abs(coordinates.get(3) - coordinates.get(1)) < MIN_SEGMENT_LENGTH) {
                         continue;
                     }
-                    Vector start = transformPoint(points.get(0), ctm);
-                    Vector end = transformPoint(points.get(1), ctm);
-                    float x1 = start.get(Vector.I1);
-                    float y1 = start.get(Vector.I2);
-                    float x2 = end.get(Vector.I1);
-                    float y2 = end.get(Vector.I2);
-                    if (!Float.isFinite(x1) || !Float.isFinite(y1) || !Float.isFinite(x2)
-                            || !Float.isFinite(y2)) {
-                        continue;
+                    segmentCount++;
+                    curved |= !straight;
+                    if (rectangular) {
+                        Point start = points.getFirst();
+                        Point end = points.getLast();
+                        int axis = start.getX() == end.getX() ? 1 : start.getY() == end.getY() ? 2 : 0;
+                        rectangular = straight && axis != 0 && axis != previousAxis;
+                        previousAxis = axis;
                     }
-                    if (Math.abs(x2 - x1) < MIN_SEGMENT_LENGTH && Math.abs(y2 - y1) < MIN_SEGMENT_LENGTH) {
-                        continue;
+                    for (int i = 0; i < coordinates.size(); i += 2) {
+                        float x = coordinates.get(i);
+                        float y = coordinates.get(i + 1);
+                        minX = Math.min(minX, x);
+                        minY = Math.min(minY, y);
+                        maxX = Math.max(maxX, x);
+                        maxY = Math.max(maxY, y);
                     }
                     if (segments.size() >= MAX_SEGMENTS_PER_PATH
                             || segmentsUsed + segments.size() >= segmentBudget) {
                         segmentsTruncated = true;
-                        if (segmentsUsed + segments.size() >= segmentBudget) {
-                            truncated = true;
-                        }
-                        break search;
+                        truncated |= segmentsUsed + segments.size() >= segmentBudget;
+                        continue;
                     }
-                    segments.add(List.of(finiteOrZero(x1), finiteOrZero(y1), finiteOrZero(x2), finiteOrZero(y2)));
-                    minX = Math.min(minX, Math.min(x1, x2));
-                    minY = Math.min(minY, Math.min(y1, y2));
-                    maxX = Math.max(maxX, Math.max(x1, x2));
-                    maxY = Math.max(maxY, Math.max(y1, y2));
+                    segments.add(List.copyOf(coordinates));
+                }
+                if (segmentCount > startSegmentCount) {
+                    subpathsWithGeometry++;
                 }
             }
 
-            if (segments.isEmpty()) {
+            if (!Float.isFinite(minX)) {
                 return null;
             }
 
             boolean stroke = (info.getOperation() & PathRenderInfo.STROKE) != 0;
             boolean fill = (info.getOperation() & PathRenderInfo.FILL) != 0;
+            boolean clip = info.isPathModifiesClippingPath();
+            boolean pattern = (fill && info.getFillColor() instanceof PatternColor)
+                    || (stroke && info.getStrokeColor() instanceof PatternColor);
             Float lineWidth = safeLineWidth(info);
             float thickness = Math.min(maxX - minX, maxY - minY);
             float thinLimit = Math.max(MIN_FILLED_LINE_THICKNESS, lineWidth == null ? 0f : lineWidth);
-            if (!stroke && fill && thickness > thinLimit) {
-                return null;
-            }
+            boolean line = !curved && !clip && !pattern && (stroke || thickness <= thinLimit);
+            String shape = curved ? "CURVE" : rectangular && subpathsWithGeometry == 1 && segmentCount == 4 ? "RECTANGLE"
+                    : closed ? "POLYGON" : segmentCount == 1 ? "LINE" : "POLYLINE";
 
             segmentsUsed += segments.size();
             return new LineEvent(
                     index,
-                    "LINE",
+                    line ? "LINE" : "PATH",
                     null,
-                    List.of(finiteOrZero(minX), finiteOrZero(minY), finiteOrZero(maxX), finiteOrZero(maxY)),
+                    List.of(minX, minY, maxX, maxY),
                     List.copyOf(segments),
                     closed,
                     stroke,
                     fill,
                     lineWidth,
-                    segmentsTruncated);
+                    segmentsTruncated,
+                    shape,
+                    clip,
+                    pattern,
+                    fill ? info.getRule() : null,
+                    clip ? info.getClippingRule() : null);
         }
 
         private static Vector transformPoint(Point point, Matrix ctm) {
@@ -464,7 +622,7 @@ public class PdfContentStreamExtractor {
     public record Baseline(float x, float y, float width, float height) {
     }
 
-    public sealed interface StreamEvent permits TextEvent, ImageEvent, LineEvent {
+    public sealed interface StreamEvent permits TextEvent, ImageEvent, LineEvent, ObjectEvent {
         int index();
 
         String type();
@@ -484,7 +642,12 @@ public class PdfContentStreamExtractor {
 
     public record LineEvent(int index, String type, Baseline baseline, List<Float> rect,
             List<List<Float>> segments, boolean closed, boolean stroke, boolean fill, Float lineWidth,
-            boolean segmentsTruncated) implements StreamEvent {
+            boolean segmentsTruncated, String shape, boolean clip, boolean pattern, Integer fillRule,
+            Integer clipRule) implements StreamEvent {
+    }
+
+    public record ObjectEvent(int index, String type, Baseline baseline, List<Float> rect,
+            String subtype, String name) implements StreamEvent {
     }
 
     public record PageStream(int pageNumber, float width, float height, List<StreamEvent> events,
