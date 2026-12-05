@@ -12,14 +12,20 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.itextpdf.forms.PdfAcroForm;
 import com.itextpdf.forms.fields.SignatureFormFieldBuilder;
 import com.itextpdf.io.font.constants.StandardFonts;
 import com.itextpdf.kernel.font.PdfFontFactory;
 import com.itextpdf.kernel.geom.Rectangle;
+import com.itextpdf.kernel.pdf.PdfArray;
+import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfReader;
+import com.itextpdf.kernel.pdf.PdfStream;
 import com.itextpdf.kernel.pdf.PdfWriter;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
@@ -95,6 +101,8 @@ class MockStampTests {
 				.andExpect(jsonPath("$.signatures[0].coversWholeDocument").value(true))
 				.andExpect(jsonPath("$.signatures[0].signerName").value("Mock Tester"));
 
+		assertSealImageInsideAppearanceBox(stamped, 2);
+
 		try (var entries = Files.list(workspace.root())) {
 			assertThat(entries.toList()).isEmpty();
 		}
@@ -126,6 +134,8 @@ class MockStampTests {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.signatures[0].fieldName").value("seal_slot"))
 				.andExpect(jsonPath("$.signatures[0].integrityValid").value(true));
+
+		assertSealImageInsideAppearanceBox(stamped, 1);
 
 		// 纯可视化盖章（不附带签名）
 		String visualOnly = """
@@ -177,5 +187,45 @@ class MockStampTests {
 			form.addField(sig, page);
 		}
 		return out.toByteArray();
+	}
+
+	private static void assertSealImageInsideAppearanceBox(byte[] pdfBytes, int pageNumber) throws Exception {
+		Pattern cmPattern = Pattern.compile(
+				"([\\d.\\-]+)\\s+0\\s+0\\s+([\\d.\\-]+)\\s+([\\d.\\-]+)\\s+([\\d.\\-]+)\\s+cm\\s+/Im1\\s+Do");
+		try (PdfDocument doc = new PdfDocument(new PdfReader(new ByteArrayInputStream(pdfBytes)))) {
+			PdfArray annots = doc.getPage(pageNumber).getPdfObject().getAsArray(PdfName.Annots);
+			assertThat(annots).isNotNull();
+			assertThat(annots.size()).isGreaterThan(0);
+
+			PdfDictionary sigAnnot = annots.getAsDictionary(annots.size() - 1);
+			PdfStream nStream = sigAnnot.getAsDictionary(PdfName.AP).getAsStream(PdfName.N);
+			PdfStream frm = nStream.getAsDictionary(PdfName.Resources)
+					.getAsDictionary(PdfName.XObject)
+					.getAsStream(new PdfName("FRM"));
+			PdfStream n2 = frm.getAsDictionary(PdfName.Resources)
+					.getAsDictionary(PdfName.XObject)
+					.getAsStream(new PdfName("n2"));
+
+			PdfArray bbox = n2.getAsArray(PdfName.BBox);
+			assertThat(bbox).isNotNull();
+			float bboxW = bbox.getAsNumber(2).floatValue() - bbox.getAsNumber(0).floatValue();
+			float bboxH = bbox.getAsNumber(3).floatValue() - bbox.getAsNumber(1).floatValue();
+
+			String content = new String(n2.getBytes(), StandardCharsets.ISO_8859_1);
+			Matcher matcher = cmPattern.matcher(content);
+			assertThat(matcher.find()).as("n2 stream should render /Im1 inside appearance: %s", content).isTrue();
+
+			float sx = Float.parseFloat(matcher.group(1));
+			float sy = Float.parseFloat(matcher.group(2));
+			float tx = Float.parseFloat(matcher.group(3));
+			float ty = Float.parseFloat(matcher.group(4));
+
+			assertThat(sx).isPositive();
+			assertThat(sy).isPositive();
+			assertThat(tx).isGreaterThanOrEqualTo(0f);
+			assertThat(ty).isGreaterThanOrEqualTo(0f);
+			assertThat(tx + sx).isLessThanOrEqualTo(bboxW + 0.5f);
+			assertThat(ty + sy).isLessThanOrEqualTo(bboxH + 0.5f);
+		}
 	}
 }

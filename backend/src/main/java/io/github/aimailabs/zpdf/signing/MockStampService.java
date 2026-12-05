@@ -47,6 +47,9 @@ import com.itextpdf.layout.borders.Border;
 import com.itextpdf.layout.element.Div;
 import com.itextpdf.layout.element.Image;
 import com.itextpdf.layout.properties.HorizontalAlignment;
+import com.itextpdf.layout.properties.Property;
+import com.itextpdf.layout.properties.UnitValue;
+import com.itextpdf.layout.properties.VerticalAlignment;
 import com.itextpdf.signatures.BouncyCastleDigest;
 import com.itextpdf.signatures.PdfSigner;
 import com.itextpdf.signatures.PrivateKeySignature;
@@ -401,16 +404,24 @@ public class MockStampService {
                     : fitRect(target.rect(), imageData.getWidth(), imageData.getHeight());
 
             Image img = new Image(imageData);
-            img.scaleToFit(sigBox.getWidth(), sigBox.getHeight());
+            img.scaleToFit(Math.max(1f, sigBox.getWidth() - 0.5f), Math.max(1f, sigBox.getHeight() - 0.5f));
             img.setHorizontalAlignment(HorizontalAlignment.CENTER);
             Div container = new Div()
+                    .setWidth(sigBox.getWidth())
+                    .setHeight(sigBox.getHeight())
                     .setBorder(Border.NO_BORDER)
                     .setPadding(0)
                     .setMargin(0)
+                    .setVerticalAlignment(VerticalAlignment.MIDDLE)
                     .add(img);
 
             SignatureFieldAppearance appearance = new SignatureFieldAppearance(fieldName);
             appearance.setContent(container);
+            UnitValue zeroPadding = UnitValue.createPointValue(0);
+            appearance.setProperty(Property.PADDING_TOP, zeroPadding);
+            appearance.setProperty(Property.PADDING_RIGHT, zeroPadding);
+            appearance.setProperty(Property.PADDING_BOTTOM, zeroPadding);
+            appearance.setProperty(Property.PADDING_LEFT, zeroPadding);
             appearance.setBorder(Border.NO_BORDER);
 
             SignerProperties props = new SignerProperties()
@@ -439,7 +450,7 @@ public class MockStampService {
                     PdfPage page = doc.getPage(p);
                     Rectangle pageBox = clampToPage(page, target.rect());
                     Rectangle fitted = fitRect(pageBox, imageData.getWidth(), imageData.getHeight());
-                    new PdfCanvas(page).addImageFittedIntoRectangle(imageData, fitted, false);
+                    new PdfCanvas(page, true).addImageFittedIntoRectangle(imageData, fitted, false);
                 }
             }
 
@@ -486,13 +497,13 @@ public class MockStampService {
                         PdfPage page = doc.getPage(p);
                         Rectangle fitted = fitRect(clampToPage(page, target.rect()),
                                 imageData.getWidth(), imageData.getHeight());
-                        new PdfCanvas(page).addImageFittedIntoRectangle(imageData, fitted, false);
+                        new PdfCanvas(page, true).addImageFittedIntoRectangle(imageData, fitted, false);
                     }
                 } else {
                     PdfPage page = doc.getPage(target.pageNumber());
                     Rectangle fitted = fitRect(clampToPage(page, target.rect()),
                             imageData.getWidth(), imageData.getHeight());
-                    new PdfCanvas(page).addImageFittedIntoRectangle(imageData, fitted, false);
+                    new PdfCanvas(page, true).addImageFittedIntoRectangle(imageData, fitted, false);
                 }
             });
         }
