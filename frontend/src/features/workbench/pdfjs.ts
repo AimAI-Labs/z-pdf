@@ -58,7 +58,8 @@ let modulePromise: Promise<PdfModule> | undefined;
 
 export function loadPdfModule() {
   if (!modulePromise) {
-    const url = `${directory}build/pdf.mjs`;
+    // 使用同源绝对 URL，避免 Vite 开发态向 public 静态模块注入 ?import 触发 transform 报错。
+    const url = new URL(`${directory}build/pdf.mjs`, window.location.origin).href;
     modulePromise = (import(/* @vite-ignore */ url) as Promise<PdfModule>)
       .then((pdf) => {
         if (pdf.version !== version) {
