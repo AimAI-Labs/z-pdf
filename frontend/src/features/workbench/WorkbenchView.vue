@@ -76,6 +76,44 @@ interface PdfSnapshot {
 }
 
 const MAX_BYTES = 25 * 1024 * 1024;
+const SIDEBAR_STORAGE_KEY = "zpdf.workbench.sidebarWidth";
+const DEFAULT_SIDEBAR_WIDTH = 416;
+const MIN_SIDEBAR_WIDTH = 320;
+const MAX_SIDEBAR_WIDTH = 760;
+
+function clampSidebarWidth(raw: number) {
+  if (!Number.isFinite(raw)) return DEFAULT_SIDEBAR_WIDTH;
+  const maxAllowed =
+    typeof window === "undefined"
+      ? MAX_SIDEBAR_WIDTH
+      : Math.max(
+          MIN_SIDEBAR_WIDTH,
+          Math.min(MAX_SIDEBAR_WIDTH, Math.floor(window.innerWidth - 360)),
+        );
+  return Math.round(Math.min(maxAllowed, Math.max(MIN_SIDEBAR_WIDTH, raw)));
+}
+
+function readStoredSidebarWidth() {
+  if (typeof window === "undefined") return DEFAULT_SIDEBAR_WIDTH;
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+    if (!raw) return DEFAULT_SIDEBAR_WIDTH;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clampSidebarWidth(parsed) : DEFAULT_SIDEBAR_WIDTH;
+  } catch {
+    return DEFAULT_SIDEBAR_WIDTH;
+  }
+}
+
+function persistSidebarWidth(width: number) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(Math.round(width)));
+  } catch {
+    // 隐私模式下忽略写入失败。
+  }
+}
+
 const route = useRoute();
 const router = useRouter();
 const fileInput = useTemplateRef<HTMLInputElement>("fileInput");
@@ -91,6 +129,9 @@ const active = ref<string | null>(null);
 const page = ref(1);
 const tab = ref("fields");
 const base64Open = ref(false);
+const sidebarWidth = ref(readStoredSidebarWidth());
+const resizingSidebar = ref(false);
+let sidebarDrag: { pointerId: number; startX: number; startWidth: number } | null = null;
 const busy = ref(false);
 const inspecting = ref(false);
 const signaturePlacement = shallowRef<SignaturePlacement>();
@@ -680,6 +721,57 @@ function beforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = "";
 }
 
+function startSidebarResize(event: PointerEvent) {
+  if (event.button !== 0) return;
+  const handle = event.currentTarget as HTMLElement | null;
+  if (!handle) return;
+  event.preventDefault();
+  sidebarDrag = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startWidth: sidebarWidth.value,
+  };
+  resizingSidebar.value = true;
+  handle.setPointerCapture(event.pointerId);
+}
+
+function moveSidebarResize(event: PointerEvent) {
+  if (!sidebarDrag || event.pointerId !== sidebarDrag.pointerId) return;
+  sidebarWidth.value = clampSidebarWidth(sidebarDrag.startWidth + (sidebarDrag.startX - event.clientX));
+}
+
+function endSidebarResize(event: PointerEvent) {
+  if (!sidebarDrag || event.pointerId !== sidebarDrag.pointerId) return;
+  const handle = event.currentTarget as HTMLElement | null;
+  if (handle?.hasPointerCapture(event.pointerId)) {
+    handle.releasePointerCapture(event.pointerId);
+  }
+  sidebarDrag = null;
+  resizingSidebar.value = false;
+  persistSidebarWidth(sidebarWidth.value);
+}
+
+function resetSidebarWidth() {
+  sidebarWidth.value = clampSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+  persistSidebarWidth(sidebarWidth.value);
+}
+
+function handleSidebarResizeKeydown(event: KeyboardEvent) {
+  const step = event.shiftKey ? 48 : 16;
+  if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    sidebarWidth.value = clampSidebarWidth(sidebarWidth.value + step);
+    persistSidebarWidth(sidebarWidth.value);
+  } else if (event.key === "ArrowRight") {
+    event.preventDefault();
+    sidebarWidth.value = clampSidebarWidth(sidebarWidth.value - step);
+    persistSidebarWidth(sidebarWidth.value);
+  } else if (event.key === "Home" || event.key === "Enter") {
+    event.preventDefault();
+    resetSidebarWidth();
+  }
+}
+
 watch(
   () => route.query.tool,
   (tool) => {
@@ -745,6 +837,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="workbench-shell relative flex h-full w-full flex-col bg-background text-foreground"
+    :class="{ 'select-none': resizingSidebar }"
     v-on="dropHandlers"
   >
     <div
@@ -887,7 +980,11 @@ onBeforeUnmount(() => {
     </div>
 
     <main class="workbench-main min-h-0 flex-1">
-      <div v-if="currentSnapshot" class="reading-layout">
+      <div
+        v-if="currentSnapshot"
+        class="reading-layout"
+        :style="{ '--sidebar-width': `${sidebarWidth}px` }"
+      >
         <PdfPreview
           ref="pdfPreview"
           :key="currentSnapshot.key"
@@ -919,12 +1016,36 @@ onBeforeUnmount(() => {
           @stream-select="handlePreviewSelectStreamEvent"
         />
 
-        <Tabs
-          v-if="inspected"
-          :model-value="tab"
-          activation-mode="manual"
-          :unmount-on-hide="false"
-          class="details flex min-h-0 min-w-0 flex-col border-l border-border bg-card"
+        <div class="details relative flex min-h-0 min-w-0 flex-col border-l border-border bg-card">
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整右侧栏宽度"
+            :aria-valuenow="sidebarWidth"
+            :aria-valuemin="MIN_SIDEBAR_WIDTH"
+            :aria-valuemax="MAX_SIDEBAR_WIDTH"
+            tabindex="0"
+            class="group/sidebar-resize absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize touch-none bg-transparent outline-none max-[960px]:hidden"
+            @pointerdown="startSidebarResize"
+            @pointermove="moveSidebarResize"
+            @pointerup="endSidebarResize"
+            @pointercancel="endSidebarResize"
+            @dblclick="resetSidebarWidth"
+            @keydown="handleSidebarResizeKeydown"
+          >
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 transition-colors duration-150 group-hover/sidebar-resize:bg-foreground/25 group-focus-visible/sidebar-resize:bg-foreground/35"
+              :class="resizingSidebar ? 'bg-foreground/40' : 'bg-transparent'"
+            />
+          </div>
+
+          <Tabs
+            v-if="inspected"
+            :model-value="tab"
+            activation-mode="manual"
+            :unmount-on-hide="false"
+            class="flex min-h-0 min-w-0 flex-1 flex-col"
           @update:model-value="
             (value) => {
               tab = String(value);
@@ -1015,34 +1136,35 @@ onBeforeUnmount(() => {
               @jump-page="page = $event"
             />
           </TabsContent>
-        </Tabs>
-        <div
-          v-else
-          class="details flex min-h-0 min-w-0 flex-col items-start justify-center gap-3.5 border-l border-border bg-card p-7"
-        >
-          <StatusBadge tone="ok">仅本地预览</StatusBadge>
-          <h3 class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
-            尚未上传服务端解析
-          </h3>
-          <p class="text-[14px] leading-relaxed tracking-[-0.012em] text-muted-foreground">
-            当前 PDF 仅在浏览器内存中离线渲染。如需识别 AcroForm
-            字段、修改表单值或执行签章与验签，请按需触发解析。
-          </p>
-          <div class="flex flex-wrap items-center gap-2.5 pt-1">
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
-              :disabled="busy || inspecting"
-              @click="inspectCurrentSnapshot"
-            >
-              <FileSearch class="size-3.5" />
-              {{ inspecting ? "正在解析…" : "解析字段与签章" }}
-            </Button>
-            <Button type="button" variant="outline" size="sm" @click="setBase64Open(true)">
-              <ArrowLeftRight class="size-3.5" />
-              打开 PDF ⇄ Base64
-            </Button>
+          </Tabs>
+          <div
+            v-else
+            class="flex min-h-0 min-w-0 flex-1 flex-col items-start justify-center gap-3.5 p-7"
+          >
+            <StatusBadge tone="ok">仅本地预览</StatusBadge>
+            <h3 class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
+              尚未上传服务端解析
+            </h3>
+            <p class="text-[14px] leading-relaxed tracking-[-0.012em] text-muted-foreground">
+              当前 PDF 仅在浏览器内存中离线渲染。如需识别 AcroForm
+              字段、修改表单值或执行签章与验签，请按需触发解析。
+            </p>
+            <div class="flex flex-wrap items-center gap-2.5 pt-1">
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                :disabled="busy || inspecting"
+                @click="inspectCurrentSnapshot"
+              >
+                <FileSearch class="size-3.5" />
+                {{ inspecting ? "正在解析…" : "解析字段与签章" }}
+              </Button>
+              <Button type="button" variant="outline" size="sm" @click="setBase64Open(true)">
+                <ArrowLeftRight class="size-3.5" />
+                打开 PDF ⇄ Base64
+              </Button>
+            </div>
           </div>
         </div>
       </div>
@@ -1192,7 +1314,10 @@ onBeforeUnmount(() => {
    进而连带 TabsList 宽度、flex-1 trigger 宽度与 TabsIndicator 测量值重排。 */
 .reading-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 26rem;
+  grid-template-columns: minmax(
+    0,
+    1fr
+  ) clamp(320px, var(--sidebar-width, 416px), max(320px, calc(100vw - 360px)));
   height: 100%;
   min-height: 0;
 }
