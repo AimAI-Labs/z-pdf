@@ -121,6 +121,7 @@ watch(
       cancelled = true;
       cancelText?.();
       cancelRender?.();
+      if (!cancelRender) releaseCanvas(canvas);
       canvas.remove();
       text.remove();
     });
@@ -183,18 +184,23 @@ watch(
         });
         cancelText = undefined;
       } catch {
-        if (!cancelled) renderError.value = "此页无法预览。";
-      } finally {
-        if (cancelled || renderError.value) {
-          canvas.width = 0;
-          canvas.height = 0;
+        if (!cancelled) {
+          pageReady.value = false;
+          renderError.value = "此页无法预览。";
         }
+      } finally {
+        if (cancelled || renderError.value) releaseCanvas(canvas);
         page?.cleanup();
       }
     })();
   },
   { flush: "post" },
 );
+
+function releaseCanvas(canvas: HTMLCanvasElement) {
+  canvas.width = 0;
+  canvas.height = 0;
+}
 
 const overlays = computed(() => {
   const view = viewport.value;
