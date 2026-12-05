@@ -59,7 +59,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
 </script>
 
 <template>
-  <form class="min-w-0 space-y-2.5" @submit.prevent="emit('save')">
+  <form class="min-w-0 space-y-3" @submit.prevent="emit('save')">
     <div
       v-if="draft.size || view.editable"
       class="flex flex-wrap items-center justify-between gap-2 pb-1"
@@ -67,7 +67,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
       <Transition name="fade-soft">
         <span
           v-if="draft.size"
-          class="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200/80"
+          class="inline-flex items-center rounded-full border border-amber-600/25 bg-amber-50/90 px-2.5 py-0.5 text-[12px] font-normal text-amber-900"
           role="status"
         >
           {{ draft.size }} 项未应用
@@ -88,13 +88,13 @@ function handleSelectChange(fullName: string, raw: unknown) {
 
     <p
       v-if="view.reason"
-      class="rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground"
+      class="rounded-md border border-black/[0.08] bg-background px-3 py-2.5 text-[12px] leading-relaxed text-muted-foreground"
     >
       {{ reasons[view.reason] ?? problemText(view.reason) }}
     </p>
     <p
       v-if="view.warnings.includes('UNSUPPORTED_FIELDS')"
-      class="rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900"
+      class="rounded-md border border-amber-600/25 bg-amber-50/80 px-3 py-2.5 text-[12px] text-amber-900"
     >
       部分字段类型只支持查看。
     </p>
@@ -103,21 +103,21 @@ function handleSelectChange(fullName: string, raw: unknown) {
       <template v-for="(field, index) in view.fields" :key="field.fullName">
         <section
           :id="`pdf-field-${index}`"
-          class="field-item border-t border-border/80 px-2.5 py-3 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          class="field-item border-t border-black/[0.06] px-2.5 py-3.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
           :class="
             field.fullName === active
-              ? 'bg-accent/70 ring-1 ring-inset ring-primary/20 rounded-md'
-              : 'hover:bg-muted/35'
+              ? 'rounded-sm bg-primary/[0.06] ring-1 ring-inset ring-primary/25'
+              : 'hover:bg-background/70'
           "
           tabindex="-1"
         >
           <div
-            class="flex items-center justify-between gap-2 text-xs font-semibold text-foreground"
+            class="flex items-center justify-between gap-2 text-[13px] font-semibold tracking-[-0.012em] text-foreground"
           >
             <label :for="`pdf-input-${index}`" class="break-words">{{ field.fullName }}</label>
             <span
               v-if="field.readOnly"
-              class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground"
+              class="shrink-0 rounded-full border border-black/[0.08] bg-background px-2 py-0.5 text-[11px] font-normal text-muted-foreground"
             >
               只读
             </span>
@@ -127,7 +127,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
             <p
               v-if="errors.has(field.fullName)"
               :id="`pdf-error-${index}`"
-              class="mt-1.5 text-xs text-destructive"
+              class="mt-1.5 text-[12px] text-destructive"
               role="status"
             >
               {{ problemText(errors.get(field.fullName) ?? "") }}
@@ -137,7 +137,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
           <output
             v-if="field.readOnly"
             :id="`pdf-input-${index}`"
-            class="mt-1.5 block rounded-md bg-muted/40 px-2.5 py-1.5 text-sm text-foreground break-words"
+            class="mt-2 block rounded-sm bg-background px-2.5 py-1.5 text-[13px] text-foreground break-words"
           >
             {{
               typeof field.value === "boolean"
@@ -158,7 +158,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
             :maxlength="field.maxLength ?? undefined"
             rows="3"
             :aria-describedby="errors.has(field.fullName) ? `pdf-error-${index}` : undefined"
-            class="mt-1.5 block w-full resize-y rounded-md border border-input bg-card px-2.5 py-1.5 text-sm text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
+            class="mt-2 block w-full resize-y rounded-sm border border-input bg-card px-2.5 py-1.5 text-[13px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-2 focus:outline-offset-0 focus:outline-ring"
             @input="emit('change', field.fullName, ($event.target as HTMLTextAreaElement).value)"
           />
 
@@ -170,13 +170,13 @@ function handleSelectChange(fullName: string, raw: unknown) {
             :required="field.required && draft.has(field.fullName)"
             :maxlength="field.maxLength ?? undefined"
             :aria-describedby="errors.has(field.fullName) ? `pdf-error-${index}` : undefined"
-            class="mt-1.5 block h-8.5 w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-sm text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
+            class="mt-2 block h-8.5 w-full rounded-sm border border-input bg-card px-2.5 py-1.5 text-[13px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-2 focus:outline-offset-0 focus:outline-ring"
             @input="emit('change', field.fullName, ($event.target as HTMLInputElement).value)"
           />
 
           <label
             v-else-if="field.kind === 'CHECKBOX'"
-            class="mt-1.5 inline-flex cursor-pointer items-center gap-2 text-sm text-foreground select-none"
+            class="mt-2 inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground select-none"
           >
             <input
               :id="`pdf-input-${index}`"
@@ -192,12 +192,12 @@ function handleSelectChange(fullName: string, raw: unknown) {
             v-else-if="field.kind === 'RADIO'"
             role="radiogroup"
             :aria-label="field.fullName"
-            class="mt-1.5 grid gap-1.5"
+            class="mt-2 grid gap-1.5"
           >
             <label
               v-for="(option, optionIndex) in field.options"
               :key="option.value"
-              class="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground select-none"
+              class="inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground select-none"
             >
               <input
                 :id="optionIndex === 0 ? `pdf-input-${index}` : undefined"
@@ -211,7 +211,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
             </label>
           </div>
 
-          <div v-else-if="field.kind === 'SELECT'" class="mt-1.5">
+          <div v-else-if="field.kind === 'SELECT'" class="mt-2">
             <Select
               :model-value="selectModelValue(field)"
               :disabled="busy"
@@ -232,7 +232,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
             </Select>
           </div>
 
-          <div v-if="field.widgets.length" class="mt-2 flex flex-wrap gap-1.5">
+          <div v-if="field.widgets.length" class="mt-2.5 flex flex-wrap gap-1.5">
             <Button
               v-for="page in [...new Set(field.widgets.map((widget) => widget.pageIndex + 1))]"
               :key="page"

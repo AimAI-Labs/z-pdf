@@ -493,9 +493,9 @@ function updateZoom(value: unknown) {
 </script>
 
 <template>
-  <section class="min-w-0" aria-label="PDF 预览">
+  <section class="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="PDF 预览">
     <div
-      class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2.5"
+      class="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] bg-card px-4 py-2"
     >
       <div class="flex items-center gap-1.5">
         <Button
@@ -508,7 +508,7 @@ function updateZoom(value: unknown) {
           <ChevronLeft class="size-3.5" />
           上一页
         </Button>
-        <label class="flex items-center gap-1.5 text-sm text-muted-foreground">
+        <label class="flex items-center gap-1.5 text-[13px] tabular-nums text-muted-foreground">
           <span class="sr-only">页码</span>
           <input
             type="number"
@@ -516,7 +516,7 @@ function updateZoom(value: unknown) {
             :max="Math.max(1, resolvedPageCount)"
             :value="pageNumber"
             :disabled="resolvedPageCount <= 0"
-            class="h-7.5 w-14 rounded-md border border-input bg-card px-2 text-center text-sm text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60 disabled:opacity-50"
+            class="h-8 w-14 rounded-sm border border-input bg-card px-2 text-center text-[13px] tabular-nums text-foreground transition-[border-color] duration-150 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring disabled:opacity-45"
             @change="
               (event) => {
                 const input = event.target as HTMLInputElement;
@@ -545,20 +545,20 @@ function updateZoom(value: unknown) {
         <button
           type="button"
           :aria-pressed="showGuides"
-          class="inline-flex h-7.5 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-[color,background-color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          class="inline-flex min-h-8 items-center gap-1.5 rounded-sm border px-2.5 text-[12px] font-normal tracking-[-0.01em] transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.96] motion-reduce:active:scale-100"
           :class="
             showGuides
-              ? 'border-primary bg-primary text-primary-foreground shadow-xs'
-              : 'border-input bg-card text-foreground shadow-2xs hover:bg-accent'
+              ? 'border-primary bg-primary text-primary-foreground hover:bg-primary-focus'
+              : 'border-input bg-card text-foreground hover:bg-muted hover:border-foreground/25'
           "
           @click="toggleGuides"
         >
           <Ruler class="size-3.5" />
           坐标线
         </button>
-        <span class="text-xs font-medium text-muted-foreground">缩放</span>
+        <span class="text-[12px] text-muted-foreground">缩放</span>
         <Select :model-value="String(zoom)" @update:model-value="updateZoom">
-          <SelectTrigger class="h-7.5 w-28 text-xs" aria-label="缩放比例">
+          <SelectTrigger class="min-h-8 w-28 text-[12px]" aria-label="缩放比例">
             <SelectValue>{{ formatZoomLabel(zoom) }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -572,18 +572,21 @@ function updateZoom(value: unknown) {
       </div>
     </div>
 
-    <div v-if="placementEnabled" class="grid gap-2 border-b border-border bg-muted/30 px-3 py-2.5">
+    <div
+      v-if="placementEnabled"
+      class="shrink-0 grid gap-2 border-b border-black/[0.06] bg-secondary px-4 py-2.5"
+    >
       <div class="flex flex-wrap items-center gap-2">
         <button
           ref="placementToggle"
           type="button"
           :aria-pressed="picking"
           :disabled="!pdfDocument || Boolean(loadError)"
-          class="inline-flex h-7.5 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-[color,background-color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
+          class="inline-flex min-h-8 items-center gap-1.5 rounded-sm border px-3 text-[12px] font-normal tracking-[-0.01em] transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-45 active:scale-[0.96] motion-reduce:active:scale-100"
           :class="
             picking
-              ? 'border-primary bg-primary text-primary-foreground shadow-xs'
-              : 'border-input bg-card text-foreground shadow-2xs hover:bg-accent'
+              ? 'border-primary bg-primary text-primary-foreground hover:bg-primary-focus'
+              : 'border-input bg-card text-foreground hover:bg-muted hover:border-foreground/25'
           "
           @click="togglePicking"
         >
@@ -603,7 +606,7 @@ function updateZoom(value: unknown) {
           <X class="size-3.5" />
           清除章位
         </Button>
-        <div class="text-xs font-medium text-muted-foreground" role="status">
+        <div class="text-[12px] text-muted-foreground" role="status">
           <template v-if="placement">
             章位在第 {{ placement.pageIndex + 1 }} 页 · PDF 坐标
             <span class="inline-block tabular-nums">
@@ -616,7 +619,7 @@ function updateZoom(value: unknown) {
         </div>
       </div>
 
-      <p v-if="picking" class="text-xs text-primary" role="status">
+      <p v-if="picking" class="text-[12px] text-primary" role="status">
         <template v-if="firstCorner">
           已在第 {{ firstCorner.pageNumber }} 页选取首个角点（PDF 坐标 X
           {{ firstCorner.coords[0].toFixed(2) }}，Y {{ firstCorner.coords[1].toFixed(2) }}）。
@@ -629,7 +632,7 @@ function updateZoom(value: unknown) {
         <CollapsibleTrigger as-child>
           <button
             type="button"
-            class="group inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 rounded"
+            class="group inline-flex items-center gap-1 rounded-[5px] text-[12px] text-primary transition-colors duration-150 hover:text-primary-focus focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <ChevronRight
               class="size-3.5 transition-transform duration-200 group-data-[state=open]:rotate-90 motion-reduce:transition-none"
@@ -640,13 +643,13 @@ function updateZoom(value: unknown) {
         <CollapsibleContent>
           <form
             ref="coordinateForm"
-            class="mt-2 flex flex-wrap items-end gap-2 pt-0.5"
+            class="mt-2.5 flex flex-wrap items-end gap-2.5 pt-0.5"
             @submit.prevent="enterCoordinates"
           >
             <label
               v-for="(label, index) in coordinateLabels"
               :key="label"
-              class="grid gap-1 text-xs text-muted-foreground"
+              class="grid gap-1 text-[12px] text-muted-foreground"
             >
               {{ label }}
               <input
@@ -655,10 +658,10 @@ function updateZoom(value: unknown) {
                 step="any"
                 required
                 :value="pagePlacement?.rect[index]"
-                class="h-7.5 w-24 rounded-md border border-input bg-card px-2 text-xs text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
+                class="h-8 w-24 rounded-sm border border-input bg-card px-2.5 text-[12px] tabular-nums text-foreground transition-[border-color] duration-150 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring"
               />
             </label>
-            <Button type="submit" size="sm" variant="secondary" :disabled="!activePageReady">
+            <Button type="submit" size="sm" variant="default" :disabled="!activePageReady">
               应用章位
             </Button>
           </form>
@@ -668,7 +671,7 @@ function updateZoom(value: unknown) {
 
     <p
       v-if="pdfDocument && (pdfDocument.isPureXfa || xfaFormat) && !loadError"
-      class="border-b border-border px-3 py-2 text-xs text-muted-foreground"
+      class="shrink-0 border-b border-black/[0.06] bg-card px-4 py-2 text-[12px] text-muted-foreground"
       role="status"
     >
       {{
@@ -680,14 +683,14 @@ function updateZoom(value: unknown) {
 
     <div
       ref="scrollArea"
-      class="preview-area bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+      class="preview-area bg-background focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
       tabindex="0"
       aria-label="可滚动的 PDF 页面"
     >
-      <p v-if="loadError" class="m-1 text-sm text-muted-foreground" role="status">
+      <p v-if="loadError" class="m-2 text-[14px] text-muted-foreground" role="status">
         {{ loadError }}
       </p>
-      <p v-else-if="!pdfDocument" class="m-1 text-sm text-muted-foreground" role="status">
+      <p v-else-if="!pdfDocument" class="m-2 text-[14px] text-muted-foreground" role="status">
         正在加载 PDF…
       </p>
       <div v-else class="preview-pages">
@@ -700,7 +703,7 @@ function updateZoom(value: unknown) {
         >
           <div
             v-if="resolvedPageCount > 1"
-            class="mb-1 text-center text-[11px] font-medium tabular-nums text-muted-foreground"
+            class="mb-2 text-center text-[11px] font-normal tabular-nums tracking-[-0.01em] text-muted-foreground"
             aria-hidden="true"
           >
             第 {{ num }} / {{ resolvedPageCount }} 页
@@ -743,19 +746,27 @@ function updateZoom(value: unknown) {
 <style scoped>
 .preview-area {
   position: relative;
-  min-height: 22rem;
-  height: min(68vh, 54rem);
+  flex: 1 1 0%;
+  min-height: 0;
   overflow: auto;
-  padding: 14px;
+  overscroll-behavior: contain;
+  padding: 24px 20px;
 }
 .preview-pages {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 28px;
   min-width: max-content;
 }
 .preview-page-slot {
   width: max-content;
   margin-inline: auto;
+}
+@media (max-width: 960px) {
+  .preview-area {
+    flex: none;
+    min-height: 22rem;
+    height: 62dvh;
+  }
 }
 </style>

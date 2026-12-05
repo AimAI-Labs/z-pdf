@@ -18,14 +18,14 @@ const delegatedProps = computed(() => {
     v-bind="delegatedProps"
     :class="
       cn(
-        'relative flex w-full cursor-default select-none items-center rounded-md py-1.5 pr-8 pl-2.5 text-sm outline-none transition-colors duration-100 data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50',
+        'relative flex w-full cursor-default select-none items-center rounded-[7px] py-1.5 pr-8 pl-2.5 text-[13px] outline-none transition-colors duration-100 data-highlighted:bg-primary data-highlighted:text-primary-foreground data-disabled:pointer-events-none data-disabled:opacity-45',
         props.class,
       )
     "
   >
     <span class="absolute right-2 flex size-3.5 items-center justify-center">
       <SelectItemIndicator>
-        <Check class="size-3.5 text-primary" />
+        <Check class="size-3.5 text-current" />
       </SelectItemIndicator>
     </span>
     <SelectItemText>

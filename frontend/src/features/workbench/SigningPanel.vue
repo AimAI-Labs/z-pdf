@@ -160,20 +160,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="grid gap-3" aria-label="签章与验签">
+  <section class="grid gap-3.5" aria-label="签章与验签">
     <p
       v-if="signedByWorkbench"
-      class="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-sm text-emerald-800"
+      class="rounded-md border border-emerald-600/20 bg-emerald-50/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-emerald-900"
     >
       当前 PDF 已在本次会话通过同步签章与验签门禁。
     </p>
     <p
       v-else-if="inspected.hasSignature"
-      class="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-sm text-amber-900"
+      class="rounded-md border border-amber-600/25 bg-amber-50/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-amber-900"
     >
       当前 PDF 包含数字签名，字段已锁定为只读。
     </p>
-    <p v-else class="text-xs text-muted-foreground">当前 PDF 未检测到数字签名。</p>
+    <p v-else class="text-[13px] text-muted-foreground">当前 PDF 未检测到数字签名。</p>
 
     <div class="flex flex-wrap items-center gap-2">
       <AlertDialog v-if="canSubmit">
@@ -185,17 +185,19 @@ onBeforeUnmount(() => {
         </AlertDialogTrigger>
         <!-- 签章确认步骤遵循红线：禁止位移动画，仅纯透明度淡入淡出 -->
         <AlertDialogContent fade-only>
-          <div class="space-y-1.5">
-            <AlertDialogTitle class="text-base font-semibold text-foreground">
+          <div class="space-y-2">
+            <AlertDialogTitle class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
               确认对当前 PDF 执行签章？
             </AlertDialogTitle>
-            <AlertDialogDescription class="text-sm text-muted-foreground">
+            <AlertDialogDescription
+              class="text-[14px] leading-relaxed tracking-[-0.01em] text-muted-foreground"
+            >
               {{
                 placement ? `章位在第 ${placement.pageIndex + 1} 页。` : "使用平台默认章位。"
               }}后端将在验签通过后返回已签 PDF，服务端不会留存该文件。
             </AlertDialogDescription>
           </div>
-          <div class="flex justify-end gap-2">
+          <div class="flex justify-end gap-2.5">
             <AlertDialogCancel as-child>
               <Button type="button" variant="outline" size="sm">取消</Button>
             </AlertDialogCancel>
@@ -220,26 +222,26 @@ onBeforeUnmount(() => {
       </Button>
     </div>
 
-    <p v-if="unsaved" class="text-xs text-muted-foreground">
+    <p v-if="unsaved" class="text-[12px] text-muted-foreground">
       请先应用或放弃当前字段修改，再执行签章。
     </p>
-    <p v-else-if="!enabled && !inspected.hasSignature" class="text-xs text-muted-foreground">
+    <p v-else-if="!enabled && !inspected.hasSignature" class="text-[12px] text-muted-foreground">
       当前环境未开放签章提交。
     </p>
     <p
       v-else-if="!inspected.capabilities.canSign && !inspected.hasSignature"
-      class="text-xs text-muted-foreground"
+      class="text-[12px] text-muted-foreground"
     >
       当前 PDF 格式不支持签章。
     </p>
-    <p v-if="signing" class="text-xs text-muted-foreground" role="status">
+    <p v-if="signing" class="text-[12px] text-muted-foreground" role="status">
       正在调用签章与验签服务…
     </p>
 
     <Transition name="fade-soft">
       <div
         v-if="verification"
-        class="grid gap-2.5 rounded-lg border border-border bg-muted/35 p-3"
+        class="grid gap-3 rounded-md border border-black/[0.08] bg-background p-3.5"
         aria-live="polite"
       >
         <div class="flex flex-wrap items-center gap-2">
@@ -248,7 +250,7 @@ onBeforeUnmount(() => {
           </StatusBadge>
           <span
             v-if="modeLabel[verification.mode]"
-            class="text-[11px] font-medium text-muted-foreground"
+            class="text-[11px] font-normal text-muted-foreground"
           >
             {{ modeLabel[verification.mode] }}
           </span>
@@ -256,7 +258,7 @@ onBeforeUnmount(() => {
 
         <p
           v-if="verification.state === 'INTEGRITY_ONLY'"
-          class="text-xs leading-relaxed text-amber-900"
+          class="text-[12px] leading-relaxed text-amber-900"
         >
           文档内容未被篡改，但签章证书不在当前信任库中或已超出有效期。
         </p>
@@ -265,10 +267,10 @@ onBeforeUnmount(() => {
           <li
             v-for="(sig, index) in verification.signatures"
             :key="`${sig.fieldName}-${index}`"
-            class="grid gap-1.5 rounded-md border border-border/80 bg-background/80 p-2.5 text-xs"
+            class="grid gap-1.5 rounded-sm border border-black/[0.07] bg-card p-3 text-[12px]"
           >
             <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <span class="font-medium text-foreground break-all">
+              <span class="font-semibold text-foreground break-all">
                 {{ sig.signerName || sig.fieldName }}
               </span>
               <StatusBadge :tone="certStatusLabel[sig.certificateStatus].tone">
@@ -277,7 +279,9 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
-              <span :class="sig.integrityValid ? 'text-emerald-700' : 'text-amber-800 font-medium'">
+              <span
+                :class="sig.integrityValid ? 'text-emerald-700' : 'font-semibold text-amber-800'"
+              >
                 {{ sig.integrityValid ? "完整性校验通过" : "完整性校验未通过" }}
               </span>
               <span>
@@ -298,7 +302,7 @@ onBeforeUnmount(() => {
 
             <dl class="grid gap-0.5 text-[11px] text-muted-foreground">
               <div v-if="signatureRegions.has(sig.fieldName)" class="grid gap-0.5">
-                <dt class="text-foreground/70">签章区域（PDF 坐标）</dt>
+                <dt class="text-apple-ink-80">签章区域（PDF 坐标）</dt>
                 <dd
                   v-for="(region, regionIndex) in signatureRegions.get(sig.fieldName)"
                   :key="regionIndex"
@@ -308,24 +312,24 @@ onBeforeUnmount(() => {
                 </dd>
               </div>
               <div v-if="sig.signedAt" class="flex flex-wrap gap-1">
-                <dt class="text-foreground/70">签名时间：</dt>
-                <dd>{{ formatDateTime(sig.signedAt) }}</dd>
+                <dt class="text-apple-ink-80">签名时间：</dt>
+                <dd class="tabular-nums">{{ formatDateTime(sig.signedAt) }}</dd>
               </div>
               <div v-if="sig.issuerName" class="flex flex-wrap gap-1">
-                <dt class="text-foreground/70">颁发者：</dt>
+                <dt class="text-apple-ink-80">颁发者：</dt>
                 <dd class="break-all">{{ sig.issuerName }}</dd>
               </div>
               <div v-if="sig.reason" class="flex flex-wrap gap-1">
-                <dt class="text-foreground/70">签章原因：</dt>
+                <dt class="text-apple-ink-80">签章原因：</dt>
                 <dd class="break-all">{{ sig.reason }}</dd>
               </div>
               <div v-if="sig.location" class="flex flex-wrap gap-1">
-                <dt class="text-foreground/70">签章地点：</dt>
+                <dt class="text-apple-ink-80">签章地点：</dt>
                 <dd class="break-all">{{ sig.location }}</dd>
               </div>
             </dl>
 
-            <p v-if="sig.failureReason" class="text-[11px] font-medium text-amber-800">
+            <p v-if="sig.failureReason" class="text-[11px] font-semibold text-amber-800">
               {{ failureReasonLabel[sig.failureReason] ?? sig.failureReason }}
             </p>
           </li>

@@ -252,18 +252,23 @@ onUnmounted(() => {
 <template>
   <aside
     id="base64-drawer"
-    class="flex min-w-0 flex-col bg-card"
+    class="flex h-full min-h-0 min-w-0 flex-col bg-card"
     aria-labelledby="base64-drawer-title"
   >
-    <header class="flex items-start justify-between gap-2 border-b border-border px-3.5 py-3">
+    <header
+      class="shrink-0 flex items-start justify-between gap-2 border-b border-black/[0.06] px-4 py-3"
+    >
       <div class="min-w-0 space-y-1">
         <div class="flex flex-wrap items-center gap-2">
-          <h2 id="base64-drawer-title" class="text-sm font-semibold tracking-tight text-foreground">
+          <h2
+            id="base64-drawer-title"
+            class="text-[15px] font-semibold tracking-[-0.016em] text-foreground"
+          >
             本地 PDF ⇄ Base64
           </h2>
           <StatusBadge tone="ok">仅在浏览器处理</StatusBadge>
         </div>
-        <p class="text-xs text-muted-foreground">
+        <p class="text-[12px] leading-relaxed text-muted-foreground">
           支持纯 Base64 与 PDF Data URL（上限 8 MiB），互转时可在左侧实时预览。
         </p>
       </div>
@@ -279,8 +284,8 @@ onUnmounted(() => {
       </Button>
     </header>
 
-    <div class="drawer-body space-y-3.5 p-3.5">
-      <div class="space-y-2.5 rounded-lg border border-dashed border-border/90 bg-muted/40 p-3">
+    <div class="drawer-body space-y-4 p-4">
+      <div class="space-y-3 rounded-md border border-dashed border-input bg-background p-3.5">
         <input
           ref="fileInput"
           type="file"
@@ -315,23 +320,23 @@ onUnmounted(() => {
 
         <p
           v-if="hasDocument && filename"
-          class="truncate text-xs text-muted-foreground"
+          class="truncate text-[12px] text-muted-foreground"
           :title="filename"
         >
-          当前预览：<span class="font-medium text-foreground">{{ filename }}</span> （{{
+          当前预览：<span class="font-semibold text-foreground">{{ filename }}</span> （{{
             formatBytes(bytes?.byteLength ?? 0)
           }}
           字节）
         </p>
-        <p v-else class="text-xs text-muted-foreground">
+        <p v-else class="text-[12px] text-muted-foreground">
           点击选择或拖入 PDF（≤ 8 MiB），即可本地预览并生成 Base64。
         </p>
-        <p v-if="currentTooLarge" class="text-xs text-amber-700" role="status">
+        <p v-if="currentTooLarge" class="text-[12px] text-amber-800" role="status">
           当前 PDF 超过 8 MiB，无法在浏览器内编码为 Base64；可另选较小文件。
         </p>
 
         <label
-          class="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground select-none"
+          class="inline-flex cursor-pointer items-center gap-2 text-[12px] text-foreground select-none"
         >
           <input
             v-model="dataUrl"
@@ -345,7 +350,12 @@ onUnmounted(() => {
 
       <div class="grid gap-1.5">
         <div class="flex items-center justify-between gap-2">
-          <label for="base64-text" class="text-xs font-medium text-foreground">Base64 文本</label>
+          <label
+            for="base64-text"
+            class="text-[13px] font-semibold tracking-[-0.012em] text-foreground"
+          >
+            Base64 文本
+          </label>
           <div class="flex items-center gap-1">
             <Button type="button" variant="ghost" size="xs" :disabled="!hasText" @click="copyText">
               <Check v-if="copied" class="size-3.5 text-emerald-600" />
@@ -373,7 +383,7 @@ onUnmounted(() => {
           autocapitalize="off"
           wrap="off"
           placeholder="在此粘贴纯 Base64 或 data:application/pdf;base64,… 文本，或点击上方编码当前 PDF"
-          class="w-full min-w-0 resize-y rounded-lg border border-input bg-muted/35 p-2.5 font-mono text-xs text-foreground shadow-2xs transition-[border-color,box-shadow,background-color] duration-150 focus:bg-card focus:outline-none focus:ring-2 focus:ring-ring/60"
+          class="w-full min-w-0 resize-y rounded-md border border-input bg-background p-3 font-mono text-[12px] leading-relaxed text-foreground transition-[border-color,background-color] duration-150 focus:border-ring focus:bg-card focus:outline-2 focus:outline-offset-0 focus:outline-ring"
           @input="textChanged"
           @paste="checkPaste"
         ></textarea>
@@ -405,9 +415,9 @@ onUnmounted(() => {
 
       <div
         v-if="hasDocument && !inspected"
-        class="space-y-2 rounded-lg border border-border bg-muted/35 p-3"
+        class="space-y-2.5 rounded-md border border-black/[0.08] bg-background p-3.5"
       >
-        <p class="text-xs text-muted-foreground">
+        <p class="text-[12px] leading-relaxed text-muted-foreground">
           当前 PDF 仅在浏览器本地预览，尚未上传服务端。如需编辑 AcroForm
           字段或签章验签，可按需解析。
         </p>
@@ -426,7 +436,7 @@ onUnmounted(() => {
       <Transition name="fade-soft">
         <p
           v-if="reading"
-          class="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground"
+          class="rounded-md border border-black/[0.08] bg-background px-3 py-2 text-[12px] text-muted-foreground"
           role="status"
         >
           正在读取本地 PDF 文件…
@@ -438,7 +448,15 @@ onUnmounted(() => {
 
 <style scoped>
 .drawer-body {
-  max-height: 74vh;
+  flex: 1 1 0%;
+  min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+@media (max-width: 960px) {
+  .drawer-body {
+    max-height: 70dvh;
+  }
 }
 </style>

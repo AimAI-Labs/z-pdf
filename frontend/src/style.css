@@ -2,26 +2,42 @@
 @import "tw-animate-css";
 
 :root {
-  --background: oklch(0.985 0.002 247.839);
-  --foreground: oklch(0.145 0.015 258.338);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0.015 258.338);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0.015 258.338);
-  --primary: oklch(0.457 0.21 262.881);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.962 0.006 255.508);
-  --secondary-foreground: oklch(0.208 0.02 258.338);
-  --muted: oklch(0.962 0.006 255.508);
-  --muted-foreground: oklch(0.488 0.022 257.417);
-  --accent: oklch(0.955 0.014 254.604);
-  --accent-foreground: oklch(0.208 0.02 258.338);
-  --destructive: oklch(0.505 0.213 27.518);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.905 0.009 255.508);
-  --input: oklch(0.885 0.011 255.508);
-  --ring: oklch(0.546 0.215 262.881);
-  --radius: 0.625rem;
+  /* Apple Design System tokens (from frontend/DESIGN.md) */
+  --background: #f5f5f7;
+  --foreground: #1d1d1f;
+  --card: #ffffff;
+  --card-foreground: #1d1d1f;
+  --popover: #ffffff;
+  --popover-foreground: #1d1d1f;
+  --primary: #0066cc;
+  --primary-foreground: #ffffff;
+  --primary-focus: #0071e3;
+  --primary-on-dark: #2997ff;
+  --secondary: #fafafc;
+  --secondary-foreground: #333333;
+  --muted: #f5f5f7;
+  --muted-foreground: #6e6e73;
+  --accent: #ececf1;
+  --accent-foreground: #1d1d1f;
+  --destructive: #d70015;
+  --destructive-foreground: #ffffff;
+  --border: #e0e0e0;
+  --input: #d2d2d7;
+  --ring: #0071e3;
+  --radius: 0.5rem;
+
+  /* Apple surface & material tokens */
+  --apple-nav-bg: #161617;
+  --apple-nav-surface: #272729;
+  --apple-nav-border: rgb(255 255 255 / 12%);
+  --apple-ink-muted-80: #333333;
+  --apple-ink-muted-48: #7a7a7a;
+  --apple-divider-soft: #f0f0f0;
+  --apple-hairline: rgb(0 0 0 / 8%);
+  --apple-frosted-parchment: rgb(245 245 247 / 82%);
+  --apple-frosted-white: rgb(255 255 255 / 86%);
+  --apple-product-shadow: 3px 5px 30px 0 rgb(0 0 0 / 16%);
+  --apple-overlay-shadow: 0 12px 32px rgb(0 0 0 / 12%), 0 0 0 1px rgb(0 0 0 / 6%);
 }
 
 @theme inline {
@@ -33,6 +49,8 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-focus: var(--primary-focus);
+  --color-primary-on-dark: var(--primary-on-dark);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -44,33 +62,105 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
+  --color-apple-nav: var(--apple-nav-bg);
+  --color-apple-nav-surface: var(--apple-nav-surface);
+  --color-apple-ink-80: var(--apple-ink-muted-80);
+  --color-apple-ink-48: var(--apple-ink-muted-48);
+  --color-apple-divider-soft: var(--apple-divider-soft);
+
+  --font-sans:
+    "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", system-ui, sans-serif;
+  --font-display:
+    "SF Pro Display", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", system-ui, sans-serif;
+
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 11px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
 
-  /* 页面级滚动条常驻占位：避免内容高度跨过视口时视口宽度突变，
-     进而导致 grid 列宽、TabsList 宽度与 TabsIndicator 测量值连锁重排。 */
-  html {
-    scrollbar-gutter: stable;
+  html,
+  body,
+  #app {
+    height: 100%;
+    margin: 0;
   }
 
   body {
     @apply bg-background text-foreground antialiased;
-    margin: 0;
-    font-family: "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-    line-height: 1.5;
+    font-family: var(--font-sans);
+    line-height: 1.47;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
   }
 
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
     cursor: pointer;
+  }
+
+  /* Subtle, Apple-like thin scrollbars inside scrollable regions */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(29 29 31 / 20%) transparent;
+  }
+}
+
+/* Frosted glass materials (DESIGN.md: sub-nav-frosted & floating chrome) */
+.apple-frosted {
+  background-color: var(--apple-frosted-parchment);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+.apple-frosted-white {
+  background-color: var(--apple-frosted-white);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+/* Signature single drop-shadow reserved exclusively for the PDF page artifact */
+.apple-product-shadow {
+  box-shadow: var(--apple-product-shadow);
+}
+
+.apple-overlay-shadow {
+  box-shadow: var(--apple-overlay-shadow);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .apple-frosted {
+    background-color: var(--background);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .apple-frosted-white {
+    background-color: var(--card);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
   }
 }
 

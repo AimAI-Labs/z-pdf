@@ -213,10 +213,7 @@ watch(
     if (subTab.value !== "events") {
       subTab.value = "events";
     }
-    if (
-      scope.value === "MATCHES" &&
-      !matches.value.some((match) => match.key === targetKey)
-    ) {
+    if (scope.value === "MATCHES" && !matches.value.some((match) => match.key === targetKey)) {
       scope.value = "PAGE";
     }
     if (typeFilter.value !== "ALL") {
@@ -275,10 +272,10 @@ async function copyText(value: string, successMessage: string) {
 </script>
 
 <template>
-  <div class="min-w-0 space-y-3">
+  <div class="min-w-0 space-y-3.5">
     <p
       v-if="loading"
-      class="rounded-md border border-border bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground"
+      class="rounded-md border border-black/[0.08] bg-background px-3 py-6 text-center text-[12px] text-muted-foreground"
       role="status"
     >
       正在解析整份 PDF 数据流…
@@ -286,7 +283,7 @@ async function copyText(value: string, successMessage: string) {
 
     <div
       v-else-if="error"
-      class="space-y-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-3 text-xs text-destructive"
+      class="space-y-2 rounded-md border border-destructive/25 bg-destructive/[0.05] px-3 py-3 text-[12px] text-destructive"
       role="alert"
     >
       <p>{{ error }}</p>
@@ -299,7 +296,7 @@ async function copyText(value: string, successMessage: string) {
     <template v-else-if="stream">
       <div
         v-if="stream.eventsTruncated"
-        class="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-xs text-amber-900"
+        class="flex items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900"
         role="status"
       >
         <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700" />
@@ -309,22 +306,22 @@ async function copyText(value: string, successMessage: string) {
       </div>
 
       <section
-        class="space-y-2 rounded-lg border border-border bg-muted/25 p-2.5"
+        class="space-y-2.5 rounded-md border border-black/[0.08] bg-background p-3"
         aria-label="关键字定位排查"
       >
         <label
           for="stream-keyword-input"
-          class="flex items-center justify-between text-xs font-medium text-foreground"
+          class="flex items-center justify-between text-[12px] font-semibold tracking-[-0.01em] text-foreground"
         >
           <span>跨页关键字检索（严格区分大小写与空格）</span>
-          <span v-if="keyword" class="font-normal text-muted-foreground">
+          <span v-if="keyword" class="font-normal tabular-nums text-muted-foreground">
             {{ matches.length }} 处命中
           </span>
         </label>
 
         <div class="relative flex items-center">
           <Search
-            class="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+            class="pointer-events-none absolute left-3 size-3.5 text-muted-foreground"
             aria-hidden="true"
           />
           <input
@@ -332,7 +329,7 @@ async function copyText(value: string, successMessage: string) {
             type="text"
             :value="keyword"
             placeholder="输入关键字模拟 text.contains(keywords)…"
-            class="h-8 w-full rounded-md border border-input bg-card pr-7 pl-8 text-xs text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
+            class="h-9 w-full rounded-full border border-input bg-card pr-8 pl-9 text-[13px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-2 focus:outline-offset-0 focus:outline-ring"
             @input="emit('update:keyword', ($event.target as HTMLInputElement).value)"
             @keydown="onSearchKeydown"
           />
@@ -340,7 +337,7 @@ async function copyText(value: string, successMessage: string) {
             v-if="keyword"
             type="button"
             aria-label="清空关键字"
-            class="absolute right-1.5 inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            class="absolute right-2 inline-flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
             @click="emit('update:keyword', '')"
           >
             <X class="size-3.5" />
@@ -349,8 +346,8 @@ async function copyText(value: string, successMessage: string) {
 
         <template v-if="keyword">
           <div v-if="focusedMatch" class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-1.5 text-xs">
-              <span class="text-muted-foreground" role="status">
+            <div class="flex flex-wrap items-center justify-between gap-1.5 text-[12px]">
+              <span class="tabular-nums text-muted-foreground" role="status">
                 共命中 {{ matches.length }} 处（{{ matchedPageCount }} 页）· 当前第
                 {{ activeMatchCursor + 1 }}/{{ matches.length }} 处
               </span>
@@ -382,40 +379,42 @@ async function copyText(value: string, successMessage: string) {
               </div>
             </div>
 
-            <div class="rounded-md border border-amber-200/90 bg-amber-50/70 p-2 text-[11px]">
+            <div class="rounded-sm border border-amber-600/25 bg-amber-50/75 p-2.5 text-[11px]">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-medium text-amber-950">
+                <span class="font-semibold text-amber-950">
                   基线坐标（第 {{ focusedMatch.pageNumber }} 页 · #{{ focusedMatch.eventIndex }}）
                 </span>
                 <Button
                   type="button"
                   variant="ghost"
                   size="xs"
-                  class="h-5 px-1.5 text-[11px]"
+                  class="min-h-5 px-1.5 text-[11px]"
                   @click="copyText(formatBaselinePosition(focusedMatch), '已复制关键字坐标。')"
                 >
                   <Copy class="size-3" />
                   复制坐标
                 </Button>
               </div>
-              <dl class="mt-1.5 grid grid-cols-5 gap-1 font-mono text-[11px] text-amber-950">
-                <div class="rounded bg-card/90 px-1.5 py-1">
+              <dl
+                class="mt-1.5 grid grid-cols-5 gap-1 font-mono text-[11px] tabular-nums text-amber-950"
+              >
+                <div class="rounded-[5px] bg-card px-1.5 py-1">
                   <dt class="text-[10px] text-muted-foreground">x</dt>
                   <dd>{{ formatNumber(focusedMatch.event.baseline.x) }}</dd>
                 </div>
-                <div class="rounded bg-card/90 px-1.5 py-1">
+                <div class="rounded-[5px] bg-card px-1.5 py-1">
                   <dt class="text-[10px] text-muted-foreground">y</dt>
                   <dd>{{ formatNumber(focusedMatch.event.baseline.y) }}</dd>
                 </div>
-                <div class="rounded bg-card/90 px-1.5 py-1">
+                <div class="rounded-[5px] bg-card px-1.5 py-1">
                   <dt class="text-[10px] text-muted-foreground">w</dt>
                   <dd>{{ formatNumber(focusedMatch.event.baseline.width) }}</dd>
                 </div>
-                <div class="rounded bg-card/90 px-1.5 py-1">
+                <div class="rounded-[5px] bg-card px-1.5 py-1">
                   <dt class="text-[10px] text-muted-foreground">h</dt>
                   <dd>{{ formatNumber(focusedMatch.event.baseline.height) }}</dd>
                 </div>
-                <div class="rounded bg-card/90 px-1.5 py-1">
+                <div class="rounded-[5px] bg-card px-1.5 py-1">
                   <dt class="text-[10px] text-muted-foreground">page</dt>
                   <dd>{{ focusedMatch.pageNumber }}</dd>
                 </div>
@@ -425,10 +424,10 @@ async function copyText(value: string, successMessage: string) {
 
           <div
             v-else-if="splitPages.length > 0"
-            class="space-y-1.5 rounded-md border border-amber-200 bg-amber-50/75 px-2.5 py-2 text-xs text-amber-950"
+            class="space-y-1.5 rounded-sm border border-amber-600/25 bg-amber-50/75 px-2.5 py-2 text-[12px] text-amber-950"
             role="status"
           >
-            <p class="font-medium">单条 RENDER_TEXT 片段未完整命中，但拼接后存在该关键字：</p>
+            <p class="font-semibold">单条 RENDER_TEXT 片段未完整命中，但拼接后存在该关键字：</p>
             <p class="text-[11px] text-amber-900">
               说明关键字在以下页面的 PDF 内容流中被拆分，导致 <code>text.contains()</code>
               无法直接匹配。
@@ -447,7 +446,7 @@ async function copyText(value: string, successMessage: string) {
             </div>
           </div>
 
-          <p v-else class="text-xs text-muted-foreground" role="status">
+          <p v-else class="text-[12px] text-muted-foreground" role="status">
             未在已解析的文本渲染流中找到 “{{ keyword }}”。
           </p>
         </template>
@@ -465,22 +464,23 @@ async function copyText(value: string, successMessage: string) {
         "
       >
         <TabsList aria-label="数据流视图">
-          <TabsTrigger value="events" class="px-2 text-xs">
+          <TabsTrigger value="events" class="px-2 text-[12px]">
             <Layers class="size-3.5" />
             渲染事件流
           </TabsTrigger>
-          <TabsTrigger value="raw" class="px-2 text-xs">
+          <TabsTrigger value="raw" class="px-2 text-[12px]">
             <Code2 class="size-3.5" />
             原始 Content Stream
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="events" class="space-y-2">
+        <TabsContent value="events" class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-1.5">
             <div class="inline-flex items-center gap-1" role="group" aria-label="事件类型筛选">
               <Button
                 type="button"
                 size="xs"
+                class="rounded-sm"
                 :variant="typeFilter === 'ALL' ? 'default' : 'outline'"
                 @click="typeFilter = 'ALL'"
               >
@@ -489,6 +489,7 @@ async function copyText(value: string, successMessage: string) {
               <Button
                 type="button"
                 size="xs"
+                class="rounded-sm"
                 :variant="typeFilter === 'TEXT' ? 'default' : 'outline'"
                 @click="typeFilter = 'TEXT'"
               >
@@ -498,6 +499,7 @@ async function copyText(value: string, successMessage: string) {
               <Button
                 type="button"
                 size="xs"
+                class="rounded-sm"
                 :variant="typeFilter === 'IMAGE' ? 'default' : 'outline'"
                 @click="typeFilter = 'IMAGE'"
               >
@@ -531,7 +533,7 @@ async function copyText(value: string, successMessage: string) {
             </div>
           </div>
 
-          <p class="text-[11px] text-muted-foreground">
+          <p class="text-[11px] tabular-nums text-muted-foreground">
             <template v-if="scope === 'MATCHES' && keyword && matches.length > 0">
               跨页命中 {{ displayedEvents.length }} 条 · 点击卡片可跳转并高亮预览
             </template>
@@ -544,7 +546,7 @@ async function copyText(value: string, successMessage: string) {
 
           <p
             v-if="displayedEvents.length === 0"
-            class="rounded-md border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground"
+            class="rounded-md border border-dashed border-input px-3 py-6 text-center text-[12px] text-muted-foreground"
           >
             当前筛选条件下没有渲染事件。
           </p>
@@ -563,19 +565,19 @@ async function copyText(value: string, successMessage: string) {
               <button
                 type="button"
                 :data-stream-key="item.key"
-                class="w-full rounded-md border px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                class="w-full rounded-sm border px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
                 :class="
                   item.key === selectedKey
                     ? item.event.type === 'IMAGE'
-                      ? 'border-cyan-500 bg-cyan-50/70'
-                      : 'border-amber-500 bg-amber-50/75'
+                      ? 'border-cyan-600 bg-cyan-50/75'
+                      : 'border-amber-600 bg-amber-50/80'
                     : item.key === hoveredKey
                       ? item.event.type === 'IMAGE'
-                        ? 'border-cyan-400/90 bg-cyan-50/45'
-                        : 'border-amber-400/90 bg-amber-50/55'
+                        ? 'border-cyan-500/80 bg-cyan-50/45'
+                        : 'border-amber-500/80 bg-amber-50/55'
                       : item.matched
-                        ? 'border-amber-300/80 bg-amber-50/35 hover:bg-amber-50/60'
-                        : 'border-border/80 bg-card hover:bg-muted/40'
+                        ? 'border-amber-400/75 bg-amber-50/35 hover:bg-amber-50/60'
+                        : 'border-black/[0.08] bg-card hover:bg-background'
                 "
                 @click="selectEvent(item.pageNumber, item.event)"
                 @mouseenter="hoverEvent(item.pageNumber, item.event)"
@@ -586,16 +588,16 @@ async function copyText(value: string, successMessage: string) {
                   <div class="flex items-center gap-1.5">
                     <span class="font-mono text-muted-foreground">#{{ item.event.index }}</span>
                     <span
-                      class="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
+                      class="rounded-[5px] bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
                     >
                       P{{ item.pageNumber }}
                     </span>
                     <span
-                      class="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                      class="rounded-[5px] px-1.5 py-0.5 text-[10px] font-semibold"
                       :class="
                         item.event.type === 'TEXT'
-                          ? 'bg-amber-100/80 text-amber-900'
-                          : 'bg-cyan-100/80 text-cyan-900'
+                          ? 'bg-amber-100/85 text-amber-900'
+                          : 'bg-cyan-100/85 text-cyan-900'
                       "
                     >
                       {{ item.event.type }}
@@ -624,7 +626,7 @@ async function copyText(value: string, successMessage: string) {
 
                 <template v-if="item.event.type === 'TEXT'">
                   <div
-                    class="mt-1.5 rounded bg-muted/55 px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap text-foreground"
+                    class="mt-1.5 rounded-[5px] bg-background px-2 py-1 font-mono text-[12px] break-all whitespace-pre-wrap text-foreground"
                   >
                     <template v-if="item.event.text.length === 0">
                       <span class="italic text-muted-foreground">（空字符串）</span>
@@ -633,7 +635,7 @@ async function copyText(value: string, successMessage: string) {
                       <template v-for="(seg, segIdx) in item.segments" :key="segIdx">
                         <mark
                           v-if="seg.matched"
-                          class="rounded-xs bg-amber-300/85 px-0.5 text-foreground"
+                          class="rounded-[3px] bg-amber-300/85 px-0.5 text-foreground"
                           >{{ seg.text }}</mark
                         >
                         <span v-else>{{ seg.text }}</span>
@@ -641,7 +643,7 @@ async function copyText(value: string, successMessage: string) {
                     </template>
                   </div>
                   <div
-                    class="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-muted-foreground"
+                    class="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] tabular-nums text-muted-foreground"
                   >
                     <span>
                       x={{ formatNumber(item.event.baseline.x) }}, y={{
@@ -652,7 +654,7 @@ async function copyText(value: string, successMessage: string) {
                     </span>
                     <span
                       v-if="item.edgeWhitespace"
-                      class="rounded bg-muted px-1 py-0.5 font-sans text-[10px] text-amber-800"
+                      class="rounded-[5px] bg-background px-1.5 py-0.5 font-sans text-[10px] text-amber-800"
                     >
                       含首尾/纯空白
                     </span>
@@ -661,12 +663,11 @@ async function copyText(value: string, successMessage: string) {
 
                 <template v-else>
                   <div
-                    class="mt-1.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[11px] text-foreground"
+                    class="mt-1.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[11px] tabular-nums text-foreground"
                   >
                     <span>
-                      x={{ formatNumber(item.metrics.x) }}, y={{
-                        formatNumber(item.metrics.y)
-                      }}, w={{ formatNumber(item.metrics.width) }}, h={{
+                      x={{ formatNumber(item.metrics.x) }}, y={{ formatNumber(item.metrics.y) }},
+                      w={{ formatNumber(item.metrics.width) }}, h={{
                         formatNumber(item.metrics.height)
                       }}
                     </span>
@@ -683,8 +684,8 @@ async function copyText(value: string, successMessage: string) {
           </ol>
         </TabsContent>
 
-        <TabsContent value="raw" class="space-y-2">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <TabsContent value="raw" class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <span class="text-muted-foreground">
               第 {{ pageNumber }} 页原始流
               <template v-if="currentPage?.contentStreamByteLength !== null && currentPage">
@@ -705,7 +706,7 @@ async function copyText(value: string, successMessage: string) {
 
           <div
             v-if="currentPage?.contentStreamTruncated"
-            class="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-xs text-amber-900"
+            class="flex items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900"
             role="status"
           >
             <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700" />
@@ -723,11 +724,11 @@ async function copyText(value: string, successMessage: string) {
 
           <pre
             v-if="currentPage?.contentStream"
-            class="max-h-[46vh] overflow-auto rounded-md border border-border bg-muted/40 p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground"
+            class="max-h-[46vh] overflow-auto rounded-md border border-black/[0.08] bg-background p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground"
           ><code>{{ currentPage.contentStream }}</code></pre>
           <p
             v-else
-            class="rounded-md border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground"
+            class="rounded-md border border-dashed border-input px-3 py-6 text-center text-[12px] text-muted-foreground"
           >
             {{
               currentPage?.contentStreamTruncated

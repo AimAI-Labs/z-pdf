@@ -4,10 +4,10 @@ import { Toaster } from "@/components/ui/toast";
 </script>
 
 <template>
-  <div class="min-h-screen bg-background text-foreground">
-    <main class="mx-auto w-full max-w-[94rem] p-5 sm:p-6">
-      <RouterView />
-    </main>
+  <div
+    class="h-dvh w-full overflow-hidden bg-background text-foreground max-[960px]:h-auto max-[960px]:min-h-dvh max-[960px]:overflow-visible"
+  >
+    <RouterView />
     <Toaster />
   </div>
 </template>

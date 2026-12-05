@@ -4,13 +4,13 @@ import { cva } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors duration-150",
+  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-normal tracking-[-0.01em] transition-colors duration-150",
   {
     variants: {
       tone: {
-        neutral: "border-border bg-secondary text-secondary-foreground",
-        ok: "border-emerald-200 bg-emerald-50 text-emerald-700",
-        warn: "border-amber-200 bg-amber-50 text-amber-800",
+        neutral: "border-black/[0.08] bg-card text-apple-ink-80",
+        ok: "border-emerald-600/20 bg-emerald-50/90 text-emerald-800",
+        warn: "border-amber-600/25 bg-amber-50/90 text-amber-900",
       },
     },
     defaultVariants: {
@@ -23,8 +23,8 @@ const dotVariants = cva("size-1.5 rounded-full shrink-0", {
   variants: {
     tone: {
       neutral: "bg-muted-foreground/70",
-      ok: "bg-emerald-500",
-      warn: "bg-amber-500",
+      ok: "bg-emerald-600",
+      warn: "bg-amber-600",
     },
   },
   defaultVariants: {

@@ -610,24 +610,77 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="space-y-4 text-foreground">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div class="space-y-0.5">
-        <h1 class="text-xl font-semibold tracking-tight text-foreground">PDF 无状态处理工作台</h1>
-        <p class="text-xs text-muted-foreground">
-          支持离线预览、本地 PDF ⇄ Base64
-          互转，以及按需调用后端进行字段编辑与签章验签（无服务端持久化）。
+  <div
+    class="workbench-shell relative flex h-full w-full flex-col bg-background text-foreground"
+    v-on="dropHandlers"
+  >
+    <div
+      v-if="dragging"
+      class="apple-frosted pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center p-6"
+      aria-hidden="true"
+    >
+      <div
+        class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed border-primary bg-card/95 px-10 py-8 text-center"
+      >
+        <div class="flex size-12 items-center justify-center rounded-full bg-primary/10">
+          <Upload class="size-6 text-primary" />
+        </div>
+        <p class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
+          {{
+            base64Open
+              ? "松开鼠标以本地预览并编码为 Base64"
+              : currentSnapshot
+                ? "松开鼠标以打开新的 PDF 文件"
+                : "松开鼠标以载入本地 PDF 文件"
+          }}
+        </p>
+        <p class="text-[13px] text-muted-foreground">
+          {{
+            base64Open
+              ? "仅在浏览器本地处理（不上传服务端），单个 PDF 上限 8 MiB"
+              : "单个 PDF 文件，上限 25 MiB"
+          }}
         </p>
       </div>
+    </div>
+
+    <header
+      class="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-apple-nav px-4 py-2 text-white sm:px-5"
+    >
+      <div class="flex min-w-0 items-center gap-3">
+        <div class="flex items-center gap-2">
+          <span
+            class="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-white/12 text-white"
+            aria-hidden="true"
+          >
+            <FileText class="size-3.5" />
+          </span>
+          <h1 class="truncate text-[14px] font-semibold tracking-[-0.015em] text-white">
+            ZPDF 工作台
+          </h1>
+        </div>
+        <span class="hidden h-3.5 w-px bg-white/15 lg:inline-block" aria-hidden="true" />
+        <p class="hidden truncate text-[12px] tracking-[-0.01em] text-white/60 lg:block">
+          离线预览 · 本地 PDF ⇄ Base64 · 字段编辑与签章验签（无服务端持久化）
+        </p>
+      </div>
+
       <div class="flex flex-wrap items-center gap-2">
-        <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn"
+        <StatusBadge
+          v-if="health && !health.features.writeEnabled"
+          tone="warn"
+          class="border-amber-400/35 bg-amber-400/15 text-amber-200"
           >只读模式</StatusBadge
         >
         <Button
           type="button"
-          :variant="base64Open ? 'secondary' : 'outline'"
+          variant="dark"
           size="sm"
-          :class="base64Open ? 'ring-1 ring-primary/30 text-foreground' : ''"
+          :class="
+            base64Open
+              ? 'border-primary-on-dark/70 bg-primary-on-dark/20 text-white hover:bg-primary-on-dark/28'
+              : ''
+          "
           :aria-expanded="base64Open"
           aria-controls="base64-drawer"
           @click="setBase64Open(!base64Open)"
@@ -656,96 +709,64 @@ onBeforeUnmount(() => {
     </header>
 
     <div
-      class="relative min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs transition-colors duration-150"
-      :class="dragging ? 'border-primary ring-2 ring-primary/25' : 'border-border'"
-      v-on="dropHandlers"
+      v-if="currentSnapshot"
+      class="apple-frosted shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.08] px-4 py-2.5 sm:px-5"
     >
-      <div
-        v-if="dragging"
-        class="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-card/90 backdrop-blur-[2px]"
-        aria-hidden="true"
-      >
-        <div
-          class="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary bg-primary/5 px-8 py-6 text-center"
+      <div class="flex min-w-0 flex-wrap items-center gap-2.5">
+        <h2 class="text-[16px] font-semibold tracking-[-0.018em] text-foreground break-words">
+          {{ currentSnapshot.filename }}
+        </h2>
+        <StatusBadge v-if="currentSnapshot.kind === 'SIGNED'" tone="ok">已验签</StatusBadge>
+        <StatusBadge v-else-if="inspected?.hasSignature" tone="warn">检测到签名</StatusBadge>
+        <StatusBadge v-else-if="currentSnapshot.kind === 'EDITED'" tone="ok">已编辑</StatusBadge>
+        <StatusBadge v-else-if="currentSnapshot.kind === 'LOCAL_PREVIEW'" tone="ok">
+          仅本地预览
+        </StatusBadge>
+        <StatusBadge v-else>本地原件</StatusBadge>
+        <small class="text-[12px] tabular-nums text-muted-foreground">
+          {{ inspected ? `${inspected.format} · ` : "" }}
+          {{ currentSnapshot.pageCount ? `${currentSnapshot.pageCount} 页 · ` : "" }}
+          {{ formatBytes(currentSnapshot.bytes.byteLength) }}
+        </small>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="!inspected"
+          type="button"
+          variant="secondary"
+          size="sm"
+          :disabled="busy || inspecting"
+          @click="inspectCurrentSnapshot"
         >
-          <Upload class="size-7 text-primary" />
-          <p class="text-sm font-medium text-foreground">
-            {{
-              base64Open
-                ? "松开鼠标以本地预览并编码为 Base64"
-                : currentSnapshot
-                  ? "松开鼠标以打开新的 PDF 文件"
-                  : "松开鼠标以载入本地 PDF 文件"
-            }}
-          </p>
-          <p class="text-xs text-muted-foreground">
-            {{
-              base64Open
-                ? "仅在浏览器本地处理（不上传服务端），单个 PDF 上限 8 MiB"
-                : "单个 PDF 文件，上限 25 MiB"
-            }}
-          </p>
-        </div>
+          <FileSearch class="size-3.5" />
+          {{ inspecting ? "正在解析…" : "解析字段与签章" }}
+        </Button>
+        <Button
+          v-if="canRestoreOriginal"
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="busy || inspecting"
+          @click="restoreOriginal"
+        >
+          <RotateCcw class="size-3.5" />
+          恢复原件
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="busy || inspecting"
+          @click="downloadCurrent"
+        >
+          <Download class="size-3.5" />
+          下载当前 PDF
+        </Button>
       </div>
+    </div>
 
-      <div
-        v-if="currentSnapshot"
-        class="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3.5"
-      >
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-base font-semibold text-foreground break-words">
-            {{ currentSnapshot.filename }}
-          </h2>
-          <StatusBadge v-if="currentSnapshot.kind === 'SIGNED'" tone="ok">已验签</StatusBadge>
-          <StatusBadge v-else-if="inspected?.hasSignature" tone="warn">检测到签名</StatusBadge>
-          <StatusBadge v-else-if="currentSnapshot.kind === 'EDITED'" tone="ok">已编辑</StatusBadge>
-          <StatusBadge v-else-if="currentSnapshot.kind === 'LOCAL_PREVIEW'" tone="ok">
-            仅本地预览
-          </StatusBadge>
-          <StatusBadge v-else>本地原件</StatusBadge>
-          <small class="text-xs text-muted-foreground">
-            {{ inspected ? `${inspected.format} · ` : "" }}
-            {{ currentSnapshot.pageCount ? `${currentSnapshot.pageCount} 页 · ` : "" }}
-            {{ formatBytes(currentSnapshot.bytes.byteLength) }}
-          </small>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <Button
-            v-if="!inspected"
-            type="button"
-            variant="secondary"
-            size="sm"
-            :disabled="busy || inspecting"
-            @click="inspectCurrentSnapshot"
-          >
-            <FileSearch class="size-3.5" />
-            {{ inspecting ? "正在解析…" : "解析字段与签章" }}
-          </Button>
-          <Button
-            v-if="canRestoreOriginal"
-            type="button"
-            variant="outline"
-            size="sm"
-            :disabled="busy || inspecting"
-            @click="restoreOriginal"
-          >
-            <RotateCcw class="size-3.5" />
-            恢复原件
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            :disabled="busy || inspecting"
-            @click="downloadCurrent"
-          >
-            <Download class="size-3.5" />
-            下载当前 PDF
-          </Button>
-        </div>
-      </div>
-
+    <main class="workbench-main min-h-0 flex-1">
       <div v-if="currentSnapshot || base64Open" class="reading-layout">
         <PdfPreview
           v-if="currentSnapshot"
@@ -775,10 +796,14 @@ onBeforeUnmount(() => {
         />
         <div
           v-else
-          class="flex min-h-[24rem] flex-col items-center justify-center gap-3 bg-muted/40 px-6 py-16 text-center text-muted-foreground"
+          class="flex h-full min-h-[24rem] flex-col items-center justify-center gap-4 bg-background px-6 py-16 text-center"
         >
-          <FileText class="size-9 stroke-[1.5] opacity-45" />
-          <p class="max-w-sm text-sm">
+          <div
+            class="flex size-12 items-center justify-center rounded-lg border border-black/[0.06] bg-card"
+          >
+            <FileText class="size-6 stroke-[1.5] text-muted-foreground" />
+          </div>
+          <p class="max-w-sm text-[15px] leading-relaxed tracking-[-0.014em] text-muted-foreground">
             在右侧粘贴 Base64 解码，或选择 / 拖入本地 PDF 后，将在此实时离线预览。
           </p>
         </div>
@@ -786,7 +811,7 @@ onBeforeUnmount(() => {
         <Base64Drawer
           v-if="base64Open"
           ref="base64Drawer"
-          class="details min-w-0 border-l border-border"
+          class="details min-h-0 min-w-0 border-l border-border"
           :filename="currentSnapshot?.filename"
           :bytes="currentSnapshot?.bytes"
           :inspected="Boolean(inspected)"
@@ -802,30 +827,30 @@ onBeforeUnmount(() => {
           :model-value="tab"
           activation-mode="manual"
           :unmount-on-hide="false"
-          class="details min-w-0 border-l border-border bg-card"
+          class="details flex min-h-0 min-w-0 flex-col border-l border-border bg-card"
           @update:model-value="
             (value) => {
               tab = String(value);
             }
           "
         >
-          <div class="border-b border-border p-2.5">
+          <div class="shrink-0 border-b border-black/[0.06] bg-card px-3.5 py-2.5">
             <TabsList aria-label="文档详情">
-              <TabsTrigger value="fields" class="gap-1 px-2 text-xs">
+              <TabsTrigger value="fields" class="gap-1 px-2 text-[12px]">
                 <SlidersHorizontal class="size-3.5" />
                 字段
               </TabsTrigger>
-              <TabsTrigger value="signing" class="gap-1 px-2 text-xs">
+              <TabsTrigger value="signing" class="gap-1 px-2 text-[12px]">
                 <Stamp class="size-3.5" />
                 签章与验签
               </TabsTrigger>
-              <TabsTrigger value="stream" class="gap-1 px-2 text-xs">
+              <TabsTrigger value="stream" class="gap-1 px-2 text-[12px]">
                 <Code2 class="size-3.5" />
                 数据流
               </TabsTrigger>
             </TabsList>
           </div>
-          <TabsContent value="fields" class="detail-panel p-3.5">
+          <TabsContent value="fields" class="detail-panel p-4">
             <FieldEditor
               :view="inspected"
               :draft="draft"
@@ -837,7 +862,7 @@ onBeforeUnmount(() => {
               @save="applyEdits"
             />
           </TabsContent>
-          <TabsContent value="signing" class="detail-panel p-3.5">
+          <TabsContent value="signing" class="detail-panel p-4">
             <SigningPanel
               :snapshot-key="currentSnapshot.key"
               :bytes="currentSnapshot.bytes"
@@ -852,8 +877,8 @@ onBeforeUnmount(() => {
               @signed="handleSigned"
             />
           </TabsContent>
-          <TabsContent value="stream" class="detail-panel p-3.5">
-            <p v-if="dynamicXfa" class="text-xs text-muted-foreground">
+          <TabsContent value="stream" class="detail-panel p-4">
+            <p v-if="dynamicXfa" class="text-[13px] text-muted-foreground">
               动态 XFA 页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。
             </p>
             <StreamInspector
@@ -876,15 +901,17 @@ onBeforeUnmount(() => {
         </Tabs>
         <div
           v-else-if="currentSnapshot"
-          class="details flex min-w-0 flex-col items-start justify-center gap-3 border-l border-border bg-card p-6"
+          class="details flex min-h-0 min-w-0 flex-col items-start justify-center gap-3.5 border-l border-border bg-card p-7"
         >
           <StatusBadge tone="ok">仅本地预览</StatusBadge>
-          <h3 class="text-sm font-semibold text-foreground">尚未上传服务端解析</h3>
-          <p class="text-xs leading-relaxed text-muted-foreground">
+          <h3 class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
+            尚未上传服务端解析
+          </h3>
+          <p class="text-[14px] leading-relaxed tracking-[-0.012em] text-muted-foreground">
             当前 PDF 仅在浏览器内存中离线渲染。如需识别 AcroForm
             字段、修改表单值或执行签章与验签，请按需触发解析。
           </p>
-          <div class="flex flex-wrap items-center gap-2 pt-1">
+          <div class="flex flex-wrap items-center gap-2.5 pt-1">
             <Button
               type="button"
               variant="default"
@@ -903,40 +930,62 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <p
+      <div
         v-else-if="inspecting"
-        class="px-6 py-16 text-center text-sm text-muted-foreground"
+        class="flex h-full min-h-[24rem] flex-col items-center justify-center gap-3 bg-background px-6 py-16 text-center"
         role="status"
       >
-        正在解析本地 PDF…
-      </p>
+        <p class="text-[17px] font-normal tracking-[-0.015em] text-muted-foreground">
+          正在解析本地 PDF…
+        </p>
+      </div>
+
       <div
         v-else
-        class="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center text-muted-foreground"
+        class="flex h-full min-h-[26rem] flex-col items-center justify-center bg-background px-6 py-16 text-center"
       >
-        <FileText class="size-9 stroke-[1.5] opacity-45" />
-        <p class="max-w-md text-sm">
-          点击选择或直接拖入一份本地 PDF（≤ 25 MiB）开始离线预览、编辑 AcroForm 字段与签章验签，
-          或打开 PDF ⇄ Base64 工具进行纯本地互转与预览。
-        </p>
-        <div class="flex flex-wrap items-center justify-center gap-2">
-          <Button
-            type="button"
-            variant="default"
-            size="sm"
-            :disabled="busy || inspecting"
-            @click="triggerFilePick"
+        <div class="flex max-w-xl flex-col items-center gap-5">
+          <div
+            class="flex size-14 items-center justify-center rounded-lg border border-black/[0.06] bg-card"
+            aria-hidden="true"
           >
-            <Upload class="size-3.5" />
-            选择本地 PDF
-          </Button>
-          <Button type="button" variant="outline" size="sm" @click="setBase64Open(true)">
-            <ArrowLeftRight class="size-3.5" />
-            打开 PDF ⇄ Base64
-          </Button>
+            <FileText class="size-7 stroke-[1.5] text-foreground/80" />
+          </div>
+          <div class="space-y-3">
+            <h2
+              class="text-[32px] font-semibold leading-[1.12] tracking-[-0.025em] text-foreground text-balance sm:text-[40px]"
+            >
+              PDF 无状态处理工作台
+            </h2>
+            <p
+              class="mx-auto max-w-lg text-[15px] leading-[1.5] tracking-[-0.014em] text-muted-foreground text-pretty sm:text-[17px]"
+            >
+              选择或拖入本地 PDF（≤ 25 MiB），即可离线预览、编辑 AcroForm
+              字段、执行签章验签，或使用纯本地 PDF ⇄ Base64 互转工具。
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <Button
+              type="button"
+              variant="default"
+              size="lg"
+              :disabled="busy || inspecting"
+              @click="triggerFilePick"
+            >
+              <Upload class="size-4" />
+              选择本地 PDF
+            </Button>
+            <Button type="button" variant="secondary-pill" size="lg" @click="setBase64Open(true)">
+              <ArrowLeftRight class="size-4" />
+              打开 PDF ⇄ Base64
+            </Button>
+          </div>
+          <p class="pt-1 text-[12px] tracking-[-0.01em] text-apple-ink-48">
+            所有文档仅驻留于当前浏览器内存，服务端不落盘保存
+          </p>
         </div>
       </div>
-    </div>
+    </main>
 
     <AlertDialog
       :open="Boolean(confirmation)"
@@ -955,15 +1004,17 @@ onBeforeUnmount(() => {
           }
         "
       >
-        <div class="space-y-1.5">
-          <AlertDialogTitle class="text-base font-semibold text-foreground">
+        <div class="space-y-2">
+          <AlertDialogTitle class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
             {{ confirmation?.title }}
           </AlertDialogTitle>
-          <AlertDialogDescription class="text-sm text-muted-foreground">
+          <AlertDialogDescription
+            class="text-[14px] leading-relaxed tracking-[-0.01em] text-muted-foreground"
+          >
             {{ confirmation?.description }}
           </AlertDialogDescription>
         </div>
-        <div class="flex justify-end gap-2">
+        <div class="flex justify-end gap-2.5">
           <AlertDialogCancel as-child>
             <Button type="button" variant="outline" size="sm">继续编辑</Button>
           </AlertDialogCancel>
@@ -973,7 +1024,7 @@ onBeforeUnmount(() => {
         </div>
       </AlertDialogContent>
     </AlertDialog>
-  </section>
+  </div>
 </template>
 
 <style scoped>
@@ -982,22 +1033,33 @@ onBeforeUnmount(() => {
 .reading-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 26rem;
-  align-items: start;
+  height: 100%;
+  min-height: 0;
 }
 
 .detail-panel {
-  max-height: 74vh;
+  flex: 1 1 0%;
+  min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 
 @media (max-width: 960px) {
+  .workbench-shell {
+    height: auto;
+    min-height: 100dvh;
+  }
   .reading-layout {
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
   }
   .details {
     border-left: 0;
     border-top: 1px solid var(--border);
+  }
+  .detail-panel {
+    max-height: 70dvh;
   }
 }
 </style>

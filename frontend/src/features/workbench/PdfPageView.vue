@@ -61,7 +61,10 @@ const boxSize = computed(() => {
   if (props.fallbackSize) {
     return props.fallbackSize;
   }
-  const usableWidth = Math.max(240, props.availableWidth - (props.showGuides ? GUIDE_GUTTER * 2 : 0));
+  const usableWidth = Math.max(
+    240,
+    props.availableWidth - (props.showGuides ? GUIDE_GUTTER * 2 : 0),
+  );
   const width = Math.min(800, usableWidth) * props.zoom;
   return { width, height: width * 1.414 };
 });
@@ -573,7 +576,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
       <span v-else></span>
 
       <div
-        class="preview-page shadow-sm ring-1 ring-slate-950/8"
+        class="preview-page apple-product-shadow ring-1 ring-black/[0.06]"
         :style="{ width: boxSize.width + 'px', height: boxSize.height + 'px' }"
         @click="handlePageClick"
       >
@@ -601,9 +604,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
             v-if="streamBox"
             ref="streamHighlightEl"
             class="stream-highlight"
-            :class="
-              streamBox.kind === 'IMAGE' ? 'stream-highlight-image' : 'stream-highlight-text'
-            "
+            :class="streamBox.kind === 'IMAGE' ? 'stream-highlight-image' : 'stream-highlight-text'"
             :style="streamBox.style"
             aria-hidden="true"
           ></span>
@@ -725,7 +726,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
 .guide-line {
   position: absolute;
   pointer-events: none;
-  background: rgb(37 99 235 / 70%);
+  background: rgb(0 102 204 / 65%);
 }
 .guide-h {
   left: 0;
@@ -739,15 +740,15 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
 }
 .guide-readout {
   position: absolute;
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: 2px 8px;
+  border-radius: 9999px;
   font-size: 11px;
   line-height: 1.4;
   white-space: nowrap;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
-  background: rgb(15 23 42 / 88%);
-  color: #f8fafc;
+  background: rgb(29 29 31 / 90%);
+  color: #ffffff;
 }
 .signature-region-readout {
   max-width: min(15rem, 100%);
@@ -802,7 +803,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
   display: contents;
 }
 .preview-paper :deep(.pdf-text ::selection) {
-  background: rgb(37 99 235 / 32%);
+  background: rgb(0 102 204 / 26%);
   color: transparent;
 }
 .marker-layer {
@@ -812,7 +813,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
   position: absolute;
   padding: 0;
   pointer-events: auto;
-  border: 1px solid rgb(29 78 216 / 45%);
+  border: 1px solid rgb(0 102 204 / 45%);
   border-radius: 0;
   background: transparent;
   transition:
@@ -823,7 +824,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
 .marker-layer button.selected,
 .marker-layer button:focus-visible {
   border-color: var(--primary);
-  background: rgb(37 99 235 / 15%);
+  background: rgb(0 102 204 / 14%);
 }
 .signature-placement,
 .stream-highlight,
