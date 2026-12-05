@@ -1,7 +1,39 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:}
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+  flyway:
+    enabled: ${SPRING_FLYWAY_ENABLED:true}
+    url: ${SPRING_FLYWAY_URL:${SPRING_DATASOURCE_URL:}}
+    user: ${SPRING_FLYWAY_USER:${SPRING_DATASOURCE_USERNAME:}}
+    password: ${SPRING_FLYWAY_PASSWORD:${SPRING_DATASOURCE_PASSWORD:}}
+
 server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:8080}
+  tomcat:
+    connection-timeout: 15s
+    max-connections: 64
+    accept-count: 16
+    threads:
+      min-spare: 4
+      max: 32
   servlet:
     session:
       cookie:
         http-only: true
         secure: true
         same-site: lax
+
+app:
+  storage:
+    dir: ${APP_STORAGE_DIR:}
+    min-free-bytes: ${APP_STORAGE_MIN_FREE_BYTES:134217728}
+  pdf:
+    font-path: ${APP_PDF_FONT_PATH:}
+  features:
+    signing-enabled: ${APP_SIGNING_ENABLED:false}
+    write-enabled: ${APP_WRITE_ENABLED:true}
+  signing:
+    provider: ${APP_SIGNING_PROVIDER:}

@@ -93,7 +93,8 @@ public class SecurityConfig {
 
 	@Bean
 	IdentityMode identityMode(Environment environment, ObjectProvider<ClientRegistrationRepository> registrations,
-			@Value("${APP_DEV_USERNAME:}") String username, @Value("${APP_DEV_PASSWORD:}") String password) {
+			@Value("${APP_DEV_USERNAME:${app.dev.username:}}") String username,
+			@Value("${APP_DEV_PASSWORD:${app.dev.password:}}") String password) {
 		var repository = registrations.getIfAvailable();
 		var registration = repository == null ? null : repository.findByRegistrationId("workbench");
 		if (registration != null) {
@@ -116,8 +117,9 @@ public class SecurityConfig {
 	}
 
 	@Bean
-	UserDetailsService localAccounts(IdentityMode mode, @Value("${APP_DEV_USERNAME:}") String username,
-			@Value("${APP_DEV_PASSWORD:}") String password) {
+	UserDetailsService localAccounts(IdentityMode mode,
+			@Value("${APP_DEV_USERNAME:${app.dev.username:}}") String username,
+			@Value("${APP_DEV_PASSWORD:${app.dev.password:}}") String password) {
 		if (mode != IdentityMode.LOCAL) {
 			return new InMemoryUserDetailsManager();
 		}

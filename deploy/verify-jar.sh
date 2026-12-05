@@ -49,8 +49,8 @@ if [ -z "$expected_migrations" ] || [ "$packaged_migrations" != "$expected_migra
     exit 1
 fi
 
-if grep -Eq '(^|/)(app\.env|viewer\.html|pdf\.sandbox\.mjs)$' "$entries"; then
-    echo "Unexpected environment or viewer resource in the JAR" >&2
+if grep -Eq '(^|/)(app\.env|application-local\.(yml|yaml|properties)|application-local\.[^/]*\.example|viewer\.html|pdf\.sandbox\.mjs)$' "$entries"; then
+    echo "Unexpected environment, local config, or viewer resource in the JAR" >&2
     exit 1
 fi
 

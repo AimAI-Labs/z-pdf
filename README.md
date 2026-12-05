@@ -5,8 +5,8 @@ PDF 报表工作台以单 JAR 提供同源页面、API 和 PDF.js 预览，复�
 ## 本地开发
 
 1. 审核 `mise.toml` 和 `mise.lock` 中的制品来源。锁文件覆盖 Linux x64 与 Windows x64。
-2. 用已有 PG18 的具名隔离库，设置 `SPRING_DATASOURCE_URL/USERNAME/PASSWORD` 和 `SPRING_FLYWAY_URL/USER/PASSWORD`。确认运行角色与迁移角色为不同账户，指向同一专库。
-3. 设置 `APP_STORAGE_DIR` 为独立开发目录。开发账号由 `APP_DEV_USERNAME` 与 `APP_DEV_PASSWORD` 提供。两项需要成对设置，生产 profile 使用经批准的 OIDC 身份提供方。
+2. 复制 `backend/src/main/resources/application-local.yml.example` 为 `backend/src/main/resources/application-local.yml`（已被 `.gitignore` 忽略且在 `-Pdist` 发布打包时排除，不会提交或打入 JAR），按本机 PG18 具名隔离库填写数据源和 Flyway 迁移账号（运行角色与迁移角色须为不同账户，指向同一专库）。
+3. 在 `application-local.yml` 中配置本地独立存储目录 `app.storage.dir` 以及开发账号 `app.dev.username` / `app.dev.password`（亦可通过环境变量 `SPRING_DATASOURCE_*`、`APP_STORAGE_DIR`、`APP_DEV_USERNAME`、`APP_DEV_PASSWORD` 覆盖）。未指定 `SPRING_PROFILES_ACTIVE` 时默认激活 `local`；生产环境通过 `SPRING_PROFILES_ACTIVE=prod` 加载 `application-prod.yml` 并使用经批准的 OIDC 身份提供方。
 4. 在仓库根目录准备依赖与 PDF.js。内网可设置 `PDFJS_ARCHIVE_PATH` 或 `PDFJS_DOWNLOAD_URL` 使用批准的制品，同样执行归档 SHA-256 检查。
 
 ```sh

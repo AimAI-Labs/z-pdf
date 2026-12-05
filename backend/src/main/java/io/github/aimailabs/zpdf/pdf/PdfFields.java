@@ -42,7 +42,7 @@ public class PdfFields {
     private final PdfInspection inspection;
     private final String fontPath;
 
-    public PdfFields(PdfInspection inspection, @Value("${APP_PDF_FONT_PATH:}") String fontPath) {
+    public PdfFields(PdfInspection inspection, @Value("${APP_PDF_FONT_PATH:${app.pdf.font-path:}}") String fontPath) {
         this.inspection = inspection;
         this.fontPath = fontPath;
     }

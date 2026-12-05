@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 class MockSigningPlatform implements SigningGateway, SigningVerifier {
     private final Scenario scenario;
 
-    MockSigningPlatform(@Value("${APP_SIGNING_MOCK_OUTCOME:TIMEOUT}") Scenario scenario) {
+    MockSigningPlatform(@Value("${APP_SIGNING_MOCK_OUTCOME:${app.signing.mock-outcome:TIMEOUT}}") Scenario scenario) {
         this.scenario = scenario;
     }
 
