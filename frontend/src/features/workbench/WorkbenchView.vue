@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { Download, FileText, RotateCcw, SlidersHorizontal, Stamp, Upload } from "@lucide/vue";
+import {
+  ArrowLeftRight,
+  Download,
+  FileSearch,
+  FileText,
+  RotateCcw,
+  SlidersHorizontal,
+  Stamp,
+  Upload,
+} from "@lucide/vue";
 import {
   computed,
   nextTick,
@@ -10,7 +19,7 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
-import { onBeforeRouteLeave } from "vue-router";
+import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import {
   AlertDialog,
@@ -22,6 +31,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
+import Base64Drawer from "@/features/base64/Base64Drawer.vue";
 import { useFileDrop } from "@/lib/fileDrop";
 import FieldEditor from "./FieldEditor.vue";
 import PdfPreview from "./PdfPreview.vue";
@@ -39,18 +49,22 @@ import {
   type SignaturePlacement,
 } from "./api";
 
-type SnapshotKind = "ORIGINAL" | "EDITED" | "SIGNED";
+type SnapshotKind = "LOCAL_PREVIEW" | "ORIGINAL" | "EDITED" | "SIGNED";
 
 interface PdfSnapshot {
   key: string;
   filename: string;
   bytes: Uint8Array;
-  inspected: InspectResult;
+  pageCount?: number;
+  inspected?: InspectResult;
   kind: SnapshotKind;
 }
 
 const MAX_BYTES = 25 * 1024 * 1024;
+const route = useRoute();
+const router = useRouter();
 const fileInput = useTemplateRef<HTMLInputElement>("fileInput");
+const base64Drawer = useTemplateRef<InstanceType<typeof Base64Drawer>>("base64Drawer");
 
 const health = shallowRef<Health>();
 const originalSnapshot = shallowRef<PdfSnapshot>();
@@ -60,6 +74,7 @@ const fieldErrors = ref(new Map<string, string>());
 const active = ref<string | null>(null);
 const page = ref(1);
 const tab = ref("fields");
+const base64Open = ref(false);
 const busy = ref(false);
 const inspecting = ref(false);
 const signaturePlacement = shallowRef<SignaturePlacement>();
@@ -92,7 +107,7 @@ const canRestoreOriginal = computed(
 );
 const supportsPlacement = computed(() => inspected.value?.capabilities.canPlaceSignature === true);
 const displayedPlacement = computed(() => {
-  if (tab.value !== "signing") return undefined;
+  if (base64Open.value || tab.value !== "signing") return undefined;
   return supportsPlacement.value ? signaturePlacement.value : undefined;
 });
 
@@ -102,9 +117,18 @@ function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
-function nextSnapshotKey(sha256: string) {
+function nextSnapshotKey(tag: string) {
   snapshotSeq += 1;
-  return `${snapshotSeq}-${sha256}`;
+  return `${snapshotSeq}-${tag}`;
+}
+
+function setBase64Open(open: boolean) {
+  base64Open.value = open;
+  if (!open && route.query.tool === "base64") {
+    const nextQuery = { ...route.query };
+    delete nextQuery.tool;
+    void router.replace({ query: nextQuery });
+  }
 }
 
 function askDiscard(title: string, description: string, accept: () => void, cancel?: () => void) {
@@ -160,9 +184,17 @@ function onFileSelected(event: Event) {
   requestOpenFile(file);
 }
 
+function handleDroppedFile(file: File) {
+  if (base64Open.value) {
+    base64Drawer.value?.loadLocalFileForEncode(file);
+    return;
+  }
+  requestOpenFile(file);
+}
+
 const { dragging, handlers: dropHandlers } = useFileDrop({
   disabled: () => busy.value || inspecting.value || Boolean(confirmation.value),
-  onFile: requestOpenFile,
+  onFile: handleDroppedFile,
   onError: (message) => {
     toast.error(message);
   },
@@ -193,6 +225,7 @@ async function openLocalFile(file: File) {
       key: nextSnapshotKey(result.sha256),
       filename: result.name || file.name,
       bytes,
+      pageCount: result.pageCount,
       inspected: result,
       kind: "ORIGINAL",
     };
@@ -202,6 +235,72 @@ async function openLocalFile(file: File) {
     page.value = 1;
     tab.value = "fields";
     toast.success("PDF 已在本地载入并完成解析（服务端不保存文件）。");
+  } catch (failure) {
+    if (!request.signal.aborted) {
+      toast.error(errorText(failure));
+    }
+  } finally {
+    if (!request.signal.aborted) {
+      inspecting.value = false;
+    }
+  }
+}
+
+function handleLocalPreviewLoaded(payload: { bytes: Uint8Array; filename: string }) {
+  inspectRequest?.abort();
+  inspecting.value = false;
+  originalSnapshot.value = undefined;
+  currentSnapshot.value = {
+    key: nextSnapshotKey("local"),
+    filename: payload.filename,
+    bytes: payload.bytes,
+    kind: "LOCAL_PREVIEW",
+  };
+  resetEditingState();
+  page.value = 1;
+}
+
+function handlePreviewLoaded(snapshotKey: string, numPages: number) {
+  const current = currentSnapshot.value;
+  if (!current || current.key !== snapshotKey || current.pageCount === numPages) return;
+  currentSnapshot.value = {
+    ...current,
+    pageCount: numPages,
+  };
+}
+
+async function inspectCurrentSnapshot() {
+  const snapshot = currentSnapshot.value;
+  if (!snapshot || snapshot.inspected || busy.value || inspecting.value) return;
+  if (snapshot.bytes.byteLength > MAX_BYTES) {
+    toast.error("文件超过 25 MiB 上限。");
+    return;
+  }
+
+  inspectRequest?.abort();
+  const request = new AbortController();
+  inspectRequest = request;
+  inspecting.value = true;
+  const targetKey = snapshot.key;
+
+  try {
+    const result = await inspectPdf(snapshot.bytes, snapshot.filename, request.signal);
+    if (request.signal.aborted || currentSnapshot.value?.key !== targetKey) return;
+    const upgraded: PdfSnapshot = {
+      key: nextSnapshotKey(result.sha256),
+      filename: result.name || snapshot.filename,
+      bytes: snapshot.bytes,
+      pageCount: result.pageCount,
+      inspected: result,
+      kind: "ORIGINAL",
+    };
+    originalSnapshot.value = upgraded;
+    currentSnapshot.value = upgraded;
+    resetEditingState();
+    page.value = Math.min(page.value, Math.max(1, result.pageCount));
+    tab.value = "fields";
+    setBase64Open(false);
+    toast.success("已完成字段与签章能力解析，可进行编辑或签章。");
   } catch (failure) {
     if (!request.signal.aborted) {
       toast.error(errorText(failure));
@@ -249,9 +348,11 @@ function recordChange(name: string, value: FieldValue) {
 }
 
 async function selectField(name: string) {
+  if (!inspected.value) return;
   active.value = name;
+  setBase64Open(false);
   tab.value = "fields";
-  const index = inspected.value?.fields.findIndex((field) => field.fullName === name) ?? -1;
+  const index = inspected.value.fields.findIndex((field) => field.fullName === name);
   await nextTick();
   if (active.value !== name || index < 0) return;
   const element = document.getElementById(`pdf-field-${index}`);
@@ -266,7 +367,7 @@ function locate(name: string, targetPage: number) {
 
 async function applyEdits() {
   const snapshot = currentSnapshot.value;
-  if (!snapshot || !snapshot.inspected.editable || !dirty.value || busy.value || inspecting.value) {
+  if (!snapshot?.inspected?.editable || !dirty.value || busy.value || inspecting.value) {
     return;
   }
   if (draft.value.size > 100) {
@@ -290,6 +391,7 @@ async function applyEdits() {
       key: nextSnapshotKey(reinspected.sha256),
       filename: edited.filename,
       bytes: edited.bytes,
+      pageCount: reinspected.pageCount,
       inspected: reinspected,
       kind: "EDITED",
     };
@@ -317,6 +419,7 @@ async function handleSigned(result: BinaryPdfResult) {
       key: nextSnapshotKey(reinspected.sha256),
       filename: result.filename,
       bytes: result.bytes,
+      pageCount: reinspected.pageCount,
       inspected: reinspected,
       kind: "SIGNED",
     };
@@ -335,6 +438,16 @@ function beforeUnload(event: BeforeUnloadEvent) {
   event.preventDefault();
   event.returnValue = "";
 }
+
+watch(
+  () => route.query.tool,
+  (tool) => {
+    if (tool === "base64") {
+      base64Open.value = true;
+    }
+  },
+  { immediate: true },
+);
 
 watch(dirty, (value) => {
   if (value) window.addEventListener("beforeunload", beforeUnload);
@@ -369,13 +482,26 @@ onBeforeUnmount(() => {
       <div class="space-y-0.5">
         <h1 class="text-xl font-semibold tracking-tight text-foreground">PDF 无状态处理工作台</h1>
         <p class="text-xs text-muted-foreground">
-          PDF 仅在浏览器本地预览，后端无数据库、无持久化存储，只负责解析、编辑与签章验签。
+          支持离线预览、本地 PDF ⇄ Base64
+          互转，以及按需调用后端进行字段编辑与签章验签（无服务端持久化）。
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn"
           >只读模式</StatusBadge
         >
+        <Button
+          type="button"
+          :variant="base64Open ? 'secondary' : 'outline'"
+          size="sm"
+          :class="base64Open ? 'ring-1 ring-primary/30 text-foreground' : ''"
+          :aria-expanded="base64Open"
+          aria-controls="base64-drawer"
+          @click="setBase64Open(!base64Open)"
+        >
+          <ArrowLeftRight class="size-3.5" />
+          PDF ⇄ Base64
+        </Button>
         <input
           ref="fileInput"
           type="file"
@@ -411,13 +537,26 @@ onBeforeUnmount(() => {
         >
           <Upload class="size-7 text-primary" />
           <p class="text-sm font-medium text-foreground">
-            {{ currentSnapshot ? "松开鼠标以打开新的 PDF 文件" : "松开鼠标以载入本地 PDF 文件" }}
+            {{
+              base64Open
+                ? "松开鼠标以本地预览并编码为 Base64"
+                : currentSnapshot
+                  ? "松开鼠标以打开新的 PDF 文件"
+                  : "松开鼠标以载入本地 PDF 文件"
+            }}
           </p>
-          <p class="text-xs text-muted-foreground">单个 PDF 文件，上限 25 MiB</p>
+          <p class="text-xs text-muted-foreground">
+            {{
+              base64Open
+                ? "仅在浏览器本地处理（不上传服务端），单个 PDF 上限 8 MiB"
+                : "单个 PDF 文件，上限 25 MiB"
+            }}
+          </p>
         </div>
       </div>
+
       <div
-        v-if="currentSnapshot && inspected"
+        v-if="currentSnapshot"
         class="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3.5"
       >
         <div class="flex flex-wrap items-center gap-2">
@@ -425,16 +564,36 @@ onBeforeUnmount(() => {
             {{ currentSnapshot.filename }}
           </h2>
           <StatusBadge v-if="currentSnapshot.kind === 'SIGNED'" tone="ok">已验签</StatusBadge>
-          <StatusBadge v-else-if="inspected.hasSignature" tone="warn">检测到签名</StatusBadge>
+          <StatusBadge v-else-if="inspected?.hasSignature" tone="warn">检测到签名</StatusBadge>
           <StatusBadge v-else-if="currentSnapshot.kind === 'EDITED'" tone="ok">已编辑</StatusBadge>
+          <StatusBadge v-else-if="currentSnapshot.kind === 'LOCAL_PREVIEW'" tone="ok">
+            仅本地预览
+          </StatusBadge>
           <StatusBadge v-else>本地原件</StatusBadge>
           <small class="text-xs text-muted-foreground">
-            {{ inspected.format }} · {{ inspected.pageCount }} 页 ·
-            {{ formatBytes(currentSnapshot.bytes.byteLength) }}
+            <template v-if="inspected">
+              {{ inspected.format }} · {{ inspected.pageCount }} 页 ·
+              {{ formatBytes(currentSnapshot.bytes.byteLength) }}
+            </template>
+            <template v-else>
+              {{ currentSnapshot.pageCount ? `${currentSnapshot.pageCount} 页 · ` : "" }}
+              {{ formatBytes(currentSnapshot.bytes.byteLength) }}
+            </template>
           </small>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <Button
+            v-if="!inspected"
+            type="button"
+            variant="secondary"
+            size="sm"
+            :disabled="busy || inspecting"
+            @click="inspectCurrentSnapshot"
+          >
+            <FileSearch class="size-3.5" />
+            {{ inspecting ? "正在解析…" : "解析字段与签章" }}
+          </Button>
           <Button
             v-if="canRestoreOriginal"
             type="button"
@@ -459,24 +618,51 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="currentSnapshot && inspected" class="reading-layout">
+      <div v-if="currentSnapshot || base64Open" class="reading-layout">
         <PdfPreview
+          v-if="currentSnapshot"
           :key="currentSnapshot.key"
           :snapshot-key="currentSnapshot.key"
           :bytes="currentSnapshot.bytes"
           :page-number="page"
-          :page-count="inspected.pageCount"
+          :page-count="inspected?.pageCount ?? currentSnapshot.pageCount"
           :markers="markers"
           :active-field="active"
           :placement="displayedPlacement"
           :placement-enabled="
-            tab === 'signing' && supportsPlacement && !busy && !inspecting && !dirty
+            !base64Open && tab === 'signing' && supportsPlacement && !busy && !inspecting && !dirty
           "
+          @loaded="handlePreviewLoaded(currentSnapshot.key, $event)"
           @placement="signaturePlacement = $event"
           @page="page = $event"
           @field="selectField"
         />
+        <div
+          v-else
+          class="flex min-h-[24rem] flex-col items-center justify-center gap-3 bg-muted/40 px-6 py-16 text-center text-muted-foreground"
+        >
+          <FileText class="size-9 stroke-[1.5] opacity-45" />
+          <p class="max-w-sm text-sm">
+            在右侧粘贴 Base64 解码，或选择 / 拖入本地 PDF 后，将在此实时离线预览。
+          </p>
+        </div>
+
+        <Base64Drawer
+          v-if="base64Open"
+          ref="base64Drawer"
+          class="details min-w-0 border-l border-border"
+          :filename="currentSnapshot?.filename"
+          :bytes="currentSnapshot?.bytes"
+          :inspected="Boolean(inspected)"
+          :busy="busy || inspecting"
+          :confirm-replace="askDiscard"
+          @close="setBase64Open(false)"
+          @loaded-local="handleLocalPreviewLoaded"
+          @inspect="inspectCurrentSnapshot"
+          @download="downloadCurrent"
+        />
         <Tabs
+          v-else-if="currentSnapshot && inspected"
           :model-value="tab"
           class="details min-w-0 border-l border-border bg-card"
           @update:model-value="
@@ -526,6 +712,33 @@ onBeforeUnmount(() => {
             />
           </TabsContent>
         </Tabs>
+        <div
+          v-else-if="currentSnapshot"
+          class="details flex min-w-0 flex-col items-start justify-center gap-3 border-l border-border bg-card p-6"
+        >
+          <StatusBadge tone="ok">仅本地预览</StatusBadge>
+          <h3 class="text-sm font-semibold text-foreground">尚未上传服务端解析</h3>
+          <p class="text-xs leading-relaxed text-muted-foreground">
+            当前 PDF 仅在浏览器内存中离线渲染。如需识别 AcroForm
+            字段、修改表单值或执行签章与验签，请按需触发解析。
+          </p>
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              :disabled="busy || inspecting"
+              @click="inspectCurrentSnapshot"
+            >
+              <FileSearch class="size-3.5" />
+              {{ inspecting ? "正在解析…" : "解析字段与签章" }}
+            </Button>
+            <Button type="button" variant="outline" size="sm" @click="setBase64Open(true)">
+              <ArrowLeftRight class="size-3.5" />
+              打开 PDF ⇄ Base64
+            </Button>
+          </div>
+        </div>
       </div>
 
       <p
@@ -541,19 +754,25 @@ onBeforeUnmount(() => {
       >
         <FileText class="size-9 stroke-[1.5] opacity-45" />
         <p class="max-w-md text-sm">
-          点击选择或直接拖入一份本地 PDF（≤ 25 MiB）开始离线预览、解析与编辑 AcroForm
-          字段，或执行签章与验签。
+          点击选择或直接拖入一份本地 PDF（≤ 25 MiB）开始离线预览、编辑 AcroForm 字段与签章验签，
+          或打开 PDF ⇄ Base64 工具进行纯本地互转与预览。
         </p>
-        <Button
-          type="button"
-          variant="default"
-          size="sm"
-          :disabled="busy || inspecting"
-          @click="triggerFilePick"
-        >
-          <Upload class="size-3.5" />
-          选择本地 PDF
-        </Button>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            :disabled="busy || inspecting"
+            @click="triggerFilePick"
+          >
+            <Upload class="size-3.5" />
+            选择本地 PDF
+          </Button>
+          <Button type="button" variant="outline" size="sm" @click="setBase64Open(true)">
+            <ArrowLeftRight class="size-3.5" />
+            打开 PDF ⇄ Base64
+          </Button>
+        </div>
       </div>
     </div>
 
@@ -598,7 +817,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .reading-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(19rem, 25rem);
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem);
   align-items: start;
 }
 

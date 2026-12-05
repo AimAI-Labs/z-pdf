@@ -29,16 +29,17 @@ const props = defineProps<{
   bytes: Uint8Array;
   snapshotKey: string;
   pageNumber: number;
-  pageCount: number;
-  markers: readonly Marker[];
-  activeField: string | null;
+  pageCount?: number;
+  markers?: readonly Marker[];
+  activeField?: string | null;
   placement?: SignaturePlacement;
-  placementEnabled: boolean;
+  placementEnabled?: boolean;
 }>();
 const emit = defineEmits<{
   page: [number];
   field: [string];
   placement: [SignaturePlacement | undefined];
+  loaded: [number];
 }>();
 
 const scrollArea = useTemplateRef<HTMLElement>("scrollArea");
@@ -104,7 +105,10 @@ watch(
         if (cancelled) return;
         task = loadDocument(pdf, bytes);
         const loaded = await task.promise;
-        if (!cancelled) pdfDocument.value = loaded;
+        if (!cancelled) {
+          pdfDocument.value = loaded;
+          emit("loaded", loaded.numPages);
+        }
       } catch (error) {
         if (!cancelled) {
           if (import.meta.env.DEV) console.error("[PdfPreview] load failed", error);
@@ -219,10 +223,12 @@ function releaseCanvas(canvas: HTMLCanvasElement) {
   canvas.height = 0;
 }
 
+const resolvedPageCount = computed(() => pdfDocument.value?.numPages ?? props.pageCount ?? 0);
+
 const overlays = computed(() => {
   const view = viewport.value;
   if (!view) return [];
-  return props.markers.map((marker, index) => ({
+  return (props.markers ?? []).map((marker, index) => ({
     ...marker,
     key: index,
     style: rectangleStyle(view, marker.rect),
@@ -356,7 +362,7 @@ function updateZoom(value: unknown) {
           type="button"
           variant="outline"
           size="sm"
-          :disabled="pageNumber <= 1"
+          :disabled="pageNumber <= 1 || resolvedPageCount <= 0"
           @click="emit('page', pageNumber - 1)"
         >
           <ChevronLeft class="size-3.5" />
@@ -367,26 +373,27 @@ function updateZoom(value: unknown) {
           <input
             type="number"
             min="1"
-            :max="pageCount"
+            :max="Math.max(1, resolvedPageCount)"
             :value="pageNumber"
-            class="h-7.5 w-14 rounded-md border border-input bg-card px-2 text-center text-sm text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60"
+            :disabled="resolvedPageCount <= 0"
+            class="h-7.5 w-14 rounded-md border border-input bg-card px-2 text-center text-sm text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring/60 disabled:opacity-50"
             @change="
               (event) => {
                 const input = event.target as HTMLInputElement;
                 const value = input.valueAsNumber;
-                if (Number.isInteger(value) && value >= 1 && value <= pageCount)
+                if (Number.isInteger(value) && value >= 1 && value <= resolvedPageCount)
                   emit('page', value);
                 else input.value = String(pageNumber);
               }
             "
           />
-          <span aria-hidden="true">/ {{ pageCount }}</span>
+          <span aria-hidden="true">/ {{ resolvedPageCount > 0 ? resolvedPageCount : "—" }}</span>
         </label>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          :disabled="pageNumber >= pageCount"
+          :disabled="resolvedPageCount <= 0 || pageNumber >= resolvedPageCount"
           @click="emit('page', pageNumber + 1)"
         >
           下一页

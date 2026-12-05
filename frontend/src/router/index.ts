@@ -1,8 +1,12 @@
-import { createRouter, createWebHashHistory, type RouterHistory } from "vue-router";
+import {
+  createRouter,
+  createWebHashHistory,
+  type RouteRecordRaw,
+  type RouterHistory,
+} from "vue-router";
 import WorkbenchView from "../features/workbench/WorkbenchView.vue";
-import Base64ToolView from "../features/base64/Base64ToolView.vue";
 
-export const routes = [
+export const routes: RouteRecordRaw[] = [
   {
     path: "/",
     name: "workbench",
@@ -11,9 +15,7 @@ export const routes = [
   },
   {
     path: "/tools/base64",
-    name: "base64-tool",
-    component: Base64ToolView,
-    meta: { title: "本地 Base64 工具" },
+    redirect: { name: "workbench", query: { tool: "base64" } },
   },
 ];
 
