@@ -19,6 +19,13 @@ import {
   type PdfDocument,
   type Viewport,
 } from "./pdfjs";
+import {
+  WHEEL_ZOOM_THRESHOLD,
+  clampZoom,
+  formatZoomLabel,
+  normalizeWheelDeltaY,
+  stepZoom,
+} from "./previewZoom";
 
 interface Marker {
   name: string;
@@ -78,9 +85,26 @@ watch(
       showPage.value = entry?.isIntersecting ?? false;
     });
     visibility.observe(element);
+    let wheelDelta = 0;
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      if (event.deltaY === 0) return;
+      const delta = normalizeWheelDeltaY(event.deltaY, event.deltaMode);
+      if (wheelDelta !== 0 && Math.sign(wheelDelta) !== Math.sign(delta)) {
+        wheelDelta = 0;
+      }
+      wheelDelta += delta;
+      if (Math.abs(wheelDelta) < WHEEL_ZOOM_THRESHOLD) return;
+      const direction = wheelDelta < 0 ? 1 : -1;
+      wheelDelta = 0;
+      zoom.value = stepZoom(zoom.value, direction);
+    };
+    element.addEventListener("wheel", handleWheel, { passive: false });
     onCleanup(() => {
       resize.disconnect();
       visibility.disconnect();
+      element.removeEventListener("wheel", handleWheel);
     });
   },
   { flush: "post" },
@@ -360,7 +384,7 @@ function selectMarker(marker: Marker, event: MouseEvent) {
 
 function updateZoom(value: unknown) {
   const parsed = Number(value);
-  if (Number.isFinite(parsed) && parsed > 0) zoom.value = parsed;
+  if (Number.isFinite(parsed) && parsed > 0) zoom.value = clampZoom(parsed);
 }
 </script>
 
@@ -417,7 +441,7 @@ function updateZoom(value: unknown) {
         <span class="text-xs font-medium text-muted-foreground">缩放</span>
         <Select :model-value="String(zoom)" @update:model-value="updateZoom">
           <SelectTrigger class="h-7.5 w-28 text-xs" aria-label="缩放比例">
-            <SelectValue />
+            <SelectValue>{{ formatZoomLabel(zoom) }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="0.75">75%</SelectItem>
