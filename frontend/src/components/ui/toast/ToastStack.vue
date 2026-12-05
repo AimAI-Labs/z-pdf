@@ -100,6 +100,6 @@ function resolveTone(status: string | undefined): ToastTone {
   </ToastRoot>
 
   <ToastViewport
-    class="fixed top-4 right-4 z-60 flex w-full max-w-[min(24rem,calc(100vw-2rem))] flex-col gap-2.5 p-0 outline-none"
+    class="fixed top-4 left-1/2 z-60 flex w-full max-w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2.5 p-0 outline-none"
   />
 </template>
