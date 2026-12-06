@@ -34,6 +34,7 @@ const emit = defineEmits<{
 
 const overlay = inject(PREVIEW_OVERLAY_KEY)!;
 
+const frame = useTemplateRef<HTMLElement>("frame");
 const paper = useTemplateRef<HTMLElement>("paper");
 const cursor = shallowRef<{ x: number; y: number; px: number; py: number }>();
 const pinnedPoint = shallowRef<{ x: number; y: number }>();
@@ -55,6 +56,7 @@ const { viewport, pageReady, renderError, getXfaFieldInfo } = usePdfPageRenderer
   visible: toRef(props, "visible"),
   showGuides: overlay.showGuides,
   railResizeVersion: overlay.railResizeVersion,
+  frame,
   paper,
   onViewport: (payload) => emit("viewport", payload),
   onBeforeRender: () => {
@@ -221,8 +223,8 @@ function handlePageClick(event: MouseEvent) {
     <p v-if="renderError" class="mb-1 text-center text-xs text-muted-foreground" role="status">
       第 {{ pageNumber }} 页：{{ renderError }}
     </p>
-    <!-- PDF 图层与章位坐标遵循红线：禁止任何位移动画或缩放过渡 -->
     <div
+      ref="frame"
       class="preview-frame"
       :style="{
         '--page-w': boxSize.width + 'px',
@@ -310,6 +312,8 @@ function handlePageClick(event: MouseEvent) {
 }
 .preview-frame {
   display: grid;
+  scale: 1;
+  transform-origin: center var(--guide-h);
   grid-template-columns: var(--guide-w) var(--page-w) var(--guide-w);
   grid-template-rows: var(--guide-h) var(--page-h) var(--guide-h);
   width: max-content;
