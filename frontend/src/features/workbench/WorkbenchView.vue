@@ -98,6 +98,7 @@ const {
   canRestoreOriginal,
   busy,
   inspecting,
+  loadRecentPdfs,
   openLocalFile,
   openRecentPdf,
   closeCurrentPdf,
@@ -383,6 +384,7 @@ watch([xfaWorkspace.xfaActive, () => currentSnapshot.value?.key], ([enabled]) =>
 });
 
 onMounted(async () => {
+  void loadRecentPdfs();
   try {
     health.value = await api<Health>("/system/health", { signal: lifetime.signal });
   } catch (failure) {

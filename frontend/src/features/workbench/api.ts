@@ -7,6 +7,8 @@ import type {
   MockStampResult,
   PdfStreamResult,
   PdfXfaResult,
+  RecentPdf,
+  RecentPdfList,
   SignaturePlacement,
   VerificationState,
   VerifyResult,
@@ -113,6 +115,41 @@ async function requestWithPdf(
     }
   }
   return request(path, { ...init, method: "POST", body: buildForm(false) });
+}
+
+export async function fetchRecentPdfs(limit = 5, signal?: AbortSignal): Promise<RecentPdf[]> {
+  const data = await api<RecentPdfList>(`/pdf/recent?limit=${encodeURIComponent(limit)}`, {
+    signal,
+  });
+  return data.items ?? [];
+}
+
+export async function fetchCachedPdf(
+  cacheKey: string,
+  fallbackFilename: string,
+  signal?: AbortSignal,
+): Promise<BinaryPdfResult> {
+  const response = await request(`/pdf/cache/${encodeURIComponent(cacheKey)}`, {
+    headers: { Accept: "application/pdf, application/problem+json" },
+    signal,
+  });
+  return readBinaryResult(response, fallbackFilename);
+}
+
+export async function inspectCachedPdf(
+  cacheKey: string,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<InspectResult> {
+  const form = new FormData();
+  form.append("cacheKey", cacheKey);
+  form.append("filename", filename);
+  const response = await request("/pdf/inspect", {
+    method: "POST",
+    body: form,
+    signal,
+  });
+  return readJsonResult<InspectResult>(response);
 }
 
 export async function inspectPdf(

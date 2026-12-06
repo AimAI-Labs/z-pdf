@@ -4,9 +4,14 @@ import { triggerPdfDownload } from "@/lib/download";
 import {
   computePdfSha256,
   errorText,
+  fetchCachedPdf,
+  fetchRecentPdfs,
+  inspectCachedPdf,
   inspectPdf,
+  RequestError,
   type BinaryPdfResult,
   type InspectResult,
+  type RecentPdf,
 } from "../api";
 
 export type SnapshotKind = "LOCAL_PREVIEW" | "ORIGINAL" | "EDITED" | "SIGNED" | "MOCK_STAMPED";
@@ -25,13 +30,39 @@ export interface PdfSnapshot {
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_RECENT_PDFS = 5;
-const recentPdfs = shallowRef<readonly PdfSnapshot[]>([]);
+const recentPdfs = shallowRef<readonly RecentPdf[]>([]);
+const recentSnapshots = new Map<string, PdfSnapshot>();
 
-function rememberParsedPdf(snapshot: PdfSnapshot, sha256: string): void {
+function toRecentEntry(snapshot: PdfSnapshot, result: InspectResult): RecentPdf {
+  return {
+    sha256: result.sha256,
+    name: snapshot.filename,
+    byteLength: result.byteLength,
+    pageCount: snapshot.pageCount ?? result.pageCount,
+    format: result.format,
+    parsedAt: new Date().toISOString(),
+  };
+}
+
+function rememberParsedPdf(snapshot: PdfSnapshot, result: InspectResult): void {
+  const sha256 = result.sha256;
+  recentSnapshots.delete(sha256);
+  recentSnapshots.set(sha256, snapshot);
+  while (recentSnapshots.size > MAX_RECENT_PDFS) {
+    const oldestKey = recentSnapshots.keys().next().value;
+    if (oldestKey === undefined) break;
+    recentSnapshots.delete(oldestKey);
+  }
+  const entry = toRecentEntry(snapshot, result);
   recentPdfs.value = [
-    snapshot,
-    ...recentPdfs.value.filter((recent) => recent.inspected?.sha256 !== sha256),
+    entry,
+    ...recentPdfs.value.filter((recent) => recent.sha256 !== sha256),
   ].slice(0, MAX_RECENT_PDFS);
+}
+
+function forgetRecentPdf(sha256: string): void {
+  recentSnapshots.delete(sha256);
+  recentPdfs.value = recentPdfs.value.filter((recent) => recent.sha256 !== sha256);
 }
 
 export interface UseWorkbenchSnapshotOptions {
@@ -83,15 +114,72 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     options.tab.value = "fields";
   }
 
-  function openRecentPdf(key: string): void {
+  async function loadRecentPdfs(): Promise<void> {
+    try {
+      const serverItems = await fetchRecentPdfs(MAX_RECENT_PDFS, options.lifetimeSignal);
+      if (options.lifetimeSignal.aborted) return;
+      const seen = new Set(serverItems.map((item) => item.sha256));
+      const localOnly = recentPdfs.value.filter(
+        (item) => !seen.has(item.sha256) && recentSnapshots.has(item.sha256),
+      );
+      recentPdfs.value = [...serverItems, ...localOnly].slice(0, MAX_RECENT_PDFS);
+    } catch {
+      // 刷新失败时保留内存已有列表，避免与健康检查重复弹出错误提示。
+    }
+  }
+
+  async function openRecentPdf(sha256: string): Promise<void> {
     if (currentSnapshot.value || busy.value || inspecting.value) return;
-    const recent = recentPdfs.value.find((snapshot) => snapshot.key === key);
-    if (!recent?.inspected) return;
-    showOriginal({
-      ...recent,
-      key: nextSnapshotKey(recent.inspected.sha256),
-      cacheHit: false,
-    });
+    const cached = recentSnapshots.get(sha256);
+    if (cached?.inspected) {
+      rememberParsedPdf(cached, cached.inspected);
+      showOriginal({
+        ...cached,
+        key: nextSnapshotKey(cached.inspected.sha256),
+        cacheHit: false,
+      });
+      return;
+    }
+
+    const entry = recentPdfs.value.find((item) => item.sha256 === sha256);
+    if (!entry) return;
+
+    abortInspect();
+    const request = new AbortController();
+    inspectRequest = request;
+    inspecting.value = true;
+
+    try {
+      const [binary, result] = await Promise.all([
+        fetchCachedPdf(sha256, entry.name, request.signal),
+        inspectCachedPdf(sha256, entry.name, request.signal),
+      ]);
+      if (request.signal.aborted) return;
+      const snapshot: PdfSnapshot = {
+        key: nextSnapshotKey(result.sha256),
+        cacheKey: result.cached ? result.sha256 : undefined,
+        cacheHit: true,
+        filename: result.name || binary.filename || entry.name,
+        bytes: binary.bytes,
+        pageCount: result.pageCount,
+        inspected: result,
+        kind: "ORIGINAL",
+      };
+      rememberParsedPdf(snapshot, result);
+      showOriginal(snapshot);
+      toast.success("已从服务端缓存恢复 PDF 并完成解析。");
+    } catch (failure) {
+      if (!request.signal.aborted) {
+        if (failure instanceof RequestError && failure.problem.code === "PDF_CACHE_MISS") {
+          forgetRecentPdf(sha256);
+        }
+        toast.error(errorText(failure));
+      }
+    } finally {
+      if (!request.signal.aborted) {
+        inspecting.value = false;
+      }
+    }
   }
 
   function closeCurrentPdf(): void {
@@ -101,6 +189,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       currentSnapshot.value = undefined;
       options.onResetEditingState();
       options.onCloseBase64();
+      void loadRecentPdfs();
     });
   }
 
@@ -138,7 +227,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
         inspected: result,
         kind: "ORIGINAL",
       };
-      rememberParsedPdf(snapshot, result.sha256);
+      rememberParsedPdf(snapshot, result);
       showOriginal(snapshot);
       toast.success(
         result.cacheHit
@@ -217,7 +306,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       };
       originalSnapshot.value = upgraded;
       currentSnapshot.value = upgraded;
-      rememberParsedPdf(upgraded, result.sha256);
+      rememberParsedPdf(upgraded, result);
       options.onResetEditingState();
       options.page.value = Math.min(options.page.value, Math.max(1, upgraded.pageCount ?? 0));
       options.tab.value = "fields";
@@ -260,6 +349,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       kind,
     };
     currentSnapshot.value = nextSnapshot;
+    rememberParsedPdf(nextSnapshot, reinspected);
     options.onResetEditingState();
     return nextSnapshot;
   }
@@ -296,6 +386,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     canRestoreOriginal,
     busy,
     inspecting,
+    loadRecentPdfs,
     openLocalFile,
     openRecentPdf,
     closeCurrentPdf,

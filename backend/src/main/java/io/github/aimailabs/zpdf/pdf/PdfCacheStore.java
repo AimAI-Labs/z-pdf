@@ -11,9 +11,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -28,6 +30,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 服务端本地磁盘 PDF 缓存：按内容 SHA-256 去重存储，支持 TTL 滑动过期、容量上限淘汰与 Cron 定时清理。
@@ -37,6 +40,7 @@ public class PdfCacheStore {
     private static final Logger log = LoggerFactory.getLogger(PdfCacheStore.class);
     private static final Duration DEFAULT_TTL = Duration.ofHours(24);
     private static final Duration STALE_PART_AGE = Duration.ofMinutes(10);
+    private static final String META_SUFFIX = ".meta.json";
     private static final Pattern SHA256_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
     private static final int KEY_LOCKS = 64;
 
@@ -45,6 +49,7 @@ public class PdfCacheStore {
     private final Duration ttl;
     private final long maxTotalBytes;
     private final long minFreeBytes;
+    private final ObjectMapper objectMapper;
     private final Object[] keyLocks = new Object[KEY_LOCKS];
     private final ConcurrentHashMap<String, Integer> activeLeases = new ConcurrentHashMap<>();
     private final AtomicLong cachedEntries = new AtomicLong();
@@ -54,7 +59,8 @@ public class PdfCacheStore {
     private final Counter evictions;
 
     public PdfCacheStore(PdfCacheProperties cacheProperties, WorkbenchProperties workbenchProperties,
-            MeterRegistry meters) throws IOException {
+            MeterRegistry meters, ObjectMapper objectMapper) throws IOException {
+        this.objectMapper = Objects.requireNonNull(objectMapper, "ObjectMapper is required");
         for (int i = 0; i < KEY_LOCKS; i++) {
             keyLocks[i] = new Object();
         }
@@ -173,6 +179,110 @@ public class PdfCacheStore {
         }
     }
 
+    public void saveMetadata(CachedMetadata metadata) {
+        if (!enabled || ttl.isZero() || root == null || metadata == null || !isValidKey(metadata.sha256())) {
+            return;
+        }
+        String key = metadata.sha256();
+        Path target = targetPath(key);
+        Path metaTarget = metaPath(key);
+        synchronized (lockFor(key)) {
+            if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                return;
+            }
+            Path part = root.resolve("." + key + "-meta-" + UUID.randomUUID() + ".part");
+            try {
+                byte[] json = objectMapper.writeValueAsBytes(metadata);
+                Files.write(part, json);
+                moveReplacing(part, metaTarget);
+            } catch (IOException | RuntimeException e) {
+                log.warn("pdf_cache action=META_PUT result=FAILED keyPrefix={} type={}",
+                        key.substring(0, 8), e.getClass().getSimpleName());
+            } finally {
+                try {
+                    Files.deleteIfExists(part);
+                } catch (IOException ignored) {
+                    // Best-effort temp cleanup.
+                }
+            }
+        }
+    }
+
+    public Optional<CachedMetadata> readMetadata(String sha256) {
+        if (!enabled || ttl.isZero() || root == null || !isValidKey(sha256)) {
+            return Optional.empty();
+        }
+        Path metaFile = metaPath(sha256);
+        synchronized (lockFor(sha256)) {
+            try {
+                if (!Files.isRegularFile(metaFile, LinkOption.NOFOLLOW_LINKS)) {
+                    return Optional.empty();
+                }
+                CachedMetadata meta = objectMapper.readValue(Files.readAllBytes(metaFile), CachedMetadata.class);
+                if (meta == null || !sha256.equals(meta.sha256())
+                        || meta.name() == null || meta.name().isBlank()) {
+                    return Optional.empty();
+                }
+                return Optional.of(meta);
+            } catch (IOException | RuntimeException e) {
+                return Optional.empty();
+            }
+        }
+    }
+
+    public List<CachedMetadata> listRecent(int limit) {
+        if (!enabled || ttl.isZero() || root == null || limit <= 0) {
+            return List.of();
+        }
+        Instant now = Instant.now();
+        List<RecentCandidate> candidates = new ArrayList<>();
+        try (var stream = Files.list(root)) {
+            for (Path entry : stream.toList()) {
+                if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                String key = extractMetaKey(entry.getFileName().toString());
+                if (key == null) {
+                    continue;
+                }
+                synchronized (lockFor(key)) {
+                    try {
+                        Path pdfPath = targetPath(key);
+                        if (!Files.isRegularFile(pdfPath, LinkOption.NOFOLLOW_LINKS)) {
+                            continue;
+                        }
+                        long size = Files.size(pdfPath);
+                        if (size <= 0) {
+                            continue;
+                        }
+                        Instant pdfModified = Files.getLastModifiedTime(pdfPath, LinkOption.NOFOLLOW_LINKS)
+                                .toInstant();
+                        if (isExpired(pdfModified, now)) {
+                            continue;
+                        }
+                        if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
+                            continue;
+                        }
+                        CachedMetadata meta = objectMapper.readValue(Files.readAllBytes(entry), CachedMetadata.class);
+                        if (meta == null || !key.equals(meta.sha256())
+                                || meta.name() == null || meta.name().isBlank()) {
+                            continue;
+                        }
+                        Instant sortTime = meta.parsedAt() != null ? meta.parsedAt() : pdfModified;
+                        candidates.add(new RecentCandidate(meta, sortTime));
+                    } catch (IOException | RuntimeException ignored) {
+                        // Skip unreadable or corrupted sidecar metadata.
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            log.warn("pdf_cache action=LIST_RECENT result=FAILED type={}", e.getClass().getSimpleName());
+            return List.of();
+        }
+        candidates.sort(Comparator.comparing(RecentCandidate::sortTime).reversed());
+        return candidates.stream().limit(limit).map(RecentCandidate::metadata).toList();
+    }
+
     public Optional<CachedFile> acquire(String sha256) {
         if (!enabled || ttl.isZero() || !isValidKey(sha256)) {
             misses.increment();
@@ -189,6 +299,7 @@ public class PdfCacheStore {
                 FileTime lastModified = Files.getLastModifiedTime(target, LinkOption.NOFOLLOW_LINKS);
                 if (isExpired(lastModified.toInstant(), now)) {
                     if (leaseCount(sha256) == 0 && Files.deleteIfExists(target)) {
+                        deleteMetaQuietly(sha256);
                         evictions.increment();
                         refreshStats();
                     }
@@ -198,6 +309,7 @@ public class PdfCacheStore {
                 long size = Files.size(target);
                 if (size <= 0) {
                     if (leaseCount(sha256) == 0 && Files.deleteIfExists(target)) {
+                        deleteMetaQuietly(sha256);
                         evictions.increment();
                         refreshStats();
                     }
@@ -238,6 +350,7 @@ public class PdfCacheStore {
         Instant now = Instant.now();
         int evicted = 0;
         List<CacheEntry> surviving = new ArrayList<>();
+        List<String> metaKeys = new ArrayList<>();
 
         try (var stream = Files.list(root)) {
             for (Path entry : stream.toList()) {
@@ -252,6 +365,11 @@ public class PdfCacheStore {
                     }
                     continue;
                 }
+                String metaKey = extractMetaKey(name);
+                if (metaKey != null) {
+                    metaKeys.add(metaKey);
+                    continue;
+                }
                 String key = extractKey(name);
                 if (key == null) {
                     continue;
@@ -263,6 +381,7 @@ public class PdfCacheStore {
                     Instant modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant();
                     if (isExpired(modified, now)) {
                         if (leaseCount(key) == 0 && Files.deleteIfExists(entry)) {
+                            deleteMetaQuietly(key);
                             evicted++;
                             evictions.increment();
                             continue;
@@ -282,6 +401,7 @@ public class PdfCacheStore {
                 if (totalBytes > maxTotalBytes && leaseCount(item.key()) == 0) {
                     synchronized (lockFor(item.key())) {
                         if (leaseCount(item.key()) == 0 && Files.deleteIfExists(item.path())) {
+                            deleteMetaQuietly(item.key());
                             totalBytes -= item.size();
                             evicted++;
                             evictions.increment();
@@ -292,6 +412,20 @@ public class PdfCacheStore {
                 kept.add(item);
             }
             surviving = kept;
+        }
+
+        Set<String> survivingKeys = new HashSet<>(surviving.size());
+        for (CacheEntry item : surviving) {
+            survivingKeys.add(item.key());
+        }
+        for (String metaKey : metaKeys) {
+            if (!survivingKeys.contains(metaKey)) {
+                synchronized (lockFor(metaKey)) {
+                    if (!Files.isRegularFile(targetPath(metaKey), LinkOption.NOFOLLOW_LINKS)) {
+                        deleteMetaQuietly(metaKey);
+                    }
+                }
+            }
         }
 
         cachedEntries.set(surviving.size());
@@ -340,6 +474,7 @@ public class PdfCacheStore {
             }
             synchronized (lockFor(entry.key())) {
                 if (leaseCount(entry.key()) == 0 && Files.deleteIfExists(entry.path())) {
+                    deleteMetaQuietly(entry.key());
                     currentTotal -= entry.size();
                     evictions.increment();
                 }
@@ -404,6 +539,18 @@ public class PdfCacheStore {
         return root.resolve(sha256 + ".pdf");
     }
 
+    private Path metaPath(String sha256) {
+        return root.resolve(sha256 + META_SUFFIX);
+    }
+
+    private void deleteMetaQuietly(String key) {
+        try {
+            Files.deleteIfExists(metaPath(key));
+        } catch (IOException ignored) {
+            // Best-effort sidecar metadata cleanup.
+        }
+    }
+
     private Object lockFor(String key) {
         return keyLocks[Math.floorMod(key.hashCode(), KEY_LOCKS)];
     }
@@ -421,6 +568,14 @@ public class PdfCacheStore {
             return null;
         }
         String candidate = filename.substring(0, filename.length() - 4);
+        return isValidKey(candidate) ? candidate : null;
+    }
+
+    private static String extractMetaKey(String filename) {
+        if (!filename.endsWith(META_SUFFIX)) {
+            return null;
+        }
+        String candidate = filename.substring(0, filename.length() - META_SUFFIX.length());
         return isValidKey(candidate) ? candidate : null;
     }
 
@@ -445,6 +600,18 @@ public class PdfCacheStore {
     }
 
     private record CacheEntry(String key, Path path, long size, Instant lastModified) {
+    }
+
+    private record RecentCandidate(CachedMetadata metadata, Instant sortTime) {
+    }
+
+    public record CachedMetadata(
+            String sha256,
+            String name,
+            long byteLength,
+            int pageCount,
+            String format,
+            Instant parsedAt) {
     }
 
     public record CleanupResult(int evicted, int remaining, long totalBytes) {

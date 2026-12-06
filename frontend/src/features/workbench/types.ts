@@ -270,3 +270,16 @@ export interface MockStampResult extends BinaryPdfResult {
   stampPage: number | null;
   allPages: boolean;
 }
+
+export interface RecentPdf {
+  sha256: string;
+  name: string;
+  byteLength: number;
+  pageCount: number;
+  format: PdfFormat;
+  parsedAt: string;
+}
+
+export interface RecentPdfList {
+  items: RecentPdf[];
+}

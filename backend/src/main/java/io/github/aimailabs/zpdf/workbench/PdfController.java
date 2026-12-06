@@ -10,6 +10,7 @@ import java.util.concurrent.Semaphore;
 import io.github.aimailabs.zpdf.api.ApiRequest;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.error.ApiProblem;
+import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
 import io.github.aimailabs.zpdf.signing.MockStampService;
@@ -25,6 +26,8 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -57,6 +60,26 @@ public class PdfController {
         }
         this.transferLimit = limit;
         this.transferSlots = new Semaphore(limit);
+    }
+
+    @GetMapping(value = "/recent", produces = MediaType.APPLICATION_JSON_VALUE)
+    public RecentView recent(@RequestParam(value = "limit", defaultValue = "5") int limit) {
+        int clamped = Math.max(1, Math.min(limit, 20));
+        return new RecentView(service.listRecent(clamped));
+    }
+
+    @GetMapping(value = "/cache/{cacheKey}")
+    public void cachedPdf(
+            @PathVariable("cacheKey") String cacheKey,
+            HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        acquire();
+        try {
+            service.loadCached(cacheKey == null ? null : cacheKey.trim(), ApiRequest.traceId(request),
+                    result -> writePdfResponse(result, response));
+        } finally {
+            transferSlots.release();
+        }
     }
 
     @PostMapping(value = "/inspect", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
@@ -302,6 +325,9 @@ public class PdfController {
         try (InputStream content = result.content().open()) {
             content.transferTo(response.getOutputStream());
         }
+    }
+
+    public record RecentView(List<PdfCacheStore.CachedMetadata> items) {
     }
 
     public record EditPayload(List<PdfFields.Change> changes) {

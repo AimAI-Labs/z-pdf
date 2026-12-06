@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -77,14 +78,45 @@ public class PdfWorkbenchService {
             boolean editable = reason == null;
             var capabilities = new Capabilities(editable, signing.canSign(metadata),
                     signing.canPlaceSignature(metadata), true);
+            String name = displayName(input.filename());
             boolean cached = lease.cacheIfUploaded(cacheStore);
+            if (cached) {
+                cacheStore.saveMetadata(new PdfCacheStore.CachedMetadata(
+                        captured.sha256(),
+                        name,
+                        captured.size(),
+                        metadata.pageCount(),
+                        metadata.format().name(),
+                        Instant.now()));
+            }
             log.info("pdf_op action=INSPECT result=SUCCEEDED traceId={} bytes={} pages={} format={} editable={} "
                     + "reason={} fields={} cacheHit={} cached={} durationMs={}",
                     traceId, captured.size(), metadata.pageCount(), metadata.format(), editable,
                     reason == null ? "-" : reason, fieldList.size(), lease.fromCache(), cached, elapsedMs(started));
-            return new InspectView(displayName(input.filename()), captured.sha256(), captured.size(),
+            return new InspectView(name, captured.sha256(), captured.size(),
                     metadata.pageCount(), metadata.format(), metadata.hasSignature(), editable, reason,
                     fieldList, warnings, capabilities, cached, lease.fromCache());
+        }
+    }
+
+    public List<PdfCacheStore.CachedMetadata> listRecent(int limit) {
+        return cacheStore.listRecent(limit);
+    }
+
+    public void loadCached(String cacheKey, UUID traceId, PdfConsumer consumer) throws IOException {
+        if (!PdfCacheStore.isValidKey(cacheKey)) {
+            throw ApiProblem.badRequest("Invalid PDF cache key.");
+        }
+        long started = System.nanoTime();
+        try (var cached = cacheStore.acquire(cacheKey).orElseThrow(() -> new ApiProblem(
+                HttpStatus.GONE, "PDF_CACHE_MISS", "Cached PDF is no longer available. Please upload again."))) {
+            var meta = cacheStore.readMetadata(cacheKey).orElse(null);
+            String filename = displayName(meta != null ? meta.name() : null);
+            int pageCount = meta != null ? meta.pageCount() : 0;
+            log.info("pdf_op action=CACHE_GET result=SUCCEEDED traceId={} bytes={} durationMs={}",
+                    traceId, cached.captured().size(), elapsedMs(started));
+            consumer.accept(new BinaryResult(filename, cached.captured().sha256(), cached.captured().size(),
+                    pageCount, null, () -> Files.newInputStream(cached.captured().path()), Map.of(), true, true));
         }
     }
 
