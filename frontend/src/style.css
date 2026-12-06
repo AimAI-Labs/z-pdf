@@ -29,7 +29,6 @@
   --radius: 0.5rem;
 
   /* Apple surface & material tokens */
-  --apple-nav-surface: #272729;
   --apple-ink-muted-80: #333333;
   --apple-ink-muted-48: #7a7a7a;
   --apple-divider-soft: #f0f0f0;
@@ -66,7 +65,6 @@
   --input: rgb(255 255 255 / 18%);
   --ring: #409cff;
 
-  --apple-nav-surface: #2c2c2e;
   --apple-ink-muted-80: #d2d2d7;
   --apple-ink-muted-48: #98989d;
   --apple-divider-soft: #2c2c2e;
@@ -99,7 +97,6 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-apple-nav-surface: var(--apple-nav-surface);
   --color-apple-ink-80: var(--apple-ink-muted-80);
   --color-apple-ink-48: var(--apple-ink-muted-48);
   --color-apple-divider-soft: var(--apple-divider-soft);

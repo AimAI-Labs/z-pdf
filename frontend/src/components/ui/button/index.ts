@@ -11,7 +11,6 @@ export const buttonVariants = cva(
           "rounded-full bg-primary text-primary-foreground hover:bg-primary-focus active:bg-primary",
         "secondary-pill":
           "rounded-full border border-primary bg-transparent text-primary hover:bg-primary/[0.06] active:bg-primary/[0.1]",
-        dark: "rounded-sm border border-white/14 bg-apple-nav-surface text-white hover:bg-white/16 active:bg-white/20",
         secondary:
           "rounded-sm border border-apple-divider-soft bg-secondary text-secondary-foreground hover:bg-accent hover:text-foreground",
         outline:

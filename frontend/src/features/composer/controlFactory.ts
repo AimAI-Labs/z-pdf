@@ -13,8 +13,8 @@ export const CONTROL_DRAG_MIME = "application/x-zpdf-control";
 export const GRID_STEP = 8;
 export const MIN_CONTROL_WIDTH = 20;
 export const MIN_CONTROL_HEIGHT = 8;
-export const FONT_SIZE_RANGE = [6, 48] as const;
-export const LABEL_WIDTH_RANGE = [24, 240] as const;
+const FONT_SIZE_RANGE = [6, 48] as const;
+const LABEL_WIDTH_RANGE = [24, 240] as const;
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -71,7 +71,7 @@ export function clampControlNumericPatch(
   }
 }
 
-export function nextUniqueNameOnCanvas(pages: readonly CanvasPage[], baseName: string): string {
+function nextUniqueNameOnCanvas(pages: readonly CanvasPage[], baseName: string): string {
   const existing = new Set(pages.flatMap((p) => p.items.map((i) => i.name)));
   if (!existing.has(baseName)) return baseName;
   let seq = 2;
@@ -79,7 +79,7 @@ export function nextUniqueNameOnCanvas(pages: readonly CanvasPage[], baseName: s
   return `${baseName}_${seq}`;
 }
 
-export function findNextPlacement(
+function findNextPlacement(
   page: CanvasPage,
   width: number,
   height: number,

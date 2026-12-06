@@ -7,7 +7,6 @@ export interface ConfirmDialogState {
   confirmText?: string;
   cancelText?: string;
   confirmVariant?: ButtonVariants["variant"];
-  fadeOnly?: boolean;
   accept: () => void;
   cancel?: () => void;
 }

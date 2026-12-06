@@ -16,7 +16,7 @@ export class RequestError extends Error {
   }
 }
 
-export function parseFilename(disposition: string | null, fallback: string): string {
+function parseFilename(disposition: string | null, fallback: string): string {
   if (!disposition) return fallback;
   const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
   if (utf8Match?.[1]) {

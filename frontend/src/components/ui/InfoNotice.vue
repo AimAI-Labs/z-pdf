@@ -92,18 +92,15 @@ const props = withDefaults(
     variant?: InfoNoticeVariant;
     title?: string;
     description?: string;
-    showIcon?: boolean;
-    role?: "status" | "alert" | "note";
     class?: HTMLAttributes["class"];
   }>(),
   {
     tone: "neutral",
     variant: "box",
-    showIcon: true,
   },
 );
 
-const resolvedRole = computed(() => props.role ?? (props.tone === "danger" ? "alert" : "status"));
+const resolvedRole = computed(() => (props.tone === "danger" ? "alert" : "status"));
 const slots = useSlots();
 const hasBody = computed(() => Boolean(props.description) || Boolean(slots.default));
 const titleEmphasis = computed(() =>
@@ -118,20 +115,17 @@ const titleEmphasis = computed(() =>
     :data-tone="props.tone"
     :data-variant="props.variant"
   >
-    <template v-if="props.showIcon">
-      <slot v-if="$slots.icon" name="icon" />
-      <CircleAlert
-        v-else-if="props.tone === 'danger'"
-        :class="iconVariants({ tone: props.tone })"
-        aria-hidden="true"
-      />
-      <TriangleAlert
-        v-else-if="props.tone === 'warn'"
-        :class="iconVariants({ tone: props.tone })"
-        aria-hidden="true"
-      />
-      <Info v-else :class="iconVariants({ tone: props.tone })" aria-hidden="true" />
-    </template>
+    <CircleAlert
+      v-if="props.tone === 'danger'"
+      :class="iconVariants({ tone: props.tone })"
+      aria-hidden="true"
+    />
+    <TriangleAlert
+      v-else-if="props.tone === 'warn'"
+      :class="iconVariants({ tone: props.tone })"
+      aria-hidden="true"
+    />
+    <Info v-else :class="iconVariants({ tone: props.tone })" aria-hidden="true" />
 
     <div class="min-w-0 flex-1 break-words">
       <template v-if="props.variant === 'banner'">
@@ -151,10 +145,6 @@ const titleEmphasis = computed(() =>
           <slot />
         </div>
       </template>
-    </div>
-
-    <div v-if="$slots.actions" class="shrink-0">
-      <slot name="actions" />
     </div>
   </div>
 </template>

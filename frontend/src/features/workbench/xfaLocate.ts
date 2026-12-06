@@ -239,7 +239,6 @@ export async function findXfaTemplatePageField(
 
   let bestScore = 0;
   let bestTarget: XfaPageField | undefined;
-  let tied = false;
 
   for (let pageNumber = 1; pageNumber <= document.numPages && isCurrent(); pageNumber++) {
     const page = await document.getPage(pageNumber);
@@ -256,14 +255,11 @@ export async function findXfaTemplatePageField(
       if (score > bestScore) {
         bestScore = score;
         bestTarget = { pageNumber, elementId: info.elementId };
-        tied = false;
-      } else if (score === bestScore && info.elementId !== bestTarget?.elementId) {
-        tied = true;
       }
     }
   }
 
-  return tied ? bestTarget : bestTarget;
+  return bestTarget;
 }
 
 function localTagName(element: Element): string {

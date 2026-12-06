@@ -28,10 +28,7 @@ const emit = defineEmits<{
       }
     "
   >
-    <AlertDialogContent
-      :fade-only="state?.fadeOnly"
-      @close-auto-focus="(event) => emit('closeAutoFocus', event)"
-    >
+    <AlertDialogContent @close-auto-focus="(event) => emit('closeAutoFocus', event)">
       <div class="space-y-2">
         <AlertDialogTitle class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
           {{ state?.title }}

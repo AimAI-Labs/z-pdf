@@ -73,7 +73,6 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
     error: xfaError,
     load: loadXfa,
     retry: retryXfa,
-    cancel: cancelXfaRequest,
     reset: resetXfaResource,
   } = useSnapshotResource<PdfXfaResult, PdfSnapshot>(
     options.currentSnapshot,
@@ -340,7 +339,6 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
     xfaEditDisabledReason,
     loadXfa,
     retryXfa,
-    cancelXfaRequest,
     resetXfaState,
     locateXfa,
     locateTemplateField,

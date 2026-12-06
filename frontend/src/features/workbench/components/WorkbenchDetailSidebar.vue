@@ -36,7 +36,6 @@ defineProps<{
   isXfaDocument: boolean;
   dynamicXfa: boolean;
   canMockStamp: boolean;
-  canPickPlacement: boolean;
   signaturePlacement?: SignaturePlacement;
   sidebarWidth: number;
   resizingSidebar: boolean;
@@ -206,7 +205,7 @@ defineExpose({ focusField });
           :can-mock-stamp="canMockStamp"
           :blocked="busy || inspecting"
           :unsaved="dirty"
-          :placement="canPickPlacement ? signaturePlacement : undefined"
+          :placement="signaturePlacement"
           @submitting="emit('update:busy', $event)"
           @signed="emit('signed', $event)"
           @mock-stamped="emit('mock-stamped', $event)"

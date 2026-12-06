@@ -23,7 +23,7 @@ export interface PdfSnapshot {
   kind: SnapshotKind;
 }
 
-export const MAX_PDF_BYTES = 25 * 1024 * 1024;
+const MAX_PDF_BYTES = 25 * 1024 * 1024;
 
 export interface UseWorkbenchSnapshotOptions {
   page: Ref<number>;
@@ -252,7 +252,6 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
   onBeforeUnmount(abortInspect);
 
   return {
-    originalSnapshot,
     currentSnapshot,
     inspected,
     dynamicXfa,

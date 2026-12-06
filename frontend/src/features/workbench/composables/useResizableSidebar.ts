@@ -1,6 +1,6 @@
 import { ref } from "vue";
 
-export const DEFAULT_SIDEBAR_WIDTH = 416;
+const DEFAULT_SIDEBAR_WIDTH = 416;
 export const MIN_SIDEBAR_WIDTH = 320;
 export const MAX_SIDEBAR_WIDTH = 760;
 

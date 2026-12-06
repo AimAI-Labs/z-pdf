@@ -1,6 +1,6 @@
 export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 4;
-export const ZOOM_STEP = 0.25;
+const ZOOM_STEP = 0.25;
 export const WHEEL_ZOOM_THRESHOLD = 40;
 
 export function clampZoom(value: number): number {

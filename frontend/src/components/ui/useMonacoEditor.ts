@@ -132,10 +132,6 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
     return model?.getValue() ?? "";
   }
 
-  function getValueLength(): number {
-    return model?.getValueLength() ?? 0;
-  }
-
   function hasModel(): boolean {
     return model !== undefined;
   }
@@ -167,7 +163,6 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
     setModel,
     setValue,
     getValue,
-    getValueLength,
     hasModel,
     updateOptions,
     selectAll,

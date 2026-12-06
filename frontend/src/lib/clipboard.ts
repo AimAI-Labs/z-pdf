@@ -56,6 +56,5 @@ export function useClipboardCopy(defaults: ClipboardCopyOptions = {}) {
   return {
     copiedKey,
     copy,
-    markCopied,
   };
 }

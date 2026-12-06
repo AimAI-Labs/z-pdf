@@ -1,8 +1,5 @@
-import { triggerPdfDownload } from "@/lib/download";
 import { fetchWithDefaults, readPdfResponseHeaders, RequestError } from "@/lib/http";
 import type { ComposeExportRequest, ParseMode, ParsedPdfTemplate } from "./types";
-
-export { triggerPdfDownload };
 
 const ERROR_MESSAGES: Record<string, string> = {
   BAD_REQUEST: "请求参数或 PDF 模板格式不正确，请检查后重试。",

@@ -36,16 +36,6 @@ function rememberToast(key: string, id: string, now: number) {
   dedupeEntries.set(key, { id, touchedAt: now });
 }
 
-function forgetToast(id: string | undefined) {
-  if (!id) {
-    dedupeEntries.clear();
-    return;
-  }
-  for (const [key, entry] of dedupeEntries) {
-    if (entry.id === id) dedupeEntries.delete(key);
-  }
-}
-
 function show(
   status: ToastTone,
   description: string,
@@ -74,9 +64,6 @@ function show(
 }
 
 export const toast = {
-  message(description: string, title?: string) {
-    return show("default", description, { title, duration: 4000 });
-  },
   info(description: string, title?: string) {
     return show("info", description, { title, duration: 4000 });
   },
@@ -88,9 +75,5 @@ export const toast = {
   },
   error(description: string, title?: string) {
     return show("error", description, { title, duration: 6000, type: "foreground" });
-  },
-  dismiss(id?: string) {
-    forgetToast(id);
-    toastManager.close(id);
   },
 };

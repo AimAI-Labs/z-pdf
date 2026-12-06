@@ -1,7 +1,8 @@
 import { computed, ref, type Ref } from "vue";
 import type { ConfirmDialogState } from "@/components/shared/useConfirmDialog";
 import { toast } from "@/components/ui/toast";
-import { exportComposedPdf, triggerPdfDownload } from "../composerApi";
+import { triggerPdfDownload } from "@/lib/download";
+import { exportComposedPdf } from "../composerApi";
 import {
   cloneCanvasControl,
   createCanvasInstanceFromPreset,

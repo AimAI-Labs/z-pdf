@@ -16,7 +16,6 @@ const props = defineProps<{
   selectedId: string | null;
   backgroundUrl?: string;
   showBackground?: boolean;
-  backgroundOpacity?: number;
   keyboardDisabled?: boolean;
 }>();
 
@@ -103,7 +102,7 @@ function itemStyle(item: CanvasControl) {
           :src="backgroundUrl"
           alt="参考模板底图"
           draggable="false"
-          :style="{ opacity: backgroundOpacity ?? 0.55 }"
+          :style="{ opacity: 0.55 }"
           class="pointer-events-none absolute inset-0 size-full select-none object-fill"
         />
 
