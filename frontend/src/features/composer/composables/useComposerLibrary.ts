@@ -3,6 +3,7 @@ import type { ConfirmDialogState } from "@/components/shared/useConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { canvasControlToSavedPayload, presetToSavedPayload } from "../controlFactory";
 import {
+  clearDatabase,
   createFolder,
   deleteControl,
   deleteFolder,
@@ -170,6 +171,28 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
     }
   }
 
+  function requestClearDatabase(): void {
+    const folderTotal = folders.value.length;
+    const controlTotal = Object.values(folderCounts.value).reduce((sum, count) => sum + count, 0);
+    openConfirm({
+      title: "清空本地控件库数据库？",
+      description: `当前共有 ${folderTotal} 个项目文件夹、${controlTotal} 个已保存控件。清空后将永久删除浏览器 IndexedDB 中的所有项目文件夹与控件，并恢复为初始「默认项目」文件夹（不会影响当前画布内容）。`,
+      confirmText: "确认清空",
+      confirmVariant: "destructive",
+      accept: async () => {
+        try {
+          await clearDatabase();
+          activeFolderId.value = "";
+          searchKeyword.value = "";
+          await refreshLibrary();
+          toast.success("已清空本地控件库数据库，并恢复默认项目文件夹。");
+        } catch (err: unknown) {
+          toast.error(err instanceof Error ? err.message : "清空本地数据库失败。");
+        }
+      },
+    });
+  }
+
   watch(activeFolderId, async (nextId) => {
     if (!nextId) {
       folderControls.value = [];
@@ -204,5 +227,6 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
     savePresetToFolder,
     saveCanvasItemToFolder,
     removeSavedControl,
+    requestClearDatabase,
   };
 }

@@ -146,6 +146,7 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
         :filtered-presets="library.filteredPresets.value"
         @select-folder="library.activeFolderId.value = $event"
         @create-folder="library.openCreateFolder"
+        @clear-database="library.requestClearDatabase"
         @rename-folder="library.openRenameFolder"
         @delete-folder="library.requestDeleteFolder"
         @apply-all="doc.applyAllFolderControlsToCanvas"

@@ -197,3 +197,11 @@ export async function deleteControl(id: string): Promise<void> {
   tx.objectStore(STORE_CONTROLS).delete(id);
   await txDone(tx);
 }
+
+export async function clearDatabase(): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction([STORE_FOLDERS, STORE_CONTROLS], "readwrite");
+  tx.objectStore(STORE_FOLDERS).clear();
+  tx.objectStore(STORE_CONTROLS).clear();
+  await txDone(tx);
+}

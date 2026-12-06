@@ -31,6 +31,7 @@ defineProps<{
 const emit = defineEmits<{
   "select-folder": [folderId: string];
   "create-folder": [];
+  "clear-database": [];
   "rename-folder": [folder: ProjectFolder];
   "delete-folder": [folder: ProjectFolder];
   "apply-all": [];
@@ -85,14 +86,27 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
             <span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               项目文件夹 ({{ folders.length }})
             </span>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-              @click="emit('create-folder')"
-            >
-              <Plus class="size-3" />
-              新建
-            </button>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                @click="emit('create-folder')"
+              >
+                <Plus class="size-3" />
+                新建
+              </button>
+              <span class="h-3 w-px bg-border" aria-hidden="true" />
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 text-[11px] font-medium text-destructive/80 hover:text-destructive hover:underline"
+                title="清空浏览器 IndexedDB 中保存的所有文件夹与控件"
+                aria-label="清空数据库"
+                @click="emit('clear-database')"
+              >
+                <Trash2 class="size-3" />
+                清空数据库
+              </button>
+            </div>
           </div>
           <div class="max-h-36 space-y-1 overflow-y-auto pr-0.5">
             <div
