@@ -2,14 +2,16 @@ FROM node:24-bookworm-slim AS frontend-builder
 
 ARG PNPM_VERSION=12.26.0
 ENV NODE_USE_ENV_PROXY=1 \
+    NODE_OPTIONS="--max-old-space-size=1024" \
     CI=true
 
 WORKDIR /workspace
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates unzip \
+RUN apt-get -o Acquire::Retries=3 update \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates unzip \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g "pnpm@${PNPM_VERSION}"
+    && corepack enable \
+    && corepack prepare "pnpm@${PNPM_VERSION}" --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY frontend/package.json ./frontend/package.json
