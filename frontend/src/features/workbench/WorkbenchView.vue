@@ -91,6 +91,7 @@ let askDiscardImpl: (
 
 const {
   currentSnapshot,
+  recentPdfs,
   inspected,
   dynamicXfa,
   isXfaDocument,
@@ -98,6 +99,8 @@ const {
   busy,
   inspecting,
   openLocalFile,
+  openRecentPdf,
+  closeCurrentPdf,
   loadLocalPreview,
   handlePreviewLoaded,
   inspectCurrentSnapshot,
@@ -436,9 +439,10 @@ onBeforeUnmount(() => {
       @inspect="inspectCurrentSnapshot"
       @restore="restoreOriginal"
       @download="downloadCurrent"
+      @close="closeCurrentPdf"
     />
 
-    <main class="workbench-main min-h-0 flex-1">
+    <main class="workbench-main min-h-0 flex-1" :class="{ 'overflow-y-auto': !currentSnapshot }">
       <div
         v-if="currentSnapshot"
         class="reading-layout"
@@ -548,8 +552,10 @@ onBeforeUnmount(() => {
         v-else
         :health="health"
         :disabled="busy || inspecting"
+        :recent-pdfs="recentPdfs"
         @pick-file="triggerFilePick"
         @open-base64="setBase64Open(true)"
+        @open-recent="openRecentPdf"
       />
     </main>
 

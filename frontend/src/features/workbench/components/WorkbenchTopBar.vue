@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { ArrowLeftRight, Download, FileSearch, LayoutGrid, RotateCcw, Upload } from "@lucide/vue";
+import {
+  ArrowLeftRight,
+  Download,
+  FileSearch,
+  LayoutGrid,
+  RotateCcw,
+  Upload,
+  X,
+} from "@lucide/vue";
 import { RouterLink } from "vue-router";
 import AppTopBar from "@/components/shared/AppTopBar.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
@@ -23,6 +31,7 @@ const emit = defineEmits<{
   inspect: [];
   restore: [];
   download: [];
+  close: [];
 }>();
 </script>
 
@@ -115,6 +124,17 @@ const emit = defineEmits<{
       >
         <Download class="size-3.5" />
         下载当前 PDF
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label="关闭 PDF，返回首页"
+        title="关闭 PDF，返回首页"
+        :disabled="busy || inspecting"
+        @click="emit('close')"
+      >
+        <X class="size-3.5" aria-hidden="true" />
       </Button>
     </template>
   </AppTopBar>

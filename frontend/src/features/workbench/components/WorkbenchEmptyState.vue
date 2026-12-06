@@ -4,15 +4,18 @@ import { RouterLink } from "vue-router";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import type { Health } from "../api";
+import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
 
 defineProps<{
   health?: Health;
   disabled: boolean;
+  recentPdfs: readonly PdfSnapshot[];
 }>();
 
 const emit = defineEmits<{
   "pick-file": [];
   "open-base64": [];
+  "open-recent": [key: string];
 }>();
 
 function formatCacheTtl(seconds: number): string {
@@ -28,7 +31,7 @@ function formatCacheTtl(seconds: number): string {
 
 <template>
   <div
-    class="flex h-full min-h-[26rem] flex-col items-center justify-center bg-background px-6 py-16 text-center"
+    class="flex min-h-full flex-col items-center justify-center bg-background px-6 py-16 text-center"
   >
     <div class="flex max-w-xl flex-col items-center gap-5">
       <div
@@ -80,6 +83,25 @@ function formatCacheTtl(seconds: number): string {
             : "所有文档仅驻留于当前浏览器内存，服务端不落盘保存"
         }}
       </p>
+      <section v-if="recentPdfs.length" class="w-full max-w-md space-y-2 text-left">
+        <h3 class="text-sm font-semibold">最近解析的 PDF</h3>
+        <ul class="divide-y divide-border overflow-hidden rounded-lg border border-border">
+          <li v-for="pdf in recentPdfs" :key="pdf.key">
+            <button
+              type="button"
+              class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
+              :disabled="disabled"
+              @click="emit('open-recent', pdf.key)"
+            >
+              <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span class="min-w-0 flex-1 truncate" :title="pdf.filename">{{ pdf.filename }}</span>
+              <span v-if="pdf.pageCount" class="shrink-0 text-xs text-muted-foreground">
+                {{ pdf.pageCount }} 页
+              </span>
+            </button>
+          </li>
+        </ul>
+      </section>
     </div>
   </div>
 </template>

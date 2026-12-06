@@ -45,7 +45,7 @@ export function useDiscardGuard(options: UseDiscardGuardOptions) {
     return new Promise<boolean>((resolve) => {
       askDiscard(
         "放弃未应用的修改？",
-        "离开当前页面后，浏览器内存中的 PDF 与字段草稿将被清空。",
+        "离开当前工作台后，未应用的字段草稿将被清空。",
         () => resolve(true),
         () => resolve(false),
       );

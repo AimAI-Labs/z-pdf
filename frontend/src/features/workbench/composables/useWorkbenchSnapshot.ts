@@ -24,6 +24,15 @@ export interface PdfSnapshot {
 }
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
+const MAX_RECENT_PDFS = 5;
+const recentPdfs = shallowRef<readonly PdfSnapshot[]>([]);
+
+function rememberParsedPdf(snapshot: PdfSnapshot, sha256: string): void {
+  recentPdfs.value = [
+    snapshot,
+    ...recentPdfs.value.filter((recent) => recent.inspected?.sha256 !== sha256),
+  ].slice(0, MAX_RECENT_PDFS);
+}
 
 export interface UseWorkbenchSnapshotOptions {
   page: Ref<number>;
@@ -66,6 +75,35 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     inspectRequest = undefined;
   }
 
+  function showOriginal(snapshot: PdfSnapshot): void {
+    originalSnapshot.value = snapshot;
+    currentSnapshot.value = snapshot;
+    options.onResetEditingState();
+    options.page.value = 1;
+    options.tab.value = "fields";
+  }
+
+  function openRecentPdf(key: string): void {
+    if (currentSnapshot.value || busy.value || inspecting.value) return;
+    const recent = recentPdfs.value.find((snapshot) => snapshot.key === key);
+    if (!recent?.inspected) return;
+    showOriginal({
+      ...recent,
+      key: nextSnapshotKey(recent.inspected.sha256),
+      cacheHit: false,
+    });
+  }
+
+  function closeCurrentPdf(): void {
+    if (!currentSnapshot.value || busy.value || inspecting.value) return;
+    options.askDiscard("放弃未应用的修改？", "关闭 PDF 后，当前字段草稿将被清空。", () => {
+      originalSnapshot.value = undefined;
+      currentSnapshot.value = undefined;
+      options.onResetEditingState();
+      options.onCloseBase64();
+    });
+  }
+
   async function openLocalFile(file: File): Promise<void> {
     if (busy.value || inspecting.value) return;
     if (file.size === 0) {
@@ -100,11 +138,8 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
         inspected: result,
         kind: "ORIGINAL",
       };
-      originalSnapshot.value = snapshot;
-      currentSnapshot.value = snapshot;
-      options.onResetEditingState();
-      options.page.value = 1;
-      options.tab.value = "fields";
+      rememberParsedPdf(snapshot, result.sha256);
+      showOriginal(snapshot);
       toast.success(
         result.cacheHit
           ? "已命中服务端缓存，跳过重复上传并完成解析。"
@@ -182,6 +217,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       };
       originalSnapshot.value = upgraded;
       currentSnapshot.value = upgraded;
+      rememberParsedPdf(upgraded, result.sha256);
       options.onResetEditingState();
       options.page.value = Math.min(options.page.value, Math.max(1, upgraded.pageCount ?? 0));
       options.tab.value = "fields";
@@ -253,6 +289,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
 
   return {
     currentSnapshot,
+    recentPdfs,
     inspected,
     dynamicXfa,
     isXfaDocument,
@@ -260,6 +297,8 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     busy,
     inspecting,
     openLocalFile,
+    openRecentPdf,
+    closeCurrentPdf,
     loadLocalPreview,
     handlePreviewLoaded,
     inspectCurrentSnapshot,
