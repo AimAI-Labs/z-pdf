@@ -1,4 +1,4 @@
-import { ref, shallowRef, watch, type Ref } from "vue";
+import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
 import {
   loadPdfModule,
   releaseCanvas,
@@ -30,6 +30,18 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
   const pageReady = ref(false);
   const renderError = ref("");
   let xfaFieldMap = new Map<string, XfaCanvasFieldInfo>();
+  let displayedCanvas: HTMLCanvasElement | undefined;
+
+  function replacePage(target: HTMLElement, ...layers: HTMLElement[]) {
+    target.replaceChildren(...layers);
+    if (displayedCanvas) releaseCanvas(displayedCanvas);
+    displayedCanvas = undefined;
+  }
+
+  onBeforeUnmount(() => {
+    if (displayedCanvas) releaseCanvas(displayedCanvas);
+    displayedCanvas = undefined;
+  });
 
   watch(
     [
@@ -43,43 +55,41 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
     ],
     (
       [document, pageNumber, magnification, availableWidth, target, visible, guides],
-      [prevDoc, prevPage, prevZoom, prevWidth, , , prevGuides],
+      [prevDoc, prevPage, prevZoom, prevWidth, previousTarget, , prevGuides],
       onCleanup,
     ) => {
       renderError.value = "";
       pageReady.value = false;
       options.onBeforeRender?.();
 
-      const layoutChanged =
-        document !== prevDoc ||
-        pageNumber !== prevPage ||
-        magnification !== prevZoom ||
-        availableWidth !== prevWidth ||
-        guides !== prevGuides;
-      if (layoutChanged) {
+      if (document !== prevDoc || pageNumber !== prevPage || target !== previousTarget) {
+        if (previousTarget) replacePage(previousTarget);
+        xfaFieldMap.clear();
         viewport.value = undefined;
       }
 
       const usableWidth = availableWidth - (guides ? GUIDE_GUTTER * 2 : 0);
       if (!document || !target || !visible || usableWidth <= 0) {
         xfaFieldMap.clear();
-        target?.replaceChildren();
+        if (target) replacePage(target);
+        if (magnification !== prevZoom || availableWidth !== prevWidth || guides !== prevGuides) {
+          viewport.value = undefined;
+        }
         options.onViewport({ pageNumber, viewport: viewport.value, ready: false });
         return;
       }
       if (pageNumber < 1 || pageNumber > document.numPages) return;
+      options.onViewport({ pageNumber, viewport: viewport.value, ready: false });
 
       let cancelled = false;
       let cancelRender: (() => void) | undefined;
       let cancelText: (() => void) | undefined;
       let canvas: HTMLCanvasElement | undefined;
+      let published = false;
       onCleanup(() => {
         cancelled = true;
         cancelText?.();
         cancelRender?.();
-        if (canvas && !cancelRender) releaseCanvas(canvas);
-        xfaFieldMap.clear();
-        target.replaceChildren();
       });
 
       void (async () => {
@@ -107,7 +117,6 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
             if (cancelled) return;
             if (!xfaHtml) throw new Error("Missing XFA page layout");
 
-            xfaFieldMap = collectXfaPageFieldMap(xfaHtml);
             const layer = window.document.createElement("div");
             const fields = window.document.createElement("fieldset");
             fields.disabled = true;
@@ -115,7 +124,8 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
             fields.setAttribute("aria-label", "动态 XFA 表单（只读）");
             fields.append(layer);
             pdf.XfaLayer.render({ div: layer, xfaHtml, viewport: view.clone({ dontFlip: true }) });
-            target.replaceChildren(fields);
+            xfaFieldMap = collectXfaPageFieldMap(xfaHtml);
+            replacePage(target, fields);
             viewport.value = view;
             pageReady.value = true;
             options.onViewport({ pageNumber, viewport: view, ready: true });
@@ -126,7 +136,6 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           canvas.setAttribute("aria-hidden", "true");
           const text = window.document.createElement("div");
           text.className = "pdf-text";
-          target.replaceChildren(canvas, text);
 
           const ratio = Math.min(
             window.devicePixelRatio || 1,
@@ -137,9 +146,6 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           text.style.setProperty("--total-scale-factor", String(view.scale * view.userUnit));
           text.style.setProperty("--scale-round-x", "1px");
           text.style.setProperty("--scale-round-y", "1px");
-          viewport.value = view;
-          options.onViewport({ pageNumber, viewport: view, ready: false });
-
           const render = renderPageToCanvas(pdf, page, {
             canvas,
             viewport: view,
@@ -149,6 +155,11 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           await render.promise;
           cancelRender = undefined;
           if (cancelled) return;
+          // 保留旧画布，等新画布完成后一次替换，避免调整宽度时闪白。
+          replacePage(target, canvas, text);
+          displayedCanvas = canvas;
+          published = true;
+          viewport.value = view;
           pageReady.value = true;
           options.onViewport({ pageNumber, viewport: view, ready: true });
 
@@ -177,7 +188,7 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
             options.onViewport({ pageNumber, viewport: viewport.value, ready: false });
           }
         } finally {
-          if (canvas && (cancelled || renderError.value)) releaseCanvas(canvas);
+          if (canvas && !published) releaseCanvas(canvas);
           page?.cleanup();
         }
       })();
