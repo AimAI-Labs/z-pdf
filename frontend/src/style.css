@@ -15,7 +15,6 @@
   --primary: #0066cc;
   --primary-foreground: #ffffff;
   --primary-focus: #0071e3;
-  --primary-on-dark: #2997ff;
   --secondary: #fafafc;
   --secondary-foreground: #333333;
   --muted: #f5f5f7;
@@ -30,13 +29,10 @@
   --radius: 0.5rem;
 
   /* Apple surface & material tokens */
-  --apple-nav-bg: #161617;
   --apple-nav-surface: #272729;
-  --apple-nav-border: rgb(255 255 255 / 12%);
   --apple-ink-muted-80: #333333;
   --apple-ink-muted-48: #7a7a7a;
   --apple-divider-soft: #f0f0f0;
-  --apple-hairline: rgb(0 0 0 / 8%);
   --apple-frosted-parchment: rgb(245 245 247 / 82%);
   --apple-frosted-white: rgb(255 255 255 / 86%);
   --apple-product-shadow: 3px 5px 30px 0 rgb(0 0 0 / 16%);
@@ -58,7 +54,6 @@
   --primary: #0a84ff;
   --primary-foreground: #ffffff;
   --primary-focus: #409cff;
-  --primary-on-dark: #2997ff;
   --secondary: #161618;
   --secondary-foreground: #f5f5f7;
   --muted: #232325;
@@ -71,13 +66,10 @@
   --input: rgb(255 255 255 / 18%);
   --ring: #409cff;
 
-  --apple-nav-bg: #161617;
   --apple-nav-surface: #2c2c2e;
-  --apple-nav-border: rgb(255 255 255 / 16%);
   --apple-ink-muted-80: #d2d2d7;
   --apple-ink-muted-48: #98989d;
   --apple-divider-soft: #2c2c2e;
-  --apple-hairline: rgb(255 255 255 / 10%);
   --apple-frosted-parchment: rgb(18 18 19 / 82%);
   --apple-frosted-white: rgb(28 28 30 / 86%);
   --apple-product-shadow: 3px 5px 30px 0 rgb(0 0 0 / 55%);
@@ -96,7 +88,6 @@
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-focus: var(--primary-focus);
-  --color-primary-on-dark: var(--primary-on-dark);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -108,7 +99,6 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-apple-nav: var(--apple-nav-bg);
   --color-apple-nav-surface: var(--apple-nav-surface);
   --color-apple-ink-80: var(--apple-ink-muted-80);
   --color-apple-ink-48: var(--apple-ink-muted-48);
@@ -251,20 +241,6 @@
   transform: translateY(-4px);
 }
 
-/* View transition (pure opacity + subtle rise) */
-.view-fade-enter-active,
-.view-fade-leave-active {
-  transition:
-    opacity 160ms ease-out,
-    transform 160ms ease-out;
-}
-
-.view-fade-enter-from,
-.view-fade-leave-to {
-  opacity: 0;
-  transform: translateY(3px);
-}
-
 /* Respect reduced motion: remove spatial translation/scaling while keeping gentle opacity feedback */
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
@@ -285,16 +261,12 @@
   }
 
   .fade-soft-enter-from,
-  .fade-soft-leave-to,
-  .view-fade-enter-from,
-  .view-fade-leave-to {
+  .fade-soft-leave-to {
     transform: none;
   }
 
   .fade-soft-enter-active,
-  .fade-soft-leave-active,
-  .view-fade-enter-active,
-  .view-fade-leave-active {
+  .fade-soft-leave-active {
     transition: opacity 100ms ease-out;
   }
 }

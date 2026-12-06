@@ -43,6 +43,7 @@ const MAX_SEAL_IMAGE_BYTES = 2 * 1024 * 1024;
 
 const props = defineProps<{
   snapshotKey: string;
+  cacheKey?: string;
   bytes: Uint8Array;
   filename: string;
   inspected: InspectResult;
@@ -239,7 +240,13 @@ async function executeSign() {
   signing.value = true;
   emit("submitting", true);
   try {
-    const result = await signPdf(props.bytes, props.filename, props.placement, lifetime.signal);
+    const result = await signPdf(
+      props.bytes,
+      props.filename,
+      props.placement,
+      lifetime.signal,
+      props.cacheKey,
+    );
     if (!lifetime.signal.aborted) {
       emit("signed", result);
     }
@@ -286,6 +293,7 @@ async function executeMockStamp() {
       },
       sealSource.value === "upload" ? customSealFile.value : null,
       lifetime.signal,
+      props.cacheKey,
     );
     if (!lifetime.signal.aborted) {
       emit("mock-stamped", result);
@@ -305,7 +313,7 @@ async function runVerify() {
   const snapshotKey = props.snapshotKey;
   verifying.value = true;
   try {
-    const result = await verifyPdf(props.bytes, props.filename, lifetime.signal);
+    const result = await verifyPdf(props.bytes, props.filename, lifetime.signal, props.cacheKey);
     if (!lifetime.signal.aborted && props.snapshotKey === snapshotKey) {
       verification.value = result;
       const summary = verificationLabel[result.state];

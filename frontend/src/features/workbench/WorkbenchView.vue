@@ -22,21 +22,19 @@ import {
   watch,
 } from "vue";
 import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from "vue-router";
-import ThemeToggle from "@/components/ThemeToggle.vue";
+import AppTopBar from "@/components/shared/AppTopBar.vue";
+import ConfirmDialog from "@/components/shared/ConfirmDialog.vue";
+import FileDropOverlay from "@/components/shared/FileDropOverlay.vue";
+import { useConfirmDialog } from "@/components/shared/useConfirmDialog";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
 import Base64Drawer from "@/features/base64/Base64Drawer.vue";
+import { triggerPdfDownload } from "@/lib/download";
 import { useFileDrop } from "@/lib/fileDrop";
+import { formatBytes } from "@/lib/format";
 import FieldEditor from "./FieldEditor.vue";
 import PdfPreview from "./PdfPreview.vue";
 import SigningPanel from "./SigningPanel.vue";
@@ -71,6 +69,7 @@ type SnapshotKind = "LOCAL_PREVIEW" | "ORIGINAL" | "EDITED" | "SIGNED" | "MOCK_S
 
 interface PdfSnapshot {
   key: string;
+  cacheKey?: string;
   filename: string;
   bytes: Uint8Array;
   pageCount?: number;
@@ -161,13 +160,12 @@ const hoveredStreamItem = shallowRef<StreamHighlight & { key: string }>();
 const streamRevealToken = ref(0);
 const streamScrollToken = ref(0);
 const streamFlashToken = ref(0);
-const confirmation = shallowRef<{
-  title: string;
-  description: string;
-  accept: () => void;
-  cancel?: () => void;
-}>();
-let returnFocus: HTMLElement | null = null;
+const {
+  confirmation,
+  openConfirm,
+  closeConfirm: closeDialog,
+  handleCloseAutoFocus: handleConfirmCloseAutoFocus,
+} = useConfirmDialog();
 let inspectRequest: AbortController | undefined;
 let streamRequest: AbortController | undefined;
 let streamRequestKey: string | undefined;
@@ -257,15 +255,19 @@ const displayedStreamHover = computed(() => {
   return hoveredStreamItem.value;
 });
 
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
-}
-
 function nextSnapshotKey(tag: string) {
   snapshotSeq += 1;
   return `${snapshotSeq}-${tag}`;
+}
+
+function formatCacheTtl(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "指定时长";
+  if (seconds >= 86400 && seconds % 86400 === 0) return `${seconds / 86400} 天`;
+  if (seconds >= 3600 && seconds % 3600 === 0) return `${seconds / 3600} 小时`;
+  if (seconds >= 60 && seconds % 60 === 0) return `${seconds / 60} 分钟`;
+  if (seconds >= 3600) return `${Math.round(seconds / 3600)} 小时`;
+  if (seconds >= 60) return `${Math.max(1, Math.round(seconds / 60))} 分钟`;
+  return `${seconds} 秒`;
 }
 
 function setBase64Open(open: boolean) {
@@ -282,16 +284,14 @@ function askDiscard(title: string, description: string, accept: () => void, canc
     accept();
     return;
   }
-  returnFocus =
-    window.document.activeElement instanceof HTMLElement ? window.document.activeElement : null;
-  confirmation.value = { title, description, accept, cancel };
-}
-
-function closeDialog(accept: boolean) {
-  const action = confirmation.value;
-  confirmation.value = undefined;
-  if (accept) action?.accept();
-  else action?.cancel?.();
+  openConfirm({
+    title,
+    description,
+    confirmText: "确认放弃",
+    cancelText: "继续编辑",
+    accept,
+    cancel,
+  });
 }
 
 function cancelStreamRequest() {
@@ -346,7 +346,12 @@ async function loadXfa(snapshot: PdfSnapshot, force = false) {
   xfaError.value = "";
 
   try {
-    const data = await inspectPdfXfa(snapshot.bytes, snapshot.filename, request.signal);
+    const data = await inspectPdfXfa(
+      snapshot.bytes,
+      snapshot.filename,
+      request.signal,
+      snapshot.cacheKey,
+    );
     if (request.signal.aborted || currentSnapshot.value?.key !== snapshot.key) return;
     xfaCache.value = { snapshotKey: snapshot.key, data };
   } catch (failure) {
@@ -526,18 +531,6 @@ function resetXfaBindings() {
   xfaBindingDraft.value.clear();
 }
 
-function triggerPdfDownload(bytes: Uint8Array, filename: string) {
-  const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const link = window.document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  window.document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function templateExportFilename(original: string) {
   const base = original.replace(/\.pdf$/i, "") || "document";
   return base.endsWith("-template") ? `${base}.pdf` : `${base}-template.pdf`;
@@ -575,13 +568,20 @@ async function applyXfaTemplateBindings(exportAfter: boolean) {
       snapshot.filename,
       changes,
       lifetime.signal,
+      snapshot.cacheKey,
     );
     if (lifetime.signal.aborted) return;
-    const reinspected = await inspectPdf(edited.bytes, edited.filename, lifetime.signal);
+    const reinspected = await inspectPdf(
+      edited.bytes,
+      edited.filename,
+      lifetime.signal,
+      edited.cached ? edited.sha256 : undefined,
+    );
     if (lifetime.signal.aborted) return;
 
     const nextSnapshot: PdfSnapshot = {
       key: nextSnapshotKey(reinspected.sha256),
+      cacheKey: reinspected.cached ? reinspected.sha256 : undefined,
       filename: edited.filename,
       bytes: edited.bytes,
       pageCount: reinspected.pageCount,
@@ -619,7 +619,12 @@ async function loadStream(snapshot: PdfSnapshot, force = false) {
   streamError.value = "";
 
   try {
-    const data = await inspectPdfStream(snapshot.bytes, snapshot.filename, request.signal);
+    const data = await inspectPdfStream(
+      snapshot.bytes,
+      snapshot.filename,
+      request.signal,
+      snapshot.cacheKey,
+    );
     if (request.signal.aborted || currentSnapshot.value?.key !== snapshot.key) return;
     streamCache.value = { snapshotKey: snapshot.key, data };
   } catch (failure) {
@@ -743,6 +748,7 @@ async function openLocalFile(file: File) {
     if (request.signal.aborted) return;
     const snapshot: PdfSnapshot = {
       key: nextSnapshotKey(result.sha256),
+      cacheKey: result.cached ? result.sha256 : undefined,
       filename: result.name || file.name,
       bytes,
       pageCount: result.pageCount,
@@ -754,7 +760,11 @@ async function openLocalFile(file: File) {
     resetEditingState();
     page.value = 1;
     tab.value = "fields";
-    toast.success("PDF 已在本地载入并完成解析（服务端不保存文件）。");
+    toast.success(
+      result.cached
+        ? "PDF 已载入并完成解析（已加入服务端临时缓存，按配置定时清理）。"
+        : "PDF 已在本地载入并完成解析（服务端不保存文件）。",
+    );
   } catch (failure) {
     if (!request.signal.aborted) {
       toast.error(errorText(failure));
@@ -808,6 +818,7 @@ async function inspectCurrentSnapshot() {
     const upgraded: PdfSnapshot = {
       ...currentSnapshot.value,
       key: nextSnapshotKey(result.sha256),
+      cacheKey: result.cached ? result.sha256 : undefined,
       filename: result.name || snapshot.filename,
       pageCount: currentSnapshot.value.pageCount ?? result.pageCount,
       inspected: result,
@@ -845,15 +856,7 @@ function restoreOriginal() {
 function downloadCurrent() {
   const snapshot = currentSnapshot.value;
   if (!snapshot) return;
-  const blob = new Blob([snapshot.bytes as BlobPart], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const link = window.document.createElement("a");
-  link.href = url;
-  link.download = snapshot.filename;
-  window.document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  triggerPdfDownload(snapshot.bytes, snapshot.filename);
 }
 
 function recordChange(name: string, value: FieldValue) {
@@ -900,12 +903,19 @@ async function applyEdits() {
       snapshot.filename,
       [...draft.value].map(([fullName, value]) => ({ fullName, value })),
       lifetime.signal,
+      snapshot.cacheKey,
     );
     if (lifetime.signal.aborted) return;
-    const reinspected = await inspectPdf(edited.bytes, edited.filename, lifetime.signal);
+    const reinspected = await inspectPdf(
+      edited.bytes,
+      edited.filename,
+      lifetime.signal,
+      edited.cached ? edited.sha256 : undefined,
+    );
     if (lifetime.signal.aborted) return;
     currentSnapshot.value = {
       key: nextSnapshotKey(reinspected.sha256),
+      cacheKey: reinspected.cached ? reinspected.sha256 : undefined,
       filename: edited.filename,
       bytes: edited.bytes,
       pageCount: reinspected.pageCount,
@@ -930,10 +940,16 @@ async function applyEdits() {
 async function handleSigned(result: BinaryPdfResult) {
   busy.value = true;
   try {
-    const reinspected = await inspectPdf(result.bytes, result.filename, lifetime.signal);
+    const reinspected = await inspectPdf(
+      result.bytes,
+      result.filename,
+      lifetime.signal,
+      result.cached ? result.sha256 : undefined,
+    );
     if (lifetime.signal.aborted) return;
     currentSnapshot.value = {
       key: nextSnapshotKey(reinspected.sha256),
+      cacheKey: reinspected.cached ? reinspected.sha256 : undefined,
       filename: result.filename,
       bytes: result.bytes,
       pageCount: reinspected.pageCount,
@@ -962,10 +978,16 @@ const stampModeLabel: Record<string, string> = {
 async function handleMockStamped(result: MockStampResult) {
   busy.value = true;
   try {
-    const reinspected = await inspectPdf(result.bytes, result.filename, lifetime.signal);
+    const reinspected = await inspectPdf(
+      result.bytes,
+      result.filename,
+      lifetime.signal,
+      result.cached ? result.sha256 : undefined,
+    );
     if (lifetime.signal.aborted) return;
     currentSnapshot.value = {
       key: nextSnapshotKey(reinspected.sha256),
+      cacheKey: reinspected.cached ? reinspected.sha256 : undefined,
       filename: result.filename,
       bytes: result.bytes,
       pageCount: reinspected.pageCount,
@@ -1119,35 +1141,21 @@ onBeforeUnmount(() => {
     :class="{ 'select-none': resizingSidebar }"
     v-on="dropHandlers"
   >
-    <div
-      v-if="dragging"
-      class="apple-frosted pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center p-6"
-      aria-hidden="true"
-    >
-      <div
-        class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed border-primary bg-card/95 px-10 py-8 text-center"
-      >
-        <div class="flex size-12 items-center justify-center rounded-full bg-primary/10">
-          <Upload class="size-6 text-primary" />
-        </div>
-        <p class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
-          {{
-            base64Open
-              ? "松开鼠标以本地预览并编码为 Base64"
-              : currentSnapshot
-                ? "松开鼠标以打开新的 PDF 文件"
-                : "松开鼠标以载入本地 PDF 文件"
-          }}
-        </p>
-        <p class="text-[13px] text-muted-foreground">
-          {{
-            base64Open
-              ? "仅在浏览器本地处理（不上传服务端），单个 PDF 上限 8 MiB"
-              : "单个 PDF 文件，上限 25 MiB"
-          }}
-        </p>
-      </div>
-    </div>
+    <FileDropOverlay
+      :visible="dragging"
+      :title="
+        base64Open
+          ? '松开鼠标以本地预览并编码为 Base64'
+          : currentSnapshot
+            ? '松开鼠标以打开新的 PDF 文件'
+            : '松开鼠标以载入本地 PDF 文件'
+      "
+      :description="
+        base64Open
+          ? '仅在浏览器本地处理（不上传服务端），单个 PDF 上限 8 MiB'
+          : '单个 PDF 文件，上限 25 MiB'
+      "
+    />
 
     <input
       ref="fileInput"
@@ -1157,11 +1165,8 @@ onBeforeUnmount(() => {
       @change="onFileSelected"
     />
 
-    <div
-      v-if="currentSnapshot"
-      class="apple-frosted relative flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-foreground/[0.08] py-2.5 pr-14 pl-4 sm:pr-16 sm:pl-5"
-    >
-      <div class="flex min-w-0 flex-wrap items-center gap-2.5">
+    <AppTopBar v-if="currentSnapshot">
+      <template #left>
         <h2 class="text-[16px] font-semibold tracking-[-0.018em] text-foreground break-words">
           {{ currentSnapshot.filename }}
         </h2>
@@ -1180,9 +1185,9 @@ onBeforeUnmount(() => {
           {{ currentSnapshot.pageCount ? `${currentSnapshot.pageCount} 页 · ` : "" }}
           {{ formatBytes(currentSnapshot.bytes.byteLength) }}
         </small>
-      </div>
+      </template>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <template #right>
         <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn">
           只读模式
         </StatusBadge>
@@ -1246,20 +1251,16 @@ onBeforeUnmount(() => {
           <Download class="size-3.5" />
           下载当前 PDF
         </Button>
-      </div>
+      </template>
+    </AppTopBar>
 
-      <div class="absolute top-2.5 right-4 sm:right-5">
-        <ThemeToggle />
-      </div>
-    </div>
-
-    <div
-      v-else
-      class="apple-frosted flex shrink-0 items-center justify-between border-b border-foreground/[0.08] px-4 py-2.5 sm:px-5"
-    >
-      <span class="text-[13px] font-semibold tracking-[-0.01em] text-foreground">ZPDF 工作台</span>
-      <ThemeToggle />
-    </div>
+    <AppTopBar v-else>
+      <template #left>
+        <span class="text-[13px] font-semibold tracking-[-0.01em] text-foreground"
+          >ZPDF 工作台</span
+        >
+      </template>
+    </AppTopBar>
 
     <main class="workbench-main min-h-0 flex-1">
       <div
@@ -1391,6 +1392,7 @@ onBeforeUnmount(() => {
             <TabsContent value="signing" class="detail-panel p-4">
               <SigningPanel
                 :snapshot-key="currentSnapshot.key"
+                :cache-key="currentSnapshot.cacheKey"
                 :bytes="currentSnapshot.bytes"
                 :filename="currentSnapshot.filename"
                 :inspected="inspected"
@@ -1548,7 +1550,11 @@ onBeforeUnmount(() => {
             只读模式
           </StatusBadge>
           <p class="pt-1 text-[12px] tracking-[-0.01em] text-apple-ink-48">
-            所有文档仅驻留于当前浏览器内存，服务端不落盘保存
+            {{
+              health?.features.cacheEnabled
+                ? `服务端按配置临时缓存上传文档（默认保留 ${formatCacheTtl(health.features.cacheTtlSeconds ?? 86400)}），到期自动清理`
+                : "所有文档仅驻留于当前浏览器内存，服务端不落盘保存"
+            }}
           </p>
         </div>
       </div>
@@ -1568,43 +1574,11 @@ onBeforeUnmount(() => {
       @download="downloadCurrent"
     />
 
-    <AlertDialog
-      :open="Boolean(confirmation)"
-      @update:open="
-        (open) => {
-          if (!open) closeDialog(false);
-        }
-      "
-    >
-      <AlertDialogContent
-        @close-auto-focus="
-          (event) => {
-            event.preventDefault();
-            returnFocus?.focus();
-            returnFocus = null;
-          }
-        "
-      >
-        <div class="space-y-2">
-          <AlertDialogTitle class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
-            {{ confirmation?.title }}
-          </AlertDialogTitle>
-          <AlertDialogDescription
-            class="text-[14px] leading-relaxed tracking-[-0.01em] text-muted-foreground"
-          >
-            {{ confirmation?.description }}
-          </AlertDialogDescription>
-        </div>
-        <div class="flex justify-end gap-2.5">
-          <AlertDialogCancel as-child>
-            <Button type="button" variant="outline" size="sm">继续编辑</Button>
-          </AlertDialogCancel>
-          <Button type="button" variant="default" size="sm" @click="closeDialog(true)">
-            确认放弃
-          </Button>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      :state="confirmation"
+      @resolve="closeDialog"
+      @close-auto-focus="handleConfirmCloseAutoFocus"
+    />
   </div>
 </template>
 

@@ -18,19 +18,14 @@ import {
   Search,
   Sparkles,
   Trash2,
-  Upload,
 } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
-import ThemeToggle from "@/components/ThemeToggle.vue";
+import AppTopBar from "@/components/shared/AppTopBar.vue";
+import ConfirmDialog from "@/components/shared/ConfirmDialog.vue";
+import FileDropOverlay from "@/components/shared/FileDropOverlay.vue";
+import { useConfirmDialog } from "@/components/shared/useConfirmDialog";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
@@ -108,12 +103,12 @@ const folderDialog = ref<{
 const parsedTemplate = shallowRef<ParsedPdfTemplate | null>(null);
 const importDialogOpen = ref(false);
 
-const confirmDialog = shallowRef<{
-  title: string;
-  description: string;
-  confirmText: string;
-  accept: () => void;
-}>();
+const {
+  confirmation: confirmDialog,
+  openConfirm,
+  closeConfirm,
+  handleCloseAutoFocus: handleConfirmCloseAutoFocus,
+} = useConfirmDialog();
 
 const currentPage = computed(() => pages.value[currentPageIndex.value] ?? pages.value[0]!);
 const currentBackgroundUrl = computed(() => pageBackgroundUrls.value[currentPageIndex.value] ?? "");
@@ -240,16 +235,17 @@ function requestDeleteFolder(folder: ProjectFolder) {
     toast.info("至少保留一个项目文件夹。");
     return;
   }
-  confirmDialog.value = {
+  openConfirm({
     title: `删除文件夹「${folder.name}」？`,
     description: "删除后，该文件夹内保存的所有拆分与自定义控件都将从浏览器 IndexedDB 中永久移除。",
     confirmText: "确认删除",
+    confirmVariant: "destructive",
     accept: async () => {
       await deleteFolder(folder.id);
       await refreshLibrary();
       toast.info(`已删除文件夹「${folder.name}」。`);
     },
-  };
+  });
 }
 
 async function handleInlineCreateFolder(name: string) {
@@ -804,10 +800,11 @@ function removeCurrentPage() {
 
 function requestClearCanvas() {
   if (totalCanvasControls.value === 0 && !hasAnyBackground.value) return;
-  confirmDialog.value = {
+  openConfirm({
     title: "清空画布上的全部控件与底图？",
     description: "仅清除当前画布排版与内存底图，不会删除您保存在项目文件夹中的控件。",
     confirmText: "清空画布",
+    confirmVariant: "destructive",
     accept: () => {
       clearBackgrounds();
       pages.value = [
@@ -821,7 +818,7 @@ function requestClearCanvas() {
       currentPageIndex.value = 0;
       selectedInstanceId.value = null;
     },
-  };
+  });
 }
 
 async function handleExportPdf() {
@@ -848,12 +845,6 @@ async function handleExportPdf() {
     busyExporting.value = false;
   }
 }
-
-function closeConfirm(accept: boolean) {
-  const pending = confirmDialog.value;
-  confirmDialog.value = undefined;
-  if (accept) pending?.accept();
-}
 </script>
 
 <template>
@@ -861,26 +852,11 @@ function closeConfirm(accept: boolean) {
     class="composer-shell relative flex h-full w-full flex-col bg-background text-foreground"
     v-on="dropHandlers"
   >
-    <!-- 拖拽导入遮罩 -->
-    <div
-      v-if="dragging"
-      class="apple-frosted pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center p-6"
-      aria-hidden="true"
-    >
-      <div
-        class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed border-primary bg-card/95 px-10 py-8 text-center"
-      >
-        <div class="flex size-12 items-center justify-center rounded-full bg-primary/10">
-          <Upload class="size-6 text-primary" />
-        </div>
-        <p class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
-          松开鼠标以解析 PDF 模板并拆分控件
-        </p>
-        <p class="text-[13px] text-muted-foreground">
-          支持标准 AcroForm、XFA 表单、表格/下划线排版及扫描件底图对照（上限 25 MiB）
-        </p>
-      </div>
-    </div>
+    <FileDropOverlay
+      :visible="dragging"
+      title="松开鼠标以解析 PDF 模板并拆分控件"
+      description="支持标准 AcroForm、XFA 表单、表格/下划线排版及扫描件底图对照（上限 25 MiB）"
+    />
 
     <input
       ref="templateFileInput"
@@ -891,10 +867,8 @@ function closeConfirm(accept: boolean) {
     />
 
     <!-- 顶部操作栏 -->
-    <header
-      class="apple-frosted relative flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-foreground/[0.08] py-2.5 pr-14 pl-4 sm:pr-16"
-    >
-      <div class="flex min-w-0 flex-wrap items-center gap-2.5">
+    <AppTopBar>
+      <template #left>
         <RouterLink
           :to="{ name: 'workbench' }"
           class="inline-flex h-8 items-center gap-1 rounded-sm border border-input bg-card px-2.5 text-[12px] font-medium text-foreground hover:bg-muted"
@@ -914,9 +888,9 @@ function closeConfirm(accept: boolean) {
           aria-label="导出 PDF 文件名"
           class="h-8 w-44 rounded-sm border border-input bg-card px-2.5 text-[12px] text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         />
-      </div>
+      </template>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <template #right>
         <!-- 纸张 & 页码控制 -->
         <div class="flex items-center gap-1 rounded-sm border border-input bg-card px-1.5 py-0.5">
           <select
@@ -1076,12 +1050,8 @@ function closeConfirm(accept: boolean) {
           <Download class="size-3.5" />
           {{ busyExporting ? "正在生成…" : `导出 PDF (${totalCanvasControls})` }}
         </Button>
-      </div>
-
-      <div class="absolute top-2.5 right-4 sm:right-5">
-        <ThemeToggle />
-      </div>
-    </header>
+      </template>
+    </AppTopBar>
 
     <!-- 三栏设计工作区 -->
     <div class="flex min-h-0 flex-1 max-[1100px]:flex-col max-[1100px]:overflow-y-auto">
@@ -1402,32 +1372,10 @@ function closeConfirm(accept: boolean) {
     />
 
     <!-- 确认弹窗（删除文件夹 / 清空画布） -->
-    <AlertDialog
-      :open="Boolean(confirmDialog)"
-      @update:open="
-        (open) => {
-          if (!open) closeConfirm(false);
-        }
-      "
-    >
-      <AlertDialogContent>
-        <div class="space-y-2">
-          <AlertDialogTitle class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
-            {{ confirmDialog?.title }}
-          </AlertDialogTitle>
-          <AlertDialogDescription class="text-[14px] leading-relaxed text-muted-foreground">
-            {{ confirmDialog?.description }}
-          </AlertDialogDescription>
-        </div>
-        <div class="flex justify-end gap-2.5">
-          <AlertDialogCancel as-child>
-            <Button type="button" variant="outline" size="sm">取消</Button>
-          </AlertDialogCancel>
-          <Button type="button" variant="destructive" size="sm" @click="closeConfirm(true)">
-            {{ confirmDialog?.confirmText || "确认" }}
-          </Button>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      :state="confirmDialog"
+      @resolve="closeConfirm"
+      @close-auto-focus="handleConfirmCloseAutoFocus"
+    />
   </div>
 </template>

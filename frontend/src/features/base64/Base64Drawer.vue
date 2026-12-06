@@ -24,10 +24,12 @@ import {
   SplitterResizeHandle,
 } from "reka-ui";
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
+import FileDropOverlay from "@/components/shared/FileDropOverlay.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useFileDrop } from "@/lib/fileDrop";
+import { formatByteCount as formatBytes } from "@/lib/format";
 import { resolvedTheme } from "@/lib/theme";
 import { decodePdf, encodePdf, maxInputLength, maxPdfBytes } from "./pdfBase64";
 
@@ -407,10 +409,6 @@ function message(issue: unknown, fallback: string): string {
   return issue instanceof Error && issue.constructor === Error ? issue.message : fallback;
 }
 
-function formatBytes(bytes: number): string {
-  return bytes.toLocaleString("zh-CN");
-}
-
 defineExpose({ loadLocalFileForEncode, clearText });
 
 onMounted(() => window.addEventListener("pagehide", clearText));
@@ -462,25 +460,12 @@ onUnmounted(() => {
               aria-labelledby="base64-drawer-title"
               v-on="dropHandlers"
             >
-              <div
-                v-if="dragging"
-                class="apple-frosted pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center p-6"
-                aria-hidden="true"
-              >
-                <div
-                  class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed border-primary bg-card/95 px-8 py-7 text-center"
-                >
-                  <div class="flex size-11 items-center justify-center rounded-full bg-primary/10">
-                    <Upload class="size-5 text-primary" />
-                  </div>
-                  <p class="text-[15px] font-semibold tracking-[-0.016em] text-foreground">
-                    松开鼠标以本地预览并编码为 Base64
-                  </p>
-                  <p class="text-[12px] text-muted-foreground">
-                    仅在浏览器本地处理（不上传服务端），单个 PDF 上限 8 MiB
-                  </p>
-                </div>
-              </div>
+              <FileDropOverlay
+                :visible="dragging"
+                compact
+                title="松开鼠标以本地预览并编码为 Base64"
+                description="仅在浏览器本地处理（不上传服务端），单个 PDF 上限 8 MiB"
+              />
 
               <header
                 class="shrink-0 flex items-start justify-between gap-2 border-b border-foreground/[0.06] px-4 py-3"

@@ -1,113 +1,13 @@
+import {
+  loadDocument,
+  loadPdfModule,
+  releaseCanvas,
+  renderPageToCanvas,
+  type PdfAnnotation,
+  type PdfTextItem,
+  type Viewport as PdfViewport,
+} from "@/lib/pdfjs";
 import type { ControlKind, ControlOption, ParsedPdfControl, ParsedPdfTemplate } from "./types";
-
-interface PdfViewport {
-  width: number;
-  height: number;
-  convertToViewportPoint(x: number, y: number): number[];
-}
-
-interface PdfAnnotation {
-  id?: string;
-  subtype?: string;
-  fieldType?: string;
-  fieldName?: string;
-  alternativeText?: string;
-  rect?: number[];
-  multiLine?: boolean;
-  maxLen?: number;
-  readOnly?: boolean;
-  required?: boolean;
-  checkBox?: boolean;
-  radioButton?: boolean;
-  pushButton?: boolean;
-  buttonValue?: string;
-  exportValue?: string;
-  fieldValue?: unknown;
-  options?: { exportValue?: string; displayValue?: string }[];
-  defaultAppearanceData?: { fontSize?: number };
-}
-
-interface PdfTextItem {
-  str?: string;
-  transform?: number[];
-  width?: number;
-  height?: number;
-}
-
-interface PdfRenderTask {
-  promise: Promise<void>;
-  cancel(): void;
-}
-
-interface PdfPageProxy {
-  getViewport(params: { scale: number }): PdfViewport;
-  getAnnotations(): Promise<PdfAnnotation[]>;
-  getTextContent(): Promise<{ items: PdfTextItem[] }>;
-  render(params: { canvas: HTMLCanvasElement; viewport: PdfViewport }): PdfRenderTask;
-  cleanup(): boolean;
-}
-
-interface PdfDocumentProxy {
-  numPages: number;
-  getPage(pageNumber: number): Promise<PdfPageProxy>;
-}
-
-interface PdfLoadingTask {
-  promise: Promise<PdfDocumentProxy>;
-  destroy(): Promise<void>;
-}
-
-interface PdfJsModule {
-  version: string;
-  GlobalWorkerOptions: { workerSrc: string; rendererSrc: string };
-  getDocument(settings: Record<string, unknown>): PdfLoadingTask;
-}
-
-const PDFJS_VERSION = "6.5.438";
-const PDFJS_DIR = `/vendor/pdfjs/${PDFJS_VERSION}/`;
-let pdfModulePromise: Promise<PdfJsModule> | undefined;
-
-function loadComposerPdfJs(): Promise<PdfJsModule> {
-  if (!pdfModulePromise) {
-    const url = new URL(`${PDFJS_DIR}build/pdf.mjs`, window.location.origin).href;
-    pdfModulePromise = (import(/* @vite-ignore */ url) as Promise<PdfJsModule>)
-      .then((pdf) => {
-        if (pdf.version !== PDFJS_VERSION) {
-          throw new Error("PDF.js 版本不匹配，无法解析模板。");
-        }
-        pdf.GlobalWorkerOptions.workerSrc = `${PDFJS_DIR}build/pdf.worker.mjs`;
-        pdf.GlobalWorkerOptions.rendererSrc = `${PDFJS_DIR}build/pdf.renderer.mjs`;
-        return pdf;
-      })
-      .catch((error: unknown) => {
-        pdfModulePromise = undefined;
-        throw error;
-      });
-  }
-  return pdfModulePromise;
-}
-
-function openDocumentTask(
-  pdfjs: PdfJsModule,
-  bytes: Uint8Array,
-  enableXfa = false,
-): PdfLoadingTask {
-  return pdfjs.getDocument({
-    data: bytes.slice(),
-    cMapUrl: `${PDFJS_DIR}web/cmaps/`,
-    cMapPacked: true,
-    standardFontDataUrl: `${PDFJS_DIR}web/standard_fonts/`,
-    iccUrl: `${PDFJS_DIR}web/iccs/`,
-    wasmUrl: `${PDFJS_DIR}web/wasm/`,
-    disableStream: true,
-    disableAutoFetch: true,
-    enableXfa,
-    enableWebGPU: false,
-    canvasMaxAreaInBytes: 24 * 1024 * 1024,
-    maxImageSize: 30_000_000,
-    verbosity: 0,
-  });
-}
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
@@ -354,8 +254,8 @@ export async function parsePdfTemplate(
   bytes: Uint8Array,
   filename: string,
 ): Promise<ParsedPdfTemplate> {
-  const pdfjs = await loadComposerPdfJs();
-  const loadingTask = openDocumentTask(pdfjs, bytes, false);
+  const pdfjs = await loadPdfModule();
+  const loadingTask = loadDocument(pdfjs, bytes, false, 0);
 
   try {
     const doc = await loadingTask.promise;
@@ -564,8 +464,8 @@ export async function renderPdfPagesAsBackgrounds(
   bytes: Uint8Array,
   scale = 1.5,
 ): Promise<string[]> {
-  const pdfjs = await loadComposerPdfJs();
-  const loadingTask = openDocumentTask(pdfjs, bytes, true);
+  const pdfjs = await loadPdfModule();
+  const loadingTask = loadDocument(pdfjs, bytes, true, 0);
   const urls: string[] = [];
 
   try {
@@ -575,10 +475,12 @@ export async function renderPdfPagesAsBackgrounds(
       const page = await doc.getPage(pageNumber);
       const viewport = page.getViewport({ scale });
       const canvas = window.document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(viewport.width));
-      canvas.height = Math.max(1, Math.round(viewport.height));
-
-      const task = page.render({ canvas, viewport });
+      const task = renderPageToCanvas(pdfjs, page, {
+        canvas,
+        viewport,
+        pixelRatio: 1,
+        styleSize: false,
+      });
       await task.promise;
 
       const blob = await new Promise<Blob | null>((resolve) =>
@@ -589,8 +491,7 @@ export async function renderPdfPagesAsBackgrounds(
       } else {
         urls.push("");
       }
-      canvas.width = 0;
-      canvas.height = 0;
+      releaseCanvas(canvas);
       page.cleanup();
     }
     return urls;

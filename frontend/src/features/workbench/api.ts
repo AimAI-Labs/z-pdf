@@ -1,3 +1,7 @@
+import { fetchWithDefaults, readPdfResponseHeaders, RequestError, type Problem } from "@/lib/http";
+
+export { RequestError, type Problem };
+
 export type PdfFormat = "ACROFORM" | "XFA" | "HYBRID_XFA" | "PLAIN";
 
 export interface Health {
@@ -5,6 +9,8 @@ export interface Health {
     writeEnabled: boolean;
     signingEnabled: boolean;
     acceptsPlacement: boolean;
+    cacheEnabled?: boolean;
+    cacheTtlSeconds?: number;
   };
 }
 
@@ -199,6 +205,7 @@ export interface InspectResult {
   reason: string | null;
   fields: Field[];
   warnings: string[];
+  cached?: boolean;
   capabilities: {
     canEdit: boolean;
     canSign: boolean;
@@ -254,6 +261,7 @@ export interface BinaryPdfResult {
   pageCount: number;
   signatureState: VerificationState | null;
   filename: string;
+  cached: boolean;
 }
 
 export interface MockStampResult extends BinaryPdfResult {
@@ -262,40 +270,8 @@ export interface MockStampResult extends BinaryPdfResult {
   allPages: boolean;
 }
 
-export interface Problem {
-  code?: string;
-  traceId?: string;
-  errors?: { fullName: string; code: string }[];
-}
-
-export class RequestError extends Error {
-  readonly status: number;
-  readonly problem: Problem;
-
-  constructor(status: number, problem: Problem) {
-    super(problem.code ?? `HTTP ${status}`);
-    this.status = status;
-    this.problem = problem;
-  }
-}
-
 async function request(path: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers);
-  if (!headers.has("Accept")) {
-    headers.set("Accept", "application/json, application/problem+json");
-  }
-  headers.set("X-Requested-With", "XMLHttpRequest");
-  const response = await fetch(`/api/v1${path}`, {
-    ...init,
-    headers,
-    credentials: "same-origin",
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => ({}))) as Problem;
-    throw new RequestError(response.status, problem);
-  }
-  return response;
+  return fetchWithDefaults(`/api/v1${path}`, init);
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -309,64 +285,89 @@ function pdfBlob(bytes: Uint8Array) {
   return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }
 
-function parseFilename(disposition: string | null, fallback: string) {
-  if (!disposition) return fallback;
-  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
-  if (utf8Match?.[1]) {
-    try {
-      return decodeURIComponent(utf8Match[1]);
-    } catch {
-      return fallback;
-    }
-  }
-  const basicMatch = /filename="([^"]+)"/i.exec(disposition);
-  return basicMatch?.[1] || fallback;
-}
-
 async function readBinaryResult(
   response: Response,
   fallbackFilename: string,
 ): Promise<BinaryPdfResult> {
-  const buffer = await response.arrayBuffer();
-  const pageCount = Number.parseInt(response.headers.get("X-Pdf-Page-Count") ?? "0", 10);
-  const signatureHeader = response.headers.get("X-Pdf-Signature-State") as VerificationState | null;
+  const result = await readPdfResponseHeaders(response, fallbackFilename);
   return {
-    bytes: new Uint8Array(buffer),
-    sha256: response.headers.get("X-Pdf-Sha256") ?? "",
-    pageCount: Number.isFinite(pageCount) ? pageCount : 0,
-    signatureState: signatureHeader,
-    filename: parseFilename(response.headers.get("Content-Disposition"), fallbackFilename),
+    ...result,
+    signatureState: result.signatureState as VerificationState | null,
+    cached: response.headers.get("X-Pdf-Cached") === "true",
   };
+}
+
+async function requestWithPdf(
+  path: string,
+  bytes: Uint8Array,
+  filename: string,
+  cacheKey?: string,
+  appendExtra?: (form: FormData) => void,
+  init: RequestInit = {},
+): Promise<Response> {
+  const buildForm = (useCache: boolean) => {
+    const form = new FormData();
+    if (useCache && cacheKey) {
+      form.append("cacheKey", cacheKey);
+      form.append("filename", filename);
+    } else {
+      form.append("file", pdfBlob(bytes), filename);
+    }
+    appendExtra?.(form);
+    return form;
+  };
+
+  if (cacheKey) {
+    try {
+      return await request(path, { ...init, method: "POST", body: buildForm(true) });
+    } catch (failure) {
+      if (
+        failure instanceof RequestError &&
+        failure.problem.code === "PDF_CACHE_MISS" &&
+        !init.signal?.aborted
+      ) {
+        return request(path, { ...init, method: "POST", body: buildForm(false) });
+      }
+      throw failure;
+    }
+  }
+  return request(path, { ...init, method: "POST", body: buildForm(false) });
 }
 
 export async function inspectPdf(
   bytes: Uint8Array,
   filename: string,
   signal?: AbortSignal,
+  cacheKey?: string,
 ): Promise<InspectResult> {
-  const form = new FormData();
-  form.append("file", pdfBlob(bytes), filename);
-  return api<InspectResult>("/pdf/inspect", { method: "POST", body: form, signal });
+  const response = await requestWithPdf("/pdf/inspect", bytes, filename, cacheKey, undefined, {
+    signal,
+  });
+  return (await response.json()) as InspectResult;
 }
 
 export async function inspectPdfStream(
   bytes: Uint8Array,
   filename: string,
   signal?: AbortSignal,
+  cacheKey?: string,
 ): Promise<PdfStreamResult> {
-  const form = new FormData();
-  form.append("file", pdfBlob(bytes), filename);
-  return api<PdfStreamResult>("/pdf/stream", { method: "POST", body: form, signal });
+  const response = await requestWithPdf("/pdf/stream", bytes, filename, cacheKey, undefined, {
+    signal,
+  });
+  return (await response.json()) as PdfStreamResult;
 }
 
 export async function inspectPdfXfa(
   bytes: Uint8Array,
   filename: string,
   signal?: AbortSignal,
+  cacheKey?: string,
 ): Promise<PdfXfaResult> {
-  const form = new FormData();
-  form.append("file", pdfBlob(bytes), filename);
-  return api<PdfXfaResult>("/pdf/xfa", { method: "POST", body: form, signal });
+  const response = await requestWithPdf("/pdf/xfa", bytes, filename, cacheKey, undefined, {
+    signal,
+  });
+  return (await response.json()) as PdfXfaResult;
 }
 
 export async function editPdfXfaTemplate(
@@ -374,20 +375,25 @@ export async function editPdfXfaTemplate(
   filename: string,
   changes: XfaBindingChange[],
   signal?: AbortSignal,
+  cacheKey?: string,
 ): Promise<BinaryPdfResult> {
-  const form = new FormData();
-  form.append("file", pdfBlob(bytes), filename);
-  form.append(
-    "changes",
-    new Blob([JSON.stringify({ changes })], { type: "application/json" }),
-    "changes.json",
+  const response = await requestWithPdf(
+    "/pdf/xfa/template",
+    bytes,
+    filename,
+    cacheKey,
+    (form) => {
+      form.append(
+        "changes",
+        new Blob([JSON.stringify({ changes })], { type: "application/json" }),
+        "changes.json",
+      );
+    },
+    {
+      headers: { Accept: "application/pdf, application/problem+json" },
+      signal,
+    },
   );
-  const response = await request("/pdf/xfa/template", {
-    method: "POST",
-    body: form,
-    headers: { Accept: "application/pdf, application/problem+json" },
-    signal,
-  });
   return readBinaryResult(response, filename);
 }
 
@@ -396,20 +402,25 @@ export async function editPdf(
   filename: string,
   changes: { fullName: string; value: FieldValue }[],
   signal?: AbortSignal,
+  cacheKey?: string,
 ): Promise<BinaryPdfResult> {
-  const form = new FormData();
-  form.append("file", pdfBlob(bytes), filename);
-  form.append(
-    "changes",
-    new Blob([JSON.stringify({ changes })], { type: "application/json" }),
-    "changes.json",
+  const response = await requestWithPdf(
+    "/pdf/edit",
+    bytes,
+    filename,
+    cacheKey,
+    (form) => {
+      form.append(
+        "changes",
+        new Blob([JSON.stringify({ changes })], { type: "application/json" }),
+        "changes.json",
+      );
+    },
+    {
+      headers: { Accept: "application/pdf, application/problem+json" },
+      signal,
+    },
   );
-  const response = await request("/pdf/edit", {
-    method: "POST",
-    body: form,
-    headers: { Accept: "application/pdf, application/problem+json" },
-    signal,
-  });
   return readBinaryResult(response, filename);
 }
 
@@ -418,22 +429,27 @@ export async function signPdf(
   filename: string,
   placement?: SignaturePlacement,
   signal?: AbortSignal,
+  cacheKey?: string,
 ): Promise<BinaryPdfResult> {
-  const form = new FormData();
-  form.append("file", pdfBlob(bytes), filename);
-  if (placement) {
-    form.append(
-      "placement",
-      new Blob([JSON.stringify(placement)], { type: "application/json" }),
-      "placement.json",
-    );
-  }
-  const response = await request("/pdf/sign", {
-    method: "POST",
-    body: form,
-    headers: { Accept: "application/pdf, application/problem+json" },
-    signal,
-  });
+  const response = await requestWithPdf(
+    "/pdf/sign",
+    bytes,
+    filename,
+    cacheKey,
+    (form) => {
+      if (placement) {
+        form.append(
+          "placement",
+          new Blob([JSON.stringify(placement)], { type: "application/json" }),
+          "placement.json",
+        );
+      }
+    },
+    {
+      headers: { Accept: "application/pdf, application/problem+json" },
+      signal,
+    },
+  );
   return readBinaryResult(response, filename);
 }
 
@@ -443,23 +459,32 @@ export async function mockStampPdf(
   options: MockStampOptions,
   sealImage?: File | Blob | null,
   signal?: AbortSignal,
+  cacheKey?: string,
 ): Promise<MockStampResult> {
-  const form = new FormData();
-  form.append("file", pdfBlob(bytes), filename);
-  form.append(
-    "options",
-    new Blob([JSON.stringify(options)], { type: "application/json" }),
-    "options.json",
+  const response = await requestWithPdf(
+    "/pdf/mock-stamp",
+    bytes,
+    filename,
+    cacheKey,
+    (form) => {
+      form.append(
+        "options",
+        new Blob([JSON.stringify(options)], { type: "application/json" }),
+        "options.json",
+      );
+      if (sealImage) {
+        form.append(
+          "sealImage",
+          sealImage,
+          sealImage instanceof File ? sealImage.name : "seal.png",
+        );
+      }
+    },
+    {
+      headers: { Accept: "application/pdf, application/problem+json" },
+      signal,
+    },
   );
-  if (sealImage) {
-    form.append("sealImage", sealImage, sealImage instanceof File ? sealImage.name : "seal.png");
-  }
-  const response = await request("/pdf/mock-stamp", {
-    method: "POST",
-    body: form,
-    headers: { Accept: "application/pdf, application/problem+json" },
-    signal,
-  });
   const base = await readBinaryResult(response, filename);
   const rawPage = Number.parseInt(response.headers.get("X-Pdf-Stamp-Page") ?? "", 10);
   return {
@@ -474,10 +499,12 @@ export async function verifyPdf(
   bytes: Uint8Array,
   filename: string,
   signal?: AbortSignal,
+  cacheKey?: string,
 ): Promise<VerifyResult> {
-  const form = new FormData();
-  form.append("file", pdfBlob(bytes), filename);
-  return api<VerifyResult>("/pdf/verify", { method: "POST", body: form, signal });
+  const response = await requestWithPdf("/pdf/verify", bytes, filename, cacheKey, undefined, {
+    signal,
+  });
+  return (await response.json()) as VerifyResult;
 }
 
 const messages: Record<string, string> = {
@@ -485,6 +512,7 @@ const messages: Record<string, string> = {
   NOT_FOUND: "请求的接口不可用。",
   REQUEST_TOO_LARGE: "提交的字段或参数数据超过大小上限。",
   PDF_TOO_LARGE: "PDF 超过允许的文件大小（上限 25 MiB）。",
+  PDF_CACHE_MISS: "服务端缓存已过期，请重新上传文档。",
   PDF_ENCRYPTED: "暂不支持加密 PDF。",
   PDF_INVALID: "PDF 已损坏或包含不支持的结构。",
   PAGE_LIMIT: "PDF 页数超过上限（150 页）。",
