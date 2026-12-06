@@ -13,6 +13,7 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
   const { scrollArea, pageNumber, resolvedPageCount, onPageEmit } = options;
   const containerVisible = ref(false);
   const width = ref(0);
+  const railResizeVersion = ref(0);
   const zoom = ref(1);
 
   const {
@@ -33,7 +34,7 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
   function markRailTransition() {
     if (
       typeof window !== "undefined" &&
-      window.matchMedia("(min-width: 961px)").matches &&
+      window.matchMedia("(width > 960px)").matches &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       railTransitionUntil = performance.now() + 290;
@@ -123,6 +124,7 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
         const delay = remaining > 0 ? remaining : 80;
         resizeTimer = window.setTimeout(() => {
           resizeTimer = 0;
+          if (remaining > 0 && width.value !== nextWidth) railResizeVersion.value += 1;
           width.value = nextWidth;
         }, delay);
       });
@@ -194,6 +196,7 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
 
   return {
     width,
+    railResizeVersion,
     zoom,
     setPageSlot,
     isPageVisible,

@@ -16,6 +16,7 @@ export interface UsePdfPageRendererOptions {
   availableWidth: Ref<number>;
   visible: Ref<boolean>;
   showGuides: Ref<boolean>;
+  railResizeVersion: Ref<number>;
   paper: Ref<HTMLElement | null>;
   onViewport: (payload: {
     pageNumber: number;
@@ -31,14 +32,51 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
   const renderError = ref("");
   let xfaFieldMap = new Map<string, XfaCanvasFieldInfo>();
   let displayedCanvas: HTMLCanvasElement | undefined;
+  let clearCrossfade: (() => void) | undefined;
 
-  function replacePage(target: HTMLElement, ...layers: HTMLElement[]) {
+  function replacePage(
+    target: HTMLElement,
+    layers: HTMLElement[] = [],
+    fade?: { previous: Viewport; next: Viewport },
+  ) {
+    clearCrossfade?.();
+    const previousLayer = target.firstElementChild;
+    const previousCanvas = displayedCanvas;
     target.replaceChildren(...layers);
-    if (displayedCanvas) releaseCanvas(displayedCanvas);
     displayedCanvas = undefined;
+
+    if (!fade || !(previousLayer instanceof HTMLElement)) {
+      if (previousCanvas) releaseCanvas(previousCanvas);
+      return;
+    }
+
+    // 静态对齐旧图层，动画只改变透明度。
+    const outgoing = window.document.createElement("div");
+    outgoing.className =
+      "pointer-events-none absolute inset-0 motion-safe:animate-out motion-safe:fade-out-0 motion-safe:duration-150 motion-safe:ease-out";
+    outgoing.inert = true;
+    outgoing.setAttribute("aria-hidden", "true");
+    previousLayer.style.width = `${fade.previous.width}px`;
+    previousLayer.style.height = `${fade.previous.height}px`;
+    previousLayer.style.transformOrigin = "top left";
+    previousLayer.style.transform = `scale(${fade.next.width / fade.previous.width})`;
+    outgoing.append(previousLayer);
+    target.append(outgoing);
+
+    const cleanup = () => {
+      if (clearCrossfade !== cleanup) return;
+      clearCrossfade = undefined;
+      outgoing.remove();
+      if (previousCanvas) releaseCanvas(previousCanvas);
+    };
+    clearCrossfade = cleanup;
+    void Promise.allSettled(outgoing.getAnimations().map((animation) => animation.finished)).then(
+      cleanup,
+    );
   }
 
   onBeforeUnmount(() => {
+    clearCrossfade?.();
     if (displayedCanvas) releaseCanvas(displayedCanvas);
     displayedCanvas = undefined;
   });
@@ -52,10 +90,11 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
       options.paper,
       options.visible,
       options.showGuides,
+      options.railResizeVersion,
     ],
     (
-      [document, pageNumber, magnification, availableWidth, target, visible, guides],
-      [prevDoc, prevPage, prevZoom, prevWidth, previousTarget, , prevGuides],
+      [document, pageNumber, magnification, availableWidth, target, visible, guides, railVersion],
+      [prevDoc, prevPage, prevZoom, prevWidth, previousTarget, , prevGuides, prevRailVersion],
       onCleanup,
     ) => {
       renderError.value = "";
@@ -80,6 +119,7 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
       }
       if (pageNumber < 1 || pageNumber > document.numPages) return;
       options.onViewport({ pageNumber, viewport: viewport.value, ready: false });
+      const previousViewport = viewport.value;
 
       let cancelled = false;
       let cancelRender: (() => void) | undefined;
@@ -111,6 +151,12 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           ) {
             throw new Error("Invalid page size");
           }
+          const fade =
+            railVersion !== prevRailVersion &&
+            previousViewport &&
+            view.width !== previousViewport.width
+              ? { previous: previousViewport, next: view }
+              : undefined;
 
           if (document.isPureXfa) {
             const xfaHtml = await page.getXfa();
@@ -125,7 +171,7 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
             fields.append(layer);
             pdf.XfaLayer.render({ div: layer, xfaHtml, viewport: view.clone({ dontFlip: true }) });
             xfaFieldMap = collectXfaPageFieldMap(xfaHtml);
-            replacePage(target, fields);
+            replacePage(target, [fields], fade);
             viewport.value = view;
             pageReady.value = true;
             options.onViewport({ pageNumber, viewport: view, ready: true });
@@ -156,7 +202,7 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           cancelRender = undefined;
           if (cancelled) return;
           // 保留旧画布，等新画布完成后一次替换，避免调整宽度时闪白。
-          replacePage(target, canvas, text);
+          replacePage(target, [canvas, text], fade);
           displayedCanvas = canvas;
           published = true;
           viewport.value = view;

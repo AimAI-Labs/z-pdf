@@ -54,6 +54,7 @@ const { viewport, pageReady, renderError, getXfaFieldInfo } = usePdfPageRenderer
   availableWidth: toRef(props, "availableWidth"),
   visible: toRef(props, "visible"),
   showGuides: overlay.showGuides,
+  railResizeVersion: overlay.railResizeVersion,
   paper,
   onViewport: (payload) => emit("viewport", payload),
   onBeforeRender: () => {
