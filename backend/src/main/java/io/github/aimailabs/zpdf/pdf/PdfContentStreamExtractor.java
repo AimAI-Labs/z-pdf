@@ -32,10 +32,6 @@ public class PdfContentStreamExtractor {
                 DEFAULT_MAX_TOTAL_SEGMENTS);
     }
 
-    PdfContentStreamExtractor(PdfInspection inspection, int maxTotalEvents, int maxPageRawBytes, int maxTotalRawBytes) {
-        this(inspection, maxTotalEvents, maxPageRawBytes, maxTotalRawBytes, DEFAULT_MAX_TOTAL_SEGMENTS);
-    }
-
     PdfContentStreamExtractor(PdfInspection inspection, int maxTotalEvents, int maxPageRawBytes, int maxTotalRawBytes,
             int maxTotalSegments) {
         if (maxTotalEvents < 1 || maxPageRawBytes < 1 || maxTotalRawBytes < 1 || maxTotalSegments < 1) {

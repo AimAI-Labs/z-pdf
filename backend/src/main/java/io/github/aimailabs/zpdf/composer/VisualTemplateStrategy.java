@@ -7,6 +7,7 @@ import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.firstNonB
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.inferVisualControlKind;
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.round1;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.findNearbyLabel;
+import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.findRightSameLineSpan;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.isOccupied;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.spansInside;
 
@@ -432,20 +433,6 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
     }
 
     private record CheckCandidate(Box box, String optionText, boolean checked) {
-    }
-
-    private static TextSpan findRightSameLineSpan(List<TextSpan> spans, Box box, float maxGap) {
-        TextSpan best = null;
-        float bestGap = Float.POSITIVE_INFINITY;
-        for (TextSpan span : spans) {
-            float dy = Math.abs((span.y() + span.height() / 2f) - (box.y() + box.height() / 2f));
-            float gap = span.x() - (box.x() + box.width());
-            if (dy <= 10f && gap >= -2f && gap <= maxGap && gap < bestGap) {
-                bestGap = gap;
-                best = span;
-            }
-        }
-        return best;
     }
 
     private static String findLeftLabelForLine(List<TextSpan> spans, HLine line) {

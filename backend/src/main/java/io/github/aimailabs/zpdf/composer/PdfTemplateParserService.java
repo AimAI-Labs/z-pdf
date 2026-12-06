@@ -1,6 +1,7 @@
 package io.github.aimailabs.zpdf.composer;
 
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.round1;
+import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.sanitizeFilename;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -43,14 +44,10 @@ public class PdfTemplateParserService {
         this.inspection = inspection;
     }
 
-    public ParseResponse parse(String originalFilename, InputStream input, UUID traceId) throws IOException {
-        return parse(originalFilename, input, ParseMode.AUTO, traceId);
-    }
-
     public ParseResponse parse(String originalFilename, InputStream input, ParseMode mode, UUID traceId)
             throws IOException {
         long started = System.nanoTime();
-        String safeName = sanitizeFilename(originalFilename);
+        String safeName = sanitizeFilename(originalFilename, "template.pdf", false);
         ParseMode effectiveMode = mode == null ? ParseMode.AUTO : mode;
 
         try (var temp = workspace.allocate()) {
@@ -119,21 +116,6 @@ public class PdfTemplateParserService {
         var catalog = document.getCatalog().getPdfObject();
         var form = catalog.getAsDictionary(PdfName.AcroForm);
         return form != null && form.containsKey(PdfName.XFA);
-    }
-
-    private static String sanitizeFilename(String name) {
-        if (name == null || name.isBlank()) {
-            return "template.pdf";
-        }
-        String base = name.replace('\\', '/');
-        base = base.substring(base.lastIndexOf('/') + 1);
-        StringBuilder clean = new StringBuilder();
-        base.codePoints()
-                .filter(cp -> !Character.isISOControl(cp) && Character.getType(cp) != Character.FORMAT)
-                .limit(180)
-                .forEach(clean::appendCodePoint);
-        String result = clean.toString().strip();
-        return result.isEmpty() ? "template.pdf" : result;
     }
 
     private static long elapsedMs(long startedNanos) {

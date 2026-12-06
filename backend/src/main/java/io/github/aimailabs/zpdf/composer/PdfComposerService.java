@@ -1,5 +1,9 @@
 package io.github.aimailabs.zpdf.composer;
 
+import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.clamp;
+import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.firstNonBlank;
+import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.sanitizeFilename;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -118,7 +122,7 @@ public class PdfComposerService {
             }
 
             var captured = temp.captured();
-            String safeFilename = sanitizeFilename(request.filename());
+            String safeFilename = sanitizeFilename(request.filename(), "composed-form.pdf", true);
             log.info("pdf_op action=COMPOSE_EXPORT result=SUCCEEDED traceId={} bytes={} pages={} controls={} durationMs={}",
                     traceId, captured.size(), request.pages().size(), totalControls, elapsedMs(started));
             consumer.accept(new ExportResult(safeFilename, captured.sha256(), captured.size(),
@@ -165,9 +169,9 @@ public class PdfComposerService {
 
         switch (item.kind()) {
             case TEXT, TEXTAREA, DATE -> createTextField(document, form, page, font, item, fieldName, controlRect,
-                    fontSize, align);
+                    fontSize, align, false);
             case CHECKBOX -> createCheckboxField(document, form, page, canvas, font, item, fieldName, controlRect,
-                    fontSize);
+                    fontSize, false);
             case RADIO -> createRadioField(document, form, page, canvas, font, item, fieldName, controlRect, fontSize);
             case SELECT -> createSelectField(document, form, page, font, item, fieldName, controlRect, fontSize);
             case SIGNATURE -> createSignatureField(document, form, page, canvas, font, item, fieldName, controlRect,
@@ -321,11 +325,6 @@ public class PdfComposerService {
     }
 
     private void createTextField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfFont font, ControlItem item,
-            String fieldName, Rectangle rect, float fontSize, TextAlign align) {
-        createTextField(document, form, page, font, item, fieldName, rect, fontSize, align, false);
-    }
-
-    private void createTextField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfFont font, ControlItem item,
             String fieldName, Rectangle rect, float fontSize, TextAlign align, boolean transparentStyle) {
         TextFormFieldBuilder builder = new TextFormFieldBuilder(document, fieldName)
                 .setWidgetRectangle(rect)
@@ -352,11 +351,6 @@ public class PdfComposerService {
         if (!value.isEmpty() && canEncodeAllGlyphs(font, value)) {
             field.setValue(value, font, fontSize);
         }
-    }
-
-    private void createCheckboxField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas,
-            PdfFont font, ControlItem item, String fieldName, Rectangle rect, float fontSize) {
-        createCheckboxField(document, form, page, canvas, font, item, fieldName, rect, fontSize, false);
     }
 
     private void createCheckboxField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas,
@@ -672,24 +666,6 @@ public class PdfComposerService {
         };
     }
 
-    private static String sanitizeFilename(String name) {
-        if (name == null || name.isBlank()) {
-            return "composed-form.pdf";
-        }
-        String base = name.replace('\\', '/');
-        base = base.substring(base.lastIndexOf('/') + 1);
-        StringBuilder clean = new StringBuilder();
-        base.codePoints()
-                .filter(cp -> !Character.isISOControl(cp) && Character.getType(cp) != Character.FORMAT)
-                .limit(180)
-                .forEach(clean::appendCodePoint);
-        String result = clean.toString().strip();
-        if (result.isEmpty()) {
-            return "composed-form.pdf";
-        }
-        return result.toLowerCase().endsWith(".pdf") ? result : result + ".pdf";
-    }
-
     private static String stringValue(Object value) {
         return value == null ? "" : String.valueOf(value);
     }
@@ -704,21 +680,8 @@ public class PdfComposerService {
         return false;
     }
 
-    private static String firstNonBlank(String... values) {
-        for (String v : values) {
-            if (v != null && !v.isBlank()) {
-                return v.trim();
-            }
-        }
-        return "";
-    }
-
     private static float finiteOr(Float value, float fallback) {
         return value != null && Float.isFinite(value) ? value : fallback;
-    }
-
-    private static float clamp(float value, float min, float max) {
-        return Math.max(min, Math.min(max, value));
     }
 
     private static long elapsedMs(long startedNanos) {

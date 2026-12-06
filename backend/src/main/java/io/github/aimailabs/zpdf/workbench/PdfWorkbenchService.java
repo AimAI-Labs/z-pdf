@@ -302,7 +302,7 @@ public class PdfWorkbenchService {
         return (System.nanoTime() - startedNanos) / 1_000_000L;
     }
 
-    public static String displayName(String name) {
+    private static String displayName(String name) {
         if (name == null) {
             return "report.pdf";
         }
@@ -388,10 +388,6 @@ public class PdfWorkbenchService {
     public record BinaryResult(String filename, String sha256, long byteLength, int pageCount,
             SigningService.VerificationState signatureState, StreamSupplier content,
             Map<String, String> extraHeaders, boolean cached, boolean cacheHit) {
-        public BinaryResult(String filename, String sha256, long byteLength, int pageCount,
-                SigningService.VerificationState signatureState, StreamSupplier content) {
-            this(filename, sha256, byteLength, pageCount, signatureState, content, Map.of(), false, false);
-        }
     }
 
     public record Capabilities(boolean canEdit, boolean canSign, boolean canPlaceSignature, boolean canVerify) {

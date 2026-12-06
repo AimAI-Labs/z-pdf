@@ -55,4 +55,25 @@ final class TemplateControlSupport {
     static float round1(float val) {
         return Math.round(val * 10f) / 10f;
     }
+
+    static String sanitizeFilename(String name, String fallback, boolean appendPdfExt) {
+        if (name == null || name.isBlank()) {
+            return fallback;
+        }
+        String base = name.replace('\\', '/');
+        base = base.substring(base.lastIndexOf('/') + 1);
+        StringBuilder clean = new StringBuilder();
+        base.codePoints()
+                .filter(cp -> !Character.isISOControl(cp) && Character.getType(cp) != Character.FORMAT)
+                .limit(180)
+                .forEach(clean::appendCodePoint);
+        String result = clean.toString().strip();
+        if (result.isEmpty()) {
+            return fallback;
+        }
+        if (appendPdfExt && !result.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            return result + ".pdf";
+        }
+        return result;
+    }
 }

@@ -25,10 +25,6 @@ public final class ApiProblem extends RuntimeException {
         return new ApiProblem(HttpStatus.BAD_REQUEST, "BAD_REQUEST", message);
     }
 
-    public static ApiProblem notFound() {
-        return new ApiProblem(HttpStatus.NOT_FOUND, "NOT_FOUND", "The requested resource was not found.");
-    }
-
     public static ApiProblem unavailable() {
         return new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "DEPENDENCY_UNAVAILABLE",
                 "The resource is temporarily unavailable.");

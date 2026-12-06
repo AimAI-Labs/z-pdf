@@ -4,12 +4,14 @@ import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.cleanLabe
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.firstNonBlank;
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.inferVisualControlKind;
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.round1;
+import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.clusterCoords;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.findNearbyLabel;
+import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.hasHorizontalWall;
+import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.hasVerticalWall;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.isOccupied;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.spansInside;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ControlKind;
@@ -220,67 +222,6 @@ final class VisualTableDetector {
     }
 
     private record TableCell(int r1, int r2, int c1, int c2, Box box, List<TextSpan> inside, String text) {
-    }
-
-    private static List<Float> clusterCoords(List<Float> raw, float tolerance) {
-        if (raw.isEmpty()) {
-            return List.of();
-        }
-        List<Float> sorted = new ArrayList<>(raw);
-        Collections.sort(sorted);
-        List<Float> clusters = new ArrayList<>();
-        float sum = sorted.getFirst();
-        int count = 1;
-        float anchor = sum;
-        for (int i = 1; i < sorted.size(); i++) {
-            float val = sorted.get(i);
-            if (val - anchor <= tolerance) {
-                sum += val;
-                count++;
-                anchor = sum / count;
-            } else {
-                clusters.add(anchor);
-                sum = val;
-                count = 1;
-                anchor = val;
-            }
-        }
-        clusters.add(anchor);
-        return clusters;
-    }
-
-    private static boolean hasHorizontalWall(List<HLine> lines, float y, float x1, float x2) {
-        float span = x2 - x1;
-        if (span <= 0) {
-            return false;
-        }
-        float covered = 0f;
-        for (HLine line : lines) {
-            if (Math.abs(line.y() - y) <= 3.0f) {
-                float overlap = Math.min(x2, line.x2()) - Math.max(x1, line.x1());
-                if (overlap > 0) {
-                    covered += overlap;
-                }
-            }
-        }
-        return covered / span >= 0.65f;
-    }
-
-    private static boolean hasVerticalWall(List<VLine> lines, float x, float y1, float y2) {
-        float span = y2 - y1;
-        if (span <= 0) {
-            return false;
-        }
-        float covered = 0f;
-        for (VLine line : lines) {
-            if (Math.abs(line.x() - x) <= 3.0f) {
-                float overlap = Math.min(y2, line.y2()) - Math.max(y1, line.y1());
-                if (overlap > 0) {
-                    covered += overlap;
-                }
-            }
-        }
-        return covered / span >= 0.65f;
     }
 
     private static String joinSpansText(List<TextSpan> spans) {

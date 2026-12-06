@@ -164,7 +164,8 @@ class PdfContentStreamExtractorTest {
     @Test
     void enforcesEventAndRawStreamByteLimitsGracefully() throws IOException {
         Path pdf = createTwoPageSamplePdf();
-        var extractor = new PdfContentStreamExtractor(newInspection(), 2, 16, 16);
+        var extractor = new PdfContentStreamExtractor(
+                newInspection(), 2, 16, 16, PdfContentStreamExtractor.DEFAULT_MAX_TOTAL_SEGMENTS);
 
         var result = extractor.extract(pdf);
 
