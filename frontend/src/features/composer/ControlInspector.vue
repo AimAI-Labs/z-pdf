@@ -1,16 +1,13 @@
 <script setup lang="ts">
-import { BookmarkPlus, Copy, Layers, Plus, Trash2 } from "@lucide/vue";
+import { BookmarkPlus, Copy, Trash2 } from "@lucide/vue";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
-import { CONTROL_KIND_META } from "./presets";
-import type {
-  BlockField,
-  BlockText,
-  CanvasControl,
-  ControlOption,
-  LabelPosition,
-  TextAlign,
-} from "./types";
+import ControlKindBadge from "./components/ControlKindBadge.vue";
+import ControlOptionsSection from "./components/ControlOptionsSection.vue";
+import PageLayerList from "./components/PageLayerList.vue";
+import TableBlockInspectorSection from "./components/TableBlockInspectorSection.vue";
+import { clampControlNumericPatch } from "./controlFactory";
+import type { CanvasControl, LabelPosition, TextAlign } from "./types";
 
 const props = defineProps<{
   item: CanvasControl | null;
@@ -46,94 +43,11 @@ function updateNumber(
   if (!props.item) return;
   const num = Number.parseFloat(raw);
   if (!Number.isFinite(num)) return;
-  if (field === "x") {
-    emit("update", props.item.instanceId, {
-      x: Math.max(0, Math.min(num, Math.max(0, props.pageWidth - props.item.width))),
-    });
-  } else if (field === "y") {
-    emit("update", props.item.instanceId, {
-      y: Math.max(0, Math.min(num, Math.max(0, props.pageHeight - props.item.height))),
-    });
-  } else if (field === "width") {
-    emit("update", props.item.instanceId, {
-      width: Math.max(20, Math.min(num, props.pageWidth - props.item.x)),
-    });
-  } else if (field === "height") {
-    emit("update", props.item.instanceId, {
-      height: Math.max(8, Math.min(num, props.pageHeight - props.item.y)),
-    });
-  } else if (field === "fontSize") {
-    emit("update", props.item.instanceId, { fontSize: Math.max(6, Math.min(num, 48)) });
-  } else if (field === "maxLength") {
-    emit("update", props.item.instanceId, {
-      maxLength: Math.max(1, Math.min(Math.round(num), 4096)),
-    });
-  } else if (field === "labelWidth") {
-    emit("update", props.item.instanceId, { labelWidth: Math.max(24, Math.min(num, 240)) });
-  }
-}
-
-function updateOption(index: number, key: "value" | "label", val: string) {
-  if (!props.item) return;
-  const next: ControlOption[] = (props.item.options ?? []).map((opt, idx) =>
-    idx === index ? { ...opt, [key]: val } : { ...opt },
+  emit(
+    "update",
+    props.item.instanceId,
+    clampControlNumericPatch(props.item, field, num, props.pageWidth, props.pageHeight),
   );
-  emit("update", props.item.instanceId, { options: next });
-}
-
-function addOption() {
-  if (!props.item) return;
-  const current = props.item.options ?? [];
-  const nextIdx = current.length + 1;
-  emit("update", props.item.instanceId, {
-    options: [...current, { value: `opt_${nextIdx}`, label: `选项 ${nextIdx}` }],
-  });
-}
-
-function removeOption(index: number) {
-  if (!props.item) return;
-  const current = props.item.options ?? [];
-  if (current.length <= 1) return;
-  emit("update", props.item.instanceId, {
-    options: current.filter((_, idx) => idx !== index),
-  });
-}
-
-function updateBorderWidth(raw: string) {
-  if (!props.item) return;
-  const num = Number.parseFloat(raw);
-  if (!Number.isFinite(num)) return;
-  emit("update", props.item.instanceId, { borderWidth: Math.max(0, Math.min(num, 4)) });
-}
-
-function updateBlockText(index: number, patch: Partial<BlockText>) {
-  if (!props.item) return;
-  const next = (props.item.blockTexts ?? []).map((bt, idx) =>
-    idx === index ? { ...bt, ...patch } : { ...bt },
-  );
-  emit("update", props.item.instanceId, { blockTexts: next });
-}
-
-function removeBlockText(index: number) {
-  if (!props.item) return;
-  emit("update", props.item.instanceId, {
-    blockTexts: (props.item.blockTexts ?? []).filter((_, idx) => idx !== index),
-  });
-}
-
-function updateBlockField(index: number, patch: Partial<BlockField>) {
-  if (!props.item) return;
-  const next = (props.item.blockFields ?? []).map((bf, idx) =>
-    idx === index ? { ...bf, ...patch } : { ...bf },
-  );
-  emit("update", props.item.instanceId, { blockFields: next });
-}
-
-function removeBlockField(index: number) {
-  if (!props.item) return;
-  emit("update", props.item.instanceId, {
-    blockFields: (props.item.blockFields ?? []).filter((_, idx) => idx !== index),
-  });
 }
 </script>
 
@@ -146,22 +60,12 @@ function removeBlockField(index: number) {
         <h2 class="text-[14px] font-semibold tracking-[-0.014em] text-foreground">
           {{ item ? "控件属性" : "当前页图层" }}
         </h2>
-        <span
-          v-if="item"
-          :class="[
-            'inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium',
-            CONTROL_KIND_META[item.kind].badgeClass,
-          ]"
-        >
-          {{ CONTROL_KIND_META[item.kind].label }}
-        </span>
+        <ControlKindBadge v-if="item" :kind="item.kind" full size="sm" />
       </div>
     </div>
 
-    <!-- 已选中控件属性面板 -->
     <template v-if="item">
       <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 text-[13px]">
-        <!-- 基本信息 -->
         <section class="space-y-3">
           <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             基础标识
@@ -239,7 +143,6 @@ function removeBlockField(index: number) {
           </div>
         </section>
 
-        <!-- 坐标与尺寸 -->
         <section class="space-y-2.5 border-t border-foreground/[0.06] pt-4">
           <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             位置与尺寸 (PDF pt)
@@ -294,116 +197,12 @@ function removeBlockField(index: number) {
           </div>
         </section>
 
-        <!-- 表格区块专属属性 -->
-        <section
+        <TableBlockInspectorSection
           v-if="item.kind === 'TABLE_BLOCK'"
-          class="space-y-4 border-t border-foreground/[0.06] pt-4"
-        >
-          <div class="space-y-1">
-            <label for="insp-border-w" class="block text-[12px] font-medium text-foreground">
-              外边框线宽 (pt)
-            </label>
-            <input
-              id="insp-border-w"
-              :value="item.borderWidth ?? 0.75"
-              type="number"
-              min="0"
-              max="4"
-              step="0.25"
-              class="h-8 w-full rounded-sm border border-input bg-background px-2.5 text-[12px] tabular-nums focus-visible:outline-2 focus-visible:outline-ring"
-              @change="updateBorderWidth(($event.target as HTMLInputElement).value)"
-            />
-          </div>
+          :item="item"
+          @update="(id, patch) => emit('update', id, patch)"
+        />
 
-          <div class="space-y-2">
-            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              格内静态文字 ({{ item.blockTexts?.length ?? 0 }})
-            </h3>
-            <p v-if="!item.blockTexts?.length" class="text-[12px] text-muted-foreground">
-              当前区块暂无静态文本。
-            </p>
-            <div v-else class="space-y-1.5">
-              <div
-                v-for="(bt, idx) in item.blockTexts"
-                :key="idx"
-                class="flex items-center gap-1.5"
-              >
-                <input
-                  :value="bt.text"
-                  type="text"
-                  aria-label="格内文字内容"
-                  class="h-7 min-w-0 flex-1 rounded-sm border border-input bg-background px-2 text-[12px]"
-                  @input="updateBlockText(idx, { text: ($event.target as HTMLInputElement).value })"
-                />
-                <button
-                  type="button"
-                  class="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                  aria-label="删除此行文字"
-                  @click="removeBlockText(idx)"
-                >
-                  <Trash2 class="size-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="space-y-2">
-            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              格内填报项 ({{ item.blockFields?.length ?? 0 }})
-            </h3>
-            <p v-if="!item.blockFields?.length" class="text-[12px] text-muted-foreground">
-              当前区块暂无交互填报项。
-            </p>
-            <div v-else class="space-y-2">
-              <div
-                v-for="(bf, idx) in item.blockFields"
-                :key="idx"
-                class="space-y-1.5 rounded-sm border border-border bg-background/60 p-2"
-              >
-                <div class="flex items-center justify-between gap-1.5">
-                  <span
-                    :class="[
-                      'inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] font-medium',
-                      CONTROL_KIND_META[bf.kind].badgeClass,
-                    ]"
-                  >
-                    {{ CONTROL_KIND_META[bf.kind].shortLabel }}
-                  </span>
-                  <button
-                    type="button"
-                    class="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    aria-label="删除填报项"
-                    @click="removeBlockField(idx)"
-                  >
-                    <Trash2 class="size-3" />
-                  </button>
-                </div>
-                <input
-                  :value="bf.label"
-                  type="text"
-                  aria-label="填报项标签"
-                  placeholder="显示标签"
-                  class="h-7 w-full rounded-sm border border-input bg-background px-2 text-[12px]"
-                  @input="
-                    updateBlockField(idx, { label: ($event.target as HTMLInputElement).value })
-                  "
-                />
-                <input
-                  :value="bf.name"
-                  type="text"
-                  aria-label="填报项字段名"
-                  placeholder="AcroForm 字段名"
-                  class="h-7 w-full rounded-sm border border-input bg-background px-2 font-mono text-[11px]"
-                  @input="
-                    updateBlockField(idx, { name: ($event.target as HTMLInputElement).value })
-                  "
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 内容、样式与校验 -->
         <section
           v-else-if="item.kind !== 'DIVIDER'"
           class="space-y-3 border-t border-foreground/[0.06] pt-4"
@@ -488,9 +287,9 @@ function removeBlockField(index: number) {
 
           <div class="grid grid-cols-2 gap-2">
             <div class="space-y-1">
-              <label for="insp-font-size" class="block text-[12px] text-muted-foreground"
-                >字号 (pt)</label
-              >
+              <label for="insp-font-size" class="block text-[12px] text-muted-foreground">
+                字号 (pt)
+              </label>
               <input
                 id="insp-font-size"
                 :value="item.fontSize ?? 10.5"
@@ -512,9 +311,9 @@ function removeBlockField(index: number) {
               "
               class="space-y-1"
             >
-              <label for="insp-align" class="block text-[12px] text-muted-foreground"
-                >文本对齐</label
-              >
+              <label for="insp-align" class="block text-[12px] text-muted-foreground">
+                文本对齐
+              </label>
               <select
                 id="insp-align"
                 :value="item.align ?? 'LEFT'"
@@ -532,9 +331,9 @@ function removeBlockField(index: number) {
             </div>
 
             <div v-else-if="item.kind === 'RADIO'" class="space-y-1">
-              <label for="insp-radio-dir" class="block text-[12px] text-muted-foreground"
-                >选项排列</label
-              >
+              <label for="insp-radio-dir" class="block text-[12px] text-muted-foreground">
+                选项排列
+              </label>
               <select
                 id="insp-radio-dir"
                 :value="item.radioDirection ?? 'horizontal'"
@@ -573,9 +372,9 @@ function removeBlockField(index: number) {
             v-if="item.kind === 'TEXT' || item.kind === 'TEXTAREA' || item.kind === 'DATE'"
             class="space-y-1"
           >
-            <label for="insp-max-len" class="block text-[12px] text-muted-foreground"
-              >最大字符数</label
-            >
+            <label for="insp-max-len" class="block text-[12px] text-muted-foreground">
+              最大字符数
+            </label>
             <input
               id="insp-max-len"
               :value="item.maxLength ?? ''"
@@ -618,51 +417,11 @@ function removeBlockField(index: number) {
           </div>
         </section>
 
-        <!-- 选项列表（单选 / 下拉） -->
-        <section v-if="hasOptions" class="space-y-2.5 border-t border-foreground/[0.06] pt-4">
-          <div class="flex items-center justify-between">
-            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              选项配置
-            </h3>
-            <Button type="button" variant="ghost" size="xs" @click="addOption">
-              <Plus class="size-3.5" />
-              添加选项
-            </Button>
-          </div>
-          <div class="space-y-1.5">
-            <div
-              v-for="(opt, idx) in item.options ?? []"
-              :key="idx"
-              class="flex items-center gap-1.5"
-            >
-              <input
-                :value="opt.label"
-                type="text"
-                aria-label="选项显示文字"
-                placeholder="显示名"
-                class="h-7 min-w-0 flex-1 rounded-sm border border-input bg-background px-2 text-[12px]"
-                @input="updateOption(idx, 'label', ($event.target as HTMLInputElement).value)"
-              />
-              <input
-                :value="opt.value"
-                type="text"
-                aria-label="选项导出值"
-                placeholder="导出值"
-                class="h-7 w-20 rounded-sm border border-input bg-background px-2 font-mono text-[11px]"
-                @input="updateOption(idx, 'value', ($event.target as HTMLInputElement).value)"
-              />
-              <button
-                type="button"
-                class="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
-                :disabled="(item.options?.length ?? 0) <= 1"
-                aria-label="删除选项"
-                @click="removeOption(idx)"
-              >
-                <Trash2 class="size-3.5" />
-              </button>
-            </div>
-          </div>
-        </section>
+        <ControlOptionsSection
+          v-if="hasOptions"
+          :item="item"
+          @update="(id, patch) => emit('update', id, patch)"
+        />
       </div>
 
       <div class="shrink-0 space-y-2 border-t border-foreground/[0.06] bg-secondary/60 p-3.5">
@@ -700,59 +459,11 @@ function removeBlockField(index: number) {
       </div>
     </template>
 
-    <!-- 未选中控件时展示本页图层列表 -->
-    <div v-else class="flex min-h-0 flex-1 flex-col">
-      <div
-        v-if="pageItems.length === 0"
-        class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
-      >
-        <Layers class="size-6 text-muted-foreground" />
-        <p class="text-[13px] font-medium text-foreground">画布尚无控件</p>
-        <p class="text-[12px] leading-relaxed text-muted-foreground">
-          从左侧点击或拖拽控件到白纸画布上，即可调整位置、编辑属性并拼装导出为 PDF。
-        </p>
-      </div>
-
-      <ul v-else class="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
-        <li
-          v-for="el in pageItems"
-          :key="el.instanceId"
-          class="flex items-center justify-between gap-2 px-3.5 py-2.5 hover:bg-muted/70"
-        >
-          <button
-            type="button"
-            class="flex min-w-0 flex-1 items-center gap-2 text-left"
-            @click="emit('select', el.instanceId)"
-          >
-            <span
-              :class="[
-                'inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] font-medium',
-                CONTROL_KIND_META[el.kind].badgeClass,
-              ]"
-            >
-              {{ CONTROL_KIND_META[el.kind].shortLabel }}
-            </span>
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-[12px] font-medium text-foreground">
-                {{ el.label || el.name }}
-              </div>
-              <div class="truncate font-mono text-[10px] text-muted-foreground">
-                {{ Math.round(el.x) }},{{ Math.round(el.y) }} · {{ Math.round(el.width) }}×{{
-                  Math.round(el.height)
-                }}
-              </div>
-            </div>
-          </button>
-          <button
-            type="button"
-            class="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-            aria-label="删除此控件"
-            @click="emit('remove', el.instanceId)"
-          >
-            <Trash2 class="size-3.5" />
-          </button>
-        </li>
-      </ul>
-    </div>
+    <PageLayerList
+      v-else
+      :items="pageItems"
+      @select="emit('select', $event)"
+      @remove="emit('remove', $event)"
+    />
   </aside>
 </template>
