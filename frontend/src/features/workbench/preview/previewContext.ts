@@ -14,7 +14,7 @@ export interface PreviewOverlayContext {
   picking: Ref<boolean>;
   firstCorner: Ref<{ pageNumber: number; coords: readonly [number, number] } | undefined>;
   showGuides: Ref<boolean>;
-  railResizeVersion: Ref<number>;
+  railWidth: Ref<number | undefined>;
   pinGuidesEnabled: Ref<boolean>;
   onSelectField: (name: string) => void;
   onStreamHover: (event: (StreamHighlight & { eventIndex: number }) | undefined) => void;

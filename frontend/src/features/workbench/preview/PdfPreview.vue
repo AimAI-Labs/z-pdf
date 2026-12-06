@@ -84,7 +84,7 @@ const resolvedPageCount = computed(() => pdfDocument.value?.numPages ?? props.pa
 
 const {
   width,
-  railResizeVersion,
+  railWidth,
   zoom,
   setPageSlot,
   isPageVisible,
@@ -171,7 +171,7 @@ provide(PREVIEW_OVERLAY_KEY, {
   picking,
   firstCorner,
   showGuides,
-  railResizeVersion,
+  railWidth,
   pinGuidesEnabled,
   onSelectField: (name) => emit("field", name),
   onStreamHover: (event) => emit("stream-hover", event),

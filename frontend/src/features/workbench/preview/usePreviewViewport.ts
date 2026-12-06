@@ -13,7 +13,7 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
   const { scrollArea, pageNumber, resolvedPageCount, onPageEmit } = options;
   const containerVisible = ref(false);
   const width = ref(0);
-  const railResizeVersion = ref(0);
+  const railWidth = ref<number>();
   const zoom = ref(1);
 
   const {
@@ -32,13 +32,12 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
   let railTransitionUntil = 0;
 
   function markRailTransition() {
-    if (
+    railTransitionUntil =
       typeof window !== "undefined" &&
       window.matchMedia("(width > 960px)").matches &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      railTransitionUntil = performance.now() + 290;
-    }
+        ? performance.now() + 290
+        : 0;
   }
 
   function isPageVisible(targetPage: number): boolean {
@@ -117,14 +116,16 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
           resizeTimer = 0;
         }
         if (width.value === 0 || nextWidth === 0) {
+          railWidth.value = undefined;
           width.value = nextWidth;
           return;
         }
         const remaining = railTransitionUntil - performance.now();
+        if (remaining > 0) railWidth.value = nextWidth;
         const delay = remaining > 0 ? remaining : 80;
         resizeTimer = window.setTimeout(() => {
           resizeTimer = 0;
-          if (remaining > 0 && width.value !== nextWidth) railResizeVersion.value += 1;
+          if (railWidth.value !== undefined) railWidth.value = nextWidth;
           width.value = nextWidth;
         }, delay);
       });
@@ -196,7 +197,7 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
 
   return {
     width,
-    railResizeVersion,
+    railWidth,
     zoom,
     setPageSlot,
     isPageVisible,

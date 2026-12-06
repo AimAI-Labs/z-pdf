@@ -34,7 +34,6 @@ const emit = defineEmits<{
 
 const overlay = inject(PREVIEW_OVERLAY_KEY)!;
 
-const frame = useTemplateRef<HTMLElement>("frame");
 const paper = useTemplateRef<HTMLElement>("paper");
 const cursor = shallowRef<{ x: number; y: number; px: number; py: number }>();
 const pinnedPoint = shallowRef<{ x: number; y: number }>();
@@ -48,15 +47,14 @@ function clearStreamHover() {
   }
 }
 
-const { viewport, pageReady, renderError, getXfaFieldInfo } = usePdfPageRenderer({
+const { viewport, railScale, pageReady, renderError, getXfaFieldInfo } = usePdfPageRenderer({
   pdfDocument: toRef(props, "pdfDocument"),
   pageNumber: toRef(props, "pageNumber"),
   zoom: toRef(props, "zoom"),
   availableWidth: toRef(props, "availableWidth"),
   visible: toRef(props, "visible"),
   showGuides: overlay.showGuides,
-  railResizeVersion: overlay.railResizeVersion,
-  frame,
+  railWidth: overlay.railWidth,
   paper,
   onViewport: (payload) => emit("viewport", payload),
   onBeforeRender: () => {
@@ -224,13 +222,13 @@ function handlePageClick(event: MouseEvent) {
       第 {{ pageNumber }} 页：{{ renderError }}
     </p>
     <div
-      ref="frame"
       class="preview-frame"
       :style="{
+        zoom: railScale,
         '--page-w': boxSize.width + 'px',
         '--page-h': boxSize.height + 'px',
-        '--guide-w': (overlay.showGuides.value ? GUIDE_GUTTER : 0) + 'px',
-        '--guide-h': overlay.showGuides.value ? '20px' : '0px',
+        '--guide-w': (overlay.showGuides.value ? GUIDE_GUTTER : 0) / railScale + 'px',
+        '--guide-h': (overlay.showGuides.value ? 20 : 0) / railScale + 'px',
       }"
       @mousemove="trackCursor"
       @mouseleave="handleFrameMouseLeave"
@@ -312,8 +310,6 @@ function handlePageClick(event: MouseEvent) {
 }
 .preview-frame {
   display: grid;
-  scale: 1;
-  transform-origin: center var(--guide-h);
   grid-template-columns: var(--guide-w) var(--page-w) var(--guide-w);
   grid-template-rows: var(--guide-h) var(--page-h) var(--guide-h);
   width: max-content;

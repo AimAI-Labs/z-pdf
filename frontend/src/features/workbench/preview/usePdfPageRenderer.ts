@@ -1,4 +1,4 @@
-import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
 import {
   loadPdfModule,
   releaseCanvas,
@@ -9,6 +9,8 @@ import {
 import { collectXfaPageFieldMap, type XfaCanvasFieldInfo } from "../xfaLocate";
 import { GUIDE_GUTTER } from "./pdfCoords";
 
+const MAX_PAGE_DIMENSION = 6400;
+
 export interface UsePdfPageRendererOptions {
   pdfDocument: Ref<PdfDocument>;
   pageNumber: Ref<number>;
@@ -16,8 +18,7 @@ export interface UsePdfPageRendererOptions {
   availableWidth: Ref<number>;
   visible: Ref<boolean>;
   showGuides: Ref<boolean>;
-  railResizeVersion: Ref<number>;
-  frame: Ref<HTMLElement | null>;
+  railWidth: Ref<number | undefined>;
   paper: Ref<HTMLElement | null>;
   onViewport: (payload: {
     pageNumber: number;
@@ -33,33 +34,27 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
   const renderError = ref("");
   let xfaFieldMap = new Map<string, XfaCanvasFieldInfo>();
   let displayedCanvas: HTMLCanvasElement | undefined;
-  let resizeAnimation: Animation | undefined;
+  let renderedZoom = 1;
 
-  function replacePage(target: HTMLElement, layers: HTMLElement[] = [], nextWidth?: number) {
-    const frame = options.frame.value;
-    const animate =
-      frame && nextWidth && window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
-    const previousWidth = animate ? target.getBoundingClientRect().width : 0;
-    resizeAnimation?.cancel();
-    resizeAnimation = undefined;
+  // 缩图栏改变布局时先缩放已完成的页面，只在宽度稳定后重新绘制 PDF。
+  const railScale = computed(() => {
+    const liveWidth = options.railWidth.value;
+    if (liveWidth === undefined) return 1;
+    const gutters = options.showGuides.value ? GUIDE_GUTTER * 2 : 0;
+    const usableWidth = Math.max(1, liveWidth - gutters);
+    const view = viewport.value;
+    if (!view) return usableWidth / Math.max(1, options.availableWidth.value - gutters);
+    const maxWidth = (MAX_PAGE_DIMENSION * view.width) / Math.max(view.width, view.height);
+    return Math.min(usableWidth * renderedZoom, maxWidth) / view.width;
+  });
+
+  function replacePage(target: HTMLElement, ...layers: HTMLElement[]) {
     target.replaceChildren(...layers);
     if (displayedCanvas) releaseCanvas(displayedCanvas);
     displayedCanvas = undefined;
-
-    if (frame && nextWidth && previousWidth > 0 && Math.abs(previousWidth - nextWidth) > 0.5) {
-      // 页面与标尺、章位叠层一起缩放，沿用换图前的可见宽度。
-      resizeAnimation = frame.animate(
-        [{ scale: String(previousWidth / nextWidth) }, { scale: "1" }],
-        {
-          duration: 200,
-          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-        },
-      );
-    }
   }
 
   onBeforeUnmount(() => {
-    resizeAnimation?.cancel();
     if (displayedCanvas) releaseCanvas(displayedCanvas);
     displayedCanvas = undefined;
   });
@@ -73,11 +68,10 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
       options.paper,
       options.visible,
       options.showGuides,
-      options.railResizeVersion,
     ],
     (
-      [document, pageNumber, magnification, availableWidth, target, visible, guides, railVersion],
-      [prevDoc, prevPage, prevZoom, prevWidth, previousTarget, , prevGuides, prevRailVersion],
+      [document, pageNumber, magnification, availableWidth, target, visible, guides],
+      [prevDoc, prevPage, prevZoom, prevWidth, previousTarget, , prevGuides],
       onCleanup,
     ) => {
       renderError.value = "";
@@ -102,7 +96,6 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
       }
       if (pageNumber < 1 || pageNumber > document.numPages) return;
       options.onViewport({ pageNumber, viewport: viewport.value, ready: false });
-      const previousViewport = viewport.value;
 
       let cancelled = false;
       let cancelRender: (() => void) | undefined;
@@ -125,7 +118,9 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           const initial = page.getViewport({ scale: 1 });
           const maxDimension = Math.max(initial.width, initial.height);
           const scale = (usableWidth / initial.width) * magnification;
-          const view = page.getViewport({ scale: Math.min(scale, 6400 / maxDimension) });
+          const view = page.getViewport({
+            scale: Math.min(scale, MAX_PAGE_DIMENSION / maxDimension),
+          });
           if (
             !Number.isFinite(view.width) ||
             !Number.isFinite(view.height) ||
@@ -134,12 +129,6 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           ) {
             throw new Error("Invalid page size");
           }
-          const animatedWidth =
-            railVersion !== prevRailVersion &&
-            previousViewport &&
-            view.width !== previousViewport.width
-              ? view.width
-              : undefined;
 
           if (document.isPureXfa) {
             const xfaHtml = await page.getXfa();
@@ -154,7 +143,8 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
             fields.append(layer);
             pdf.XfaLayer.render({ div: layer, xfaHtml, viewport: view.clone({ dontFlip: true }) });
             xfaFieldMap = collectXfaPageFieldMap(xfaHtml);
-            replacePage(target, [fields], animatedWidth);
+            replacePage(target, fields);
+            renderedZoom = magnification;
             viewport.value = view;
             pageReady.value = true;
             options.onViewport({ pageNumber, viewport: view, ready: true });
@@ -185,9 +175,10 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           cancelRender = undefined;
           if (cancelled) return;
           // 保留旧画布，等新画布完成后一次替换，避免调整宽度时闪白。
-          replacePage(target, [canvas, text], animatedWidth);
+          replacePage(target, canvas, text);
           displayedCanvas = canvas;
           published = true;
+          renderedZoom = magnification;
           viewport.value = view;
           pageReady.value = true;
           options.onViewport({ pageNumber, viewport: view, ready: true });
@@ -231,6 +222,7 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
 
   return {
     viewport,
+    railScale,
     pageReady,
     renderError,
     getXfaFieldInfo,
