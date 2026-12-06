@@ -1,0 +1,55 @@
+services:
+  zpdf:
+    image: zpdf:${ZPDF_VERSION:-latest}
+    container_name: zpdf
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        ZPDF_BUILD_REVISION: ${ZPDF_BUILD_REVISION:-unrecorded}
+        # 1panel-network 默认为 172.18 网段，具体网络具体分析；构建期需走代理时在 .env 中配置
+        http_proxy: ${HTTP_PROXY:-}
+        https_proxy: ${HTTPS_PROXY:-}
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        no_proxy: ${NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
+        NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
+    restart: on-failure:3
+    stop_grace_period: 40s
+    deploy:
+      resources:
+        limits:
+          # 适配 2 GB 服务器与 <= 5 MiB 常规 PDF 默认 512M；高并发或接近 25 MiB 大文件可在 .env 调至 768M+
+          memory: ${ZPDF_MEMORY_LIMIT:-512M}
+          # cpus: '1.0'
+    ports:
+      # 默认仅绑定宿主机回环；若 1Panel OpenResty 同属 1panel-network 直连且无需本机探活，可注释此项
+      - "127.0.0.1:${ZPDF_PORT:-8080}:8080"
+    volumes:
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+      # 可选：按需只读挂载中文字体或验签信任根证书（严禁挂载业务 PDF 持久化目录）
+      # - /opt/zpdf/fonts/NotoSansSC-Regular.ttf:/app/fonts/NotoSansSC-Regular.ttf:ro
+    tmpfs:
+      # 请求级临时工作区，容器重启自动清空；按需占用且需大于默认 128 MiB 最小剩余空间检查阈值
+      - /tmp:size=256m,mode=1777
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: 8080
+      APP_CACHE_ENABLED: "${APP_CACHE_ENABLED:-false}"
+      # 小内存容器推荐 SerialGC 与 50% 堆比例；高配/大文件服务器可在 .env 改回 -XX:+UseG1GC -XX:MaxRAMPercentage=65.0
+      JAVA_TOOL_OPTIONS: "${JAVA_TOOL_OPTIONS:--XX:+UseSerialGC -XX:MaxRAMPercentage=50.0 -Xss256k}"
+      # 1panel-network 默认为 172.18 网段，具体网络具体分析；运行期不需要代理时在 .env 留空即可
+      http_proxy: ${HTTP_PROXY:-}
+      https_proxy: ${HTTPS_PROXY:-}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      no_proxy: ${NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
+    networks:
+      - 1panel-network
+
+networks:
+  1panel-network:
+    external: true

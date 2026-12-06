@@ -24,6 +24,9 @@ backend/src/main/resources/static/index.html
 backend/src/main/resources/application-local.*
 .env
 .env.*
+Dockerfile
+docker-compose.yml
+compose.yaml
 deploy/app.env
 mise.local.toml
 REQ.md

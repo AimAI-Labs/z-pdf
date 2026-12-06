@@ -16,6 +16,7 @@ backend/src/main/resources/static/index.html
 # Local runtime & secrets
 .env
 .env.*
+!.env.example
 mise.local.toml
 deploy/app.env
 backend/src/main/resources/application-local.yml
