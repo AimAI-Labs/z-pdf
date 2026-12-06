@@ -51,6 +51,8 @@ app:
     max-total-bytes: ${APP_CACHE_MAX_TOTAL_BYTES:536870912}
   pdf:
     font-path: ${APP_PDF_FONT_PATH:}
+  desktop:
+    open-browser: ${APP_OPEN_BROWSER:false}
   features:
     signing-enabled: ${APP_SIGNING_ENABLED:false}
     write-enabled: ${APP_WRITE_ENABLED:true}

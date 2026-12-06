@@ -36,6 +36,9 @@ backend/data/
 REQ.md
 
 
+# Windows / Release packages
+dist/
+
 # skills
 .agents/
 .claude/
