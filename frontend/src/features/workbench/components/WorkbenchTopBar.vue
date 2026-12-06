@@ -1,0 +1,120 @@
+<script setup lang="ts">
+import { ArrowLeftRight, Download, FileSearch, LayoutGrid, RotateCcw, Upload } from "@lucide/vue";
+import { RouterLink } from "vue-router";
+import AppTopBar from "@/components/shared/AppTopBar.vue";
+import StatusBadge from "@/components/ui/StatusBadge.vue";
+import { Button } from "@/components/ui/button";
+import { formatBytes } from "@/lib/format";
+import type { Health } from "../api";
+import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
+
+defineProps<{
+  snapshot?: PdfSnapshot;
+  health?: Health;
+  base64Open: boolean;
+  busy: boolean;
+  inspecting: boolean;
+  canRestoreOriginal: boolean;
+}>();
+
+const emit = defineEmits<{
+  "toggle-base64": [];
+  "pick-file": [];
+  inspect: [];
+  restore: [];
+  download: [];
+}>();
+</script>
+
+<template>
+  <AppTopBar v-if="snapshot">
+    <template #left>
+      <h2 class="text-[16px] font-semibold tracking-[-0.018em] text-foreground break-words">
+        {{ snapshot.filename }}
+      </h2>
+      <StatusBadge v-if="snapshot.kind === 'SIGNED'" tone="ok">已验签</StatusBadge>
+      <StatusBadge v-else-if="snapshot.kind === 'MOCK_STAMPED'" tone="ok"> 已模拟盖章 </StatusBadge>
+      <StatusBadge v-else-if="snapshot.inspected?.hasSignature" tone="warn">检测到签名</StatusBadge>
+      <StatusBadge v-else-if="snapshot.kind === 'EDITED'" tone="ok">已编辑</StatusBadge>
+      <StatusBadge v-else-if="snapshot.kind === 'LOCAL_PREVIEW'" tone="ok">
+        仅本地预览
+      </StatusBadge>
+      <StatusBadge v-else>本地原件</StatusBadge>
+      <small class="text-[12px] tabular-nums text-muted-foreground">
+        {{ snapshot.inspected ? `${snapshot.inspected.format} · ` : "" }}
+        {{ snapshot.pageCount ? `${snapshot.pageCount} 页 · ` : "" }}
+        {{ formatBytes(snapshot.bytes.byteLength) }}
+      </small>
+    </template>
+
+    <template #right>
+      <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn">只读模式</StatusBadge>
+      <Button as-child variant="outline" size="sm">
+        <RouterLink :to="{ name: 'composer' }">
+          <LayoutGrid class="size-3.5" />
+          表单拼装器
+        </RouterLink>
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        :class="base64Open ? 'border-primary text-primary' : ''"
+        :aria-expanded="base64Open"
+        aria-controls="base64-drawer"
+        @click="emit('toggle-base64')"
+      >
+        <ArrowLeftRight class="size-3.5" />
+        PDF ⇄ Base64
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        :disabled="busy || inspecting"
+        @click="emit('pick-file')"
+      >
+        <Upload class="size-3.5" />
+        打开其他 PDF
+      </Button>
+      <Button
+        v-if="!snapshot.inspected"
+        type="button"
+        variant="secondary"
+        size="sm"
+        :disabled="busy || inspecting"
+        @click="emit('inspect')"
+      >
+        <FileSearch class="size-3.5" />
+        {{ inspecting ? "正在解析…" : "解析字段与签章" }}
+      </Button>
+      <Button
+        v-if="canRestoreOriginal"
+        type="button"
+        variant="outline"
+        size="sm"
+        :disabled="busy || inspecting"
+        @click="emit('restore')"
+      >
+        <RotateCcw class="size-3.5" />
+        恢复原件
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        :disabled="busy || inspecting"
+        @click="emit('download')"
+      >
+        <Download class="size-3.5" />
+        下载当前 PDF
+      </Button>
+    </template>
+  </AppTopBar>
+
+  <AppTopBar v-else>
+    <template #left>
+      <span class="text-[13px] font-semibold tracking-[-0.01em] text-foreground">ZPDF 工作台</span>
+    </template>
+  </AppTopBar>
+</template>

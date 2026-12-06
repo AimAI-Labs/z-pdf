@@ -1,0 +1,292 @@
+<script setup lang="ts">
+import { ArrowLeftRight, Code2, FileSearch, SlidersHorizontal, Stamp } from "@lucide/vue";
+import { useTemplateRef } from "vue";
+import InfoNotice from "@/components/ui/InfoNotice.vue";
+import StatusBadge from "@/components/ui/StatusBadge.vue";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import FieldEditor from "../FieldEditor.vue";
+import type {
+  BinaryPdfResult,
+  FieldValue,
+  Health,
+  MockStampResult,
+  PdfStreamResult,
+  PdfXfaResult,
+  SignaturePlacement,
+  StreamHighlight,
+  XfaBindingChange,
+  XfaEntry,
+  XfaTemplateField,
+} from "../api";
+import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "../composables/useResizableSidebar";
+import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
+import SigningPanel from "../signing/SigningPanel.vue";
+import StreamInspector from "../stream/StreamInspector.vue";
+import XfaInspector from "../xfa/XfaInspector.vue";
+
+defineProps<{
+  snapshot: PdfSnapshot;
+  health?: Health;
+  tab: string;
+  page: number;
+  busy: boolean;
+  inspecting: boolean;
+  dirty: boolean;
+  isXfaDocument: boolean;
+  dynamicXfa: boolean;
+  canMockStamp: boolean;
+  canPickPlacement: boolean;
+  signaturePlacement?: SignaturePlacement;
+  sidebarWidth: number;
+  resizingSidebar: boolean;
+  // AcroForm
+  draft: ReadonlyMap<string, FieldValue>;
+  activeField: string | null;
+  fieldErrors: ReadonlyMap<string, string>;
+  // XFA
+  currentXfa?: PdfXfaResult;
+  xfaLoading: boolean;
+  xfaError: string;
+  canEditXfaTemplate: boolean;
+  xfaEditDisabledReason: string;
+  xfaBindingDraft: ReadonlyMap<string, XfaBindingChange>;
+  selectedTemplateNodePath: string | null;
+  locatingXfaPath?: string;
+  locatedXfa?: { path: string; page: number };
+  // Stream
+  currentStream?: PdfStreamResult;
+  streamLoading: boolean;
+  streamError: string;
+  activeStreamKey: string | null;
+  hoveredStreamKey: string | null;
+  streamRevealToken: number;
+  streamKeyword: string;
+}>();
+
+const emit = defineEmits<{
+  "update:tab": [tab: string];
+  "update:page": [page: number];
+  "update:busy": [busy: boolean];
+  "update:stream-keyword": [keyword: string];
+  "sidebar-pointerdown": [event: PointerEvent];
+  "sidebar-pointermove": [event: PointerEvent];
+  "sidebar-pointerup": [event: PointerEvent];
+  "sidebar-dblclick": [];
+  "sidebar-keydown": [event: KeyboardEvent];
+  inspect: [];
+  "open-base64": [];
+  // AcroForm
+  "field-change": [name: string, value: FieldValue];
+  "field-locate": [name: string, page: number];
+  "field-save": [];
+  // XFA
+  "xfa-retry": [];
+  "xfa-locate": [XfaEntry];
+  "xfa-locate-template": [XfaTemplateField];
+  "xfa-select-template": [nodePath: string | null];
+  "xfa-update-binding": [nodePath: string, change: XfaBindingChange | undefined];
+  "xfa-reset-bindings": [];
+  "xfa-apply-bindings": [exportAfter: boolean];
+  // Signing
+  signed: [BinaryPdfResult];
+  "mock-stamped": [MockStampResult];
+  // Stream
+  "stream-retry": [];
+  "stream-select": [payload: StreamHighlight & { eventIndex: number }];
+  "stream-hover": [payload: (StreamHighlight & { eventIndex: number }) | undefined];
+}>();
+
+const fieldEditor = useTemplateRef<InstanceType<typeof FieldEditor>>("fieldEditor");
+
+function focusField(index: number): void {
+  fieldEditor.value?.focusField(index);
+}
+
+defineExpose({ focusField });
+</script>
+
+<template>
+  <div class="details relative flex min-h-0 min-w-0 flex-col border-l border-border bg-card">
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="调整右侧栏宽度"
+      :aria-valuenow="sidebarWidth"
+      :aria-valuemin="MIN_SIDEBAR_WIDTH"
+      :aria-valuemax="MAX_SIDEBAR_WIDTH"
+      tabindex="0"
+      class="group/sidebar-resize absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize touch-none bg-transparent outline-none max-[960px]:hidden"
+      @pointerdown="emit('sidebar-pointerdown', $event)"
+      @pointermove="emit('sidebar-pointermove', $event)"
+      @pointerup="emit('sidebar-pointerup', $event)"
+      @pointercancel="emit('sidebar-pointerup', $event)"
+      @dblclick="emit('sidebar-dblclick')"
+      @keydown="emit('sidebar-keydown', $event)"
+    >
+      <span
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 transition-colors duration-150 group-hover/sidebar-resize:bg-foreground/25 group-focus-visible/sidebar-resize:bg-foreground/35"
+        :class="resizingSidebar ? 'bg-foreground/40' : 'bg-transparent'"
+      />
+    </div>
+
+    <Tabs
+      v-if="snapshot.inspected"
+      :model-value="tab"
+      activation-mode="manual"
+      :unmount-on-hide="false"
+      class="flex min-h-0 min-w-0 flex-1 flex-col"
+      @update:model-value="emit('update:tab', String($event))"
+    >
+      <div class="shrink-0 border-b border-foreground/[0.06] bg-card px-3.5 py-2.5">
+        <TabsList aria-label="文档详情">
+          <TabsTrigger value="fields" class="gap-1 px-2 text-[12px]">
+            <SlidersHorizontal class="size-3.5" />
+            字段
+          </TabsTrigger>
+          <TabsTrigger value="signing" class="gap-1 px-2 text-[12px]">
+            <Stamp class="size-3.5" />
+            签章与验签
+          </TabsTrigger>
+          <TabsTrigger value="stream" class="gap-1 px-2 text-[12px]">
+            <Code2 class="size-3.5" />
+            数据流
+          </TabsTrigger>
+        </TabsList>
+      </div>
+      <TabsContent value="fields" class="detail-panel p-4">
+        <XfaInspector
+          v-if="isXfaDocument"
+          :xfa="currentXfa"
+          :loading="xfaLoading"
+          :error="xfaError"
+          :filename="snapshot.filename"
+          :active="tab === 'fields'"
+          :dynamic-xfa="dynamicXfa"
+          :can-edit-template="canEditXfaTemplate"
+          :edit-disabled-reason="xfaEditDisabledReason"
+          :busy="busy || inspecting"
+          :binding-draft="xfaBindingDraft"
+          :selected-template-node-path="selectedTemplateNodePath"
+          :locating-path="locatingXfaPath"
+          :located-field="locatedXfa"
+          @retry="emit('xfa-retry')"
+          @locate="emit('xfa-locate', $event)"
+          @locate-template="emit('xfa-locate-template', $event)"
+          @select-template="emit('xfa-select-template', $event)"
+          @update-binding="(path, change) => emit('xfa-update-binding', path, change)"
+          @reset-bindings="emit('xfa-reset-bindings')"
+          @apply-bindings="emit('xfa-apply-bindings', $event)"
+        />
+        <FieldEditor
+          v-else
+          ref="fieldEditor"
+          :view="snapshot.inspected"
+          :draft="draft"
+          :active="activeField"
+          :errors="fieldErrors"
+          :busy="busy || inspecting"
+          @change="(name, value) => emit('field-change', name, value)"
+          @locate="(name, targetPage) => emit('field-locate', name, targetPage)"
+          @save="emit('field-save')"
+        />
+      </TabsContent>
+      <TabsContent value="signing" class="detail-panel p-4">
+        <SigningPanel
+          :snapshot-key="snapshot.key"
+          :cache-key="snapshot.cacheKey"
+          :bytes="snapshot.bytes"
+          :filename="snapshot.filename"
+          :inspected="snapshot.inspected"
+          :signed-by-workbench="snapshot.kind === 'SIGNED'"
+          :mock-stamped-by-workbench="snapshot.kind === 'MOCK_STAMPED'"
+          :enabled="health?.features.signingEnabled === true"
+          :write-enabled="health?.features.writeEnabled === true"
+          :can-mock-stamp="canMockStamp"
+          :blocked="busy || inspecting"
+          :unsaved="dirty"
+          :placement="canPickPlacement ? signaturePlacement : undefined"
+          @submitting="emit('update:busy', $event)"
+          @signed="emit('signed', $event)"
+          @mock-stamped="emit('mock-stamped', $event)"
+        />
+      </TabsContent>
+      <TabsContent
+        value="stream"
+        class="min-h-0 flex-1 flex-col p-4 data-[state=active]:flex max-[960px]:h-[max(26rem,70dvh)] max-[960px]:flex-none"
+      >
+        <InfoNotice
+          v-if="dynamicXfa"
+          tone="info"
+          title="动态 XFA 页面"
+          description="页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。"
+        />
+        <StreamInspector
+          v-else
+          :stream="currentStream"
+          :loading="streamLoading"
+          :error="streamError"
+          :page-number="page"
+          :selected-key="activeStreamKey"
+          :hovered-key="hoveredStreamKey"
+          :reveal-token="streamRevealToken"
+          :keyword="streamKeyword"
+          :active="tab === 'stream'"
+          @update:keyword="emit('update:stream-keyword', $event)"
+          @retry="emit('stream-retry')"
+          @select="emit('stream-select', $event)"
+          @hover="emit('stream-hover', $event)"
+          @jump-page="emit('update:page', $event)"
+        />
+      </TabsContent>
+    </Tabs>
+
+    <div v-else class="flex min-h-0 min-w-0 flex-1 flex-col items-start justify-center gap-3.5 p-7">
+      <StatusBadge tone="ok">仅本地预览</StatusBadge>
+      <h3 class="text-[17px] font-semibold tracking-[-0.018em] text-foreground">
+        尚未上传服务端解析
+      </h3>
+      <p class="text-[14px] leading-relaxed tracking-[-0.012em] text-muted-foreground">
+        当前 PDF 仅在浏览器内存中离线渲染。如需识别 AcroForm
+        字段、修改表单值或执行签章与验签，请按需触发解析。
+      </p>
+      <div class="flex flex-wrap items-center gap-2.5 pt-1">
+        <Button
+          type="button"
+          variant="default"
+          size="sm"
+          :disabled="busy || inspecting"
+          @click="emit('inspect')"
+        >
+          <FileSearch class="size-3.5" />
+          {{ inspecting ? "正在解析…" : "解析字段与签章" }}
+        </Button>
+        <Button type="button" variant="outline" size="sm" @click="emit('open-base64')">
+          <ArrowLeftRight class="size-3.5" />
+          打开 PDF ⇄ Base64
+        </Button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.detail-panel {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+@media (max-width: 960px) {
+  .details {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+  .detail-panel {
+    max-height: 70dvh;
+  }
+}
+</style>

@@ -34,7 +34,7 @@ const drawerBody = useTemplateRef<HTMLDivElement>("drawerBody");
         type="button"
         size="xs"
         variant="outline"
-        class="shrink-0"
+        :class="drawerOnly ? 'shrink-0' : 'shrink-0 self-end'"
         :aria-label="`展开查看${title}`"
       >
         <PanelRightOpen class="size-3.5" />

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { MapPin, Save } from "@lucide/vue";
-import { computed } from "vue";
+import { computed, useTemplateRef } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,9 +16,9 @@ const EMPTY_OPTION = "__zpdf_empty__";
 
 const props = defineProps<{
   view: Pick<InspectResult, "editable" | "reason" | "fields" | "warnings">;
-  draft: Map<string, FieldValue>;
+  draft: ReadonlyMap<string, FieldValue>;
   active: string | null;
-  errors: Map<string, string>;
+  errors: ReadonlyMap<string, string>;
   busy: boolean;
 }>();
 const emit = defineEmits<{
@@ -35,7 +35,21 @@ const reasons: Record<string, string> = {
   NO_SUPPORTED_FIELDS: "这个表单没有可编辑字段。",
 };
 
+const formRef = useTemplateRef<HTMLFormElement>("formRef");
 const canSave = computed(() => props.view.editable && props.draft.size > 0 && !props.busy);
+
+function uniqueWidgetPages(field: Field): number[] {
+  return [...new Set(field.widgets.map((widget) => widget.pageIndex + 1))];
+}
+
+function focusField(index: number): void {
+  const card = formRef.value?.querySelector<HTMLElement>(`#pdf-field-${index}`);
+  const input = formRef.value?.querySelector<HTMLElement>(`#pdf-input-${index}`);
+  card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  (input ?? card)?.focus({ preventScroll: true });
+}
+
+defineExpose({ focusField });
 
 function stringValue(field: Field) {
   const value = props.draft.get(field.fullName) ?? field.value;
@@ -60,7 +74,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
 </script>
 
 <template>
-  <form class="min-w-0 space-y-3" @submit.prevent="emit('save')">
+  <form ref="formRef" class="min-w-0 space-y-3" @submit.prevent="emit('save')">
     <div
       v-if="draft.size || view.editable"
       class="flex flex-wrap items-center justify-between gap-2 pb-1"
@@ -229,7 +243,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
 
           <div v-if="field.widgets.length" class="mt-2.5 flex flex-wrap gap-1.5">
             <Button
-              v-for="page in [...new Set(field.widgets.map((widget) => widget.pageIndex + 1))]"
+              v-for="page in uniqueWidgetPages(field)"
               :key="page"
               type="button"
               variant="secondary"

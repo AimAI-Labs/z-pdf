@@ -1,0 +1,243 @@
+import { computed, onBeforeUnmount, ref, shallowRef, type Ref } from "vue";
+import { toast } from "@/components/ui/toast";
+import { triggerPdfDownload } from "@/lib/download";
+import { errorText, inspectPdf, type BinaryPdfResult, type InspectResult } from "../api";
+
+export type SnapshotKind = "LOCAL_PREVIEW" | "ORIGINAL" | "EDITED" | "SIGNED" | "MOCK_STAMPED";
+
+export interface PdfSnapshot {
+  key: string;
+  cacheKey?: string;
+  filename: string;
+  bytes: Uint8Array;
+  pageCount?: number;
+  dynamicXfa?: boolean;
+  inspected?: InspectResult;
+  kind: SnapshotKind;
+}
+
+export const MAX_PDF_BYTES = 25 * 1024 * 1024;
+
+export interface UseWorkbenchSnapshotOptions {
+  page: Ref<number>;
+  tab: Ref<string>;
+  lifetimeSignal: AbortSignal;
+  onResetEditingState: () => void;
+  onCloseBase64: () => void;
+  askDiscard: (title: string, description: string, accept: () => void) => void;
+}
+
+export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
+  const originalSnapshot = shallowRef<PdfSnapshot>();
+  const currentSnapshot = shallowRef<PdfSnapshot>();
+  const busy = ref(false);
+  const inspecting = ref(false);
+
+  let snapshotSeq = 0;
+  let inspectRequest: AbortController | undefined;
+
+  const inspected = computed(() => currentSnapshot.value?.inspected);
+  const dynamicXfa = computed(() => currentSnapshot.value?.dynamicXfa === true);
+  const isXfaDocument = computed(
+    () => inspected.value?.format === "XFA" || inspected.value?.format === "HYBRID_XFA",
+  );
+  const canRestoreOriginal = computed(
+    () =>
+      Boolean(originalSnapshot.value) &&
+      Boolean(currentSnapshot.value) &&
+      currentSnapshot.value?.key !== originalSnapshot.value?.key,
+  );
+
+  function nextSnapshotKey(tag: string): string {
+    snapshotSeq += 1;
+    return `${snapshotSeq}-${tag}`;
+  }
+
+  function abortInspect(): void {
+    inspectRequest?.abort();
+    inspectRequest = undefined;
+  }
+
+  async function openLocalFile(file: File): Promise<void> {
+    if (busy.value || inspecting.value) return;
+    if (file.size === 0) {
+      toast.error("请选择有效的 PDF 文件。");
+      return;
+    }
+    if (file.size > MAX_PDF_BYTES) {
+      toast.error("文件超过 25 MiB 上限。");
+      return;
+    }
+
+    abortInspect();
+    const request = new AbortController();
+    inspectRequest = request;
+    inspecting.value = true;
+
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (request.signal.aborted) return;
+      const result = await inspectPdf(bytes, file.name, request.signal);
+      if (request.signal.aborted) return;
+      const snapshot: PdfSnapshot = {
+        key: nextSnapshotKey(result.sha256),
+        cacheKey: result.cached ? result.sha256 : undefined,
+        filename: result.name || file.name,
+        bytes,
+        pageCount: result.pageCount,
+        inspected: result,
+        kind: "ORIGINAL",
+      };
+      originalSnapshot.value = snapshot;
+      currentSnapshot.value = snapshot;
+      options.onResetEditingState();
+      options.page.value = 1;
+      options.tab.value = "fields";
+      toast.success(
+        result.cached
+          ? "PDF 已载入并完成解析（已加入服务端临时缓存，按配置定时清理）。"
+          : "PDF 已在本地载入并完成解析（服务端不保存文件）。",
+      );
+    } catch (failure) {
+      if (!request.signal.aborted) {
+        toast.error(errorText(failure));
+      }
+    } finally {
+      if (!request.signal.aborted) {
+        inspecting.value = false;
+      }
+    }
+  }
+
+  function loadLocalPreview(payload: { bytes: Uint8Array; filename: string }): void {
+    abortInspect();
+    inspecting.value = false;
+    originalSnapshot.value = undefined;
+    currentSnapshot.value = {
+      key: nextSnapshotKey("local"),
+      filename: payload.filename,
+      bytes: payload.bytes,
+      kind: "LOCAL_PREVIEW",
+    };
+    options.onResetEditingState();
+    options.page.value = 1;
+    options.tab.value = "fields";
+  }
+
+  function handlePreviewLoaded(snapshotKey: string, pageCount: number, dynamic: boolean): void {
+    const current = currentSnapshot.value;
+    if (!current || current.key !== snapshotKey) return;
+    currentSnapshot.value = { ...current, pageCount, dynamicXfa: dynamic };
+    options.page.value = Math.min(options.page.value, Math.max(1, pageCount));
+  }
+
+  async function inspectCurrentSnapshot(): Promise<void> {
+    const snapshot = currentSnapshot.value;
+    if (!snapshot || snapshot.inspected || busy.value || inspecting.value) return;
+    if (snapshot.bytes.byteLength > MAX_PDF_BYTES) {
+      toast.error("文件超过 25 MiB 上限。");
+      return;
+    }
+
+    abortInspect();
+    const request = new AbortController();
+    inspectRequest = request;
+    inspecting.value = true;
+    const targetKey = snapshot.key;
+
+    try {
+      const result = await inspectPdf(snapshot.bytes, snapshot.filename, request.signal);
+      if (request.signal.aborted || currentSnapshot.value?.key !== targetKey) return;
+      const upgraded: PdfSnapshot = {
+        ...currentSnapshot.value,
+        key: nextSnapshotKey(result.sha256),
+        cacheKey: result.cached ? result.sha256 : undefined,
+        filename: result.name || snapshot.filename,
+        pageCount: currentSnapshot.value.pageCount ?? result.pageCount,
+        inspected: result,
+        kind: "ORIGINAL",
+      };
+      originalSnapshot.value = upgraded;
+      currentSnapshot.value = upgraded;
+      options.onResetEditingState();
+      options.page.value = Math.min(options.page.value, Math.max(1, upgraded.pageCount ?? 0));
+      options.tab.value = "fields";
+      options.onCloseBase64();
+      toast.success("已完成字段与签章能力解析。");
+    } catch (failure) {
+      if (!request.signal.aborted) {
+        toast.error(errorText(failure));
+      }
+    } finally {
+      if (!request.signal.aborted) {
+        inspecting.value = false;
+      }
+    }
+  }
+
+  async function commitBinaryResult(
+    result: BinaryPdfResult,
+    kind: Extract<SnapshotKind, "EDITED" | "SIGNED" | "MOCK_STAMPED">,
+  ): Promise<PdfSnapshot | undefined> {
+    const reinspected = await inspectPdf(
+      result.bytes,
+      result.filename,
+      options.lifetimeSignal,
+      result.cached ? result.sha256 : undefined,
+    );
+    if (options.lifetimeSignal.aborted) return undefined;
+    const nextSnapshot: PdfSnapshot = {
+      key: nextSnapshotKey(reinspected.sha256),
+      cacheKey: reinspected.cached ? reinspected.sha256 : undefined,
+      filename: result.filename,
+      bytes: result.bytes,
+      pageCount: reinspected.pageCount,
+      inspected: reinspected,
+      kind,
+    };
+    currentSnapshot.value = nextSnapshot;
+    options.onResetEditingState();
+    return nextSnapshot;
+  }
+
+  function restoreOriginal(): void {
+    const original = originalSnapshot.value;
+    if (!original || busy.value || inspecting.value) return;
+    options.askDiscard(
+      "恢复到最初打开的原件？",
+      "当前编辑或签章结果将被替换为本次打开的原件。",
+      () => {
+        currentSnapshot.value = original;
+        options.onResetEditingState();
+        options.page.value = 1;
+        toast.info("已恢复至最初打开的本地原件。");
+      },
+    );
+  }
+
+  function downloadCurrent(): void {
+    const snapshot = currentSnapshot.value;
+    if (!snapshot) return;
+    triggerPdfDownload(snapshot.bytes, snapshot.filename);
+  }
+
+  onBeforeUnmount(abortInspect);
+
+  return {
+    originalSnapshot,
+    currentSnapshot,
+    inspected,
+    dynamicXfa,
+    isXfaDocument,
+    canRestoreOriginal,
+    busy,
+    inspecting,
+    openLocalFile,
+    loadLocalPreview,
+    handlePreviewLoaded,
+    inspectCurrentSnapshot,
+    commitBinaryResult,
+    restoreOriginal,
+    downloadCurrent,
+  };
+}
