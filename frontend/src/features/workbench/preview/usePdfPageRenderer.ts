@@ -18,7 +18,6 @@ export interface UsePdfPageRendererOptions {
   availableWidth: Ref<number>;
   visible: Ref<boolean>;
   showGuides: Ref<boolean>;
-  railWidth: Ref<number | undefined>;
   paper: Ref<HTMLElement | null>;
   onViewport: (payload: {
     pageNumber: number;
@@ -34,18 +33,24 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
   const renderError = ref("");
   let xfaFieldMap = new Map<string, XfaCanvasFieldInfo>();
   let displayedCanvas: HTMLCanvasElement | undefined;
-  let renderedZoom = 1;
 
-  // 缩图栏改变布局时先缩放已完成的页面，只在宽度稳定后重新绘制 PDF。
-  const railScale = computed(() => {
-    const liveWidth = options.railWidth.value;
-    if (liveWidth === undefined) return 1;
-    const gutters = options.showGuides.value ? GUIDE_GUTTER * 2 : 0;
-    const usableWidth = Math.max(1, liveWidth - gutters);
+  // 宽度或缩放刚变化、高清画布尚在重绘时，先以目标缩放推算实时视口，保证标尺与叠层立即对齐。
+  const displayViewport = computed(() => {
     const view = viewport.value;
-    if (!view) return usableWidth / Math.max(1, options.availableWidth.value - gutters);
-    const maxWidth = (MAX_PAGE_DIMENSION * view.width) / Math.max(view.width, view.height);
-    return Math.min(usableWidth * renderedZoom, maxWidth) / view.width;
+    if (!view) return undefined;
+    const gutters = options.showGuides.value ? GUIDE_GUTTER * 2 : 0;
+    const usableWidth = options.availableWidth.value - gutters;
+    if (usableWidth <= 0) return view;
+    const baseWidth = view.width / view.scale;
+    const baseHeight = view.height / view.scale;
+    const maxDimension = Math.max(baseWidth, baseHeight);
+    const nextScale = Math.min(
+      (usableWidth / baseWidth) * options.zoom.value,
+      MAX_PAGE_DIMENSION / maxDimension,
+    );
+    if (!Number.isFinite(nextScale) || nextScale <= 0) return view;
+    if (Math.abs(nextScale - view.scale) <= 1e-4) return view;
+    return view.clone({ scale: nextScale });
   });
 
   function replacePage(target: HTMLElement, ...layers: HTMLElement[]) {
@@ -144,7 +149,6 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
             pdf.XfaLayer.render({ div: layer, xfaHtml, viewport: view.clone({ dontFlip: true }) });
             xfaFieldMap = collectXfaPageFieldMap(xfaHtml);
             replacePage(target, fields);
-            renderedZoom = magnification;
             viewport.value = view;
             pageReady.value = true;
             options.onViewport({ pageNumber, viewport: view, ready: true });
@@ -178,7 +182,6 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           replacePage(target, canvas, text);
           displayedCanvas = canvas;
           published = true;
-          renderedZoom = magnification;
           viewport.value = view;
           pageReady.value = true;
           options.onViewport({ pageNumber, viewport: view, ready: true });
@@ -222,7 +225,7 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
 
   return {
     viewport,
-    railScale,
+    displayViewport,
     pageReady,
     renderError,
     getXfaFieldInfo,

@@ -23,6 +23,7 @@ const props = defineProps<{
   availableWidth: number;
   visible: boolean;
   fallbackSize?: { width: number; height: number };
+  fallbackAspectRatio?: number;
   markers: readonly PageMarker[];
   placement?: SignaturePlacement;
   streamEvents?: readonly StreamEvent[];
@@ -47,14 +48,13 @@ function clearStreamHover() {
   }
 }
 
-const { viewport, railScale, pageReady, renderError, getXfaFieldInfo } = usePdfPageRenderer({
+const { viewport, displayViewport, pageReady, renderError, getXfaFieldInfo } = usePdfPageRenderer({
   pdfDocument: toRef(props, "pdfDocument"),
   pageNumber: toRef(props, "pageNumber"),
   zoom: toRef(props, "zoom"),
   availableWidth: toRef(props, "availableWidth"),
   visible: toRef(props, "visible"),
   showGuides: overlay.showGuides,
-  railWidth: overlay.railWidth,
   paper,
   onViewport: (payload) => emit("viewport", payload),
   onBeforeRender: () => {
@@ -97,8 +97,8 @@ watch(
 
 // 在页面尚未渲染或被移出渲染缓冲区时维持稳定占位高度，避免滚动条跳动。
 const boxSize = computed(() => {
-  if (viewport.value) {
-    return { width: viewport.value.width, height: viewport.value.height };
+  if (displayViewport.value) {
+    return { width: displayViewport.value.width, height: displayViewport.value.height };
   }
   if (props.fallbackSize) {
     return props.fallbackSize;
@@ -107,23 +107,41 @@ const boxSize = computed(() => {
     240,
     props.availableWidth - (overlay.showGuides.value ? GUIDE_GUTTER * 2 : 0),
   );
-  const width = Math.min(800, usableWidth) * props.zoom;
-  return { width, height: width * 1.414 };
+  const width = usableWidth * props.zoom;
+  return { width, height: width * (props.fallbackAspectRatio ?? 1.414) };
+});
+
+const paperScaleStyle = computed(() => {
+  const rendered = viewport.value;
+  const displayed = displayViewport.value;
+  if (!rendered || !displayed || displayed === rendered || rendered.width <= 0) {
+    return undefined;
+  }
+  const ratio = displayed.width / rendered.width;
+  return {
+    inset: "auto",
+    top: "0px",
+    left: "0px",
+    width: `${rendered.width}px`,
+    height: `${rendered.height}px`,
+    transform: `scale(${ratio})`,
+    transformOrigin: "0 0",
+  };
 });
 
 const horizontalAxis = computed(() => {
-  const view = viewport.value;
+  const view = displayViewport.value;
   return view ? getHorizontalAxis(view) : "x";
 });
 
 const horizontalTicks = computed(() => {
-  const view = viewport.value;
+  const view = displayViewport.value;
   if (!overlay.showGuides.value || !view) return [];
   return buildRulerTicks(view, horizontalAxis.value, 0);
 });
 
 const verticalTicks = computed(() => {
-  const view = viewport.value;
+  const view = displayViewport.value;
   if (!overlay.showGuides.value || !view) return [];
   return buildRulerTicks(view, horizontalAxis.value === "x" ? "y" : "x", 1);
 });
@@ -224,31 +242,30 @@ function handlePageClick(event: MouseEvent) {
     <div
       class="preview-frame"
       :style="{
-        zoom: railScale,
         '--page-w': boxSize.width + 'px',
         '--page-h': boxSize.height + 'px',
-        '--guide-w': (overlay.showGuides.value ? GUIDE_GUTTER : 0) / railScale + 'px',
-        '--guide-h': (overlay.showGuides.value ? 20 : 0) / railScale + 'px',
+        '--guide-w': (overlay.showGuides.value ? GUIDE_GUTTER : 0) + 'px',
+        '--guide-h': overlay.showGuides.value ? '20px' : '0px',
       }"
       @mousemove="trackCursor"
       @mouseleave="handleFrameMouseLeave"
     >
       <span class="ruler-corner"></span>
       <PdfPageRuler
-        v-if="overlay.showGuides.value && viewport"
+        v-if="overlay.showGuides.value && displayViewport"
         side="top"
-        :width="viewport.width"
-        :height="viewport.height"
+        :width="displayViewport.width"
+        :height="displayViewport.height"
         :ticks="horizontalTicks"
       />
       <span v-else></span>
       <span class="ruler-corner"></span>
 
       <PdfPageRuler
-        v-if="overlay.showGuides.value && viewport"
+        v-if="overlay.showGuides.value && displayViewport"
         side="left"
-        :width="viewport.width"
-        :height="viewport.height"
+        :width="displayViewport.width"
+        :height="displayViewport.height"
         :ticks="verticalTicks"
       />
       <span v-else></span>
@@ -259,10 +276,12 @@ function handlePageClick(event: MouseEvent) {
         @click="handlePageClick"
         @contextmenu="toggleGuidePin"
       >
-        <div ref="paper" class="preview-paper"></div>
+        <div class="preview-paper-clip">
+          <div ref="paper" class="preview-paper" :style="paperScaleStyle"></div>
+        </div>
         <PdfPageOverlayLayer
           :page-number="pageNumber"
-          :viewport="viewport"
+          :viewport="displayViewport"
           :page-ready="pageReady"
           :render-error="renderError"
           :markers="markers"
@@ -277,20 +296,20 @@ function handlePageClick(event: MouseEvent) {
       </div>
 
       <PdfPageRuler
-        v-if="overlay.showGuides.value && viewport"
+        v-if="overlay.showGuides.value && displayViewport"
         side="right"
-        :width="viewport.width"
-        :height="viewport.height"
+        :width="displayViewport.width"
+        :height="displayViewport.height"
         :ticks="verticalTicks"
       />
       <span v-else></span>
 
       <span class="ruler-corner"></span>
       <PdfPageRuler
-        v-if="overlay.showGuides.value && viewport"
+        v-if="overlay.showGuides.value && displayViewport"
         side="bottom"
-        :width="viewport.width"
-        :height="viewport.height"
+        :width="displayViewport.width"
+        :height="displayViewport.height"
         :ticks="horizontalTicks"
       />
       <span v-else></span>
@@ -318,6 +337,11 @@ function handlePageClick(event: MouseEvent) {
 .preview-frame > * {
   min-width: 0;
   min-height: 0;
+}
+.preview-paper-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
 }
 .preview-paper {
   position: absolute;

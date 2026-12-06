@@ -4,7 +4,7 @@ export interface Viewport {
   scale: number;
   userUnit: number;
   viewBox: readonly [number, number, number, number];
-  clone(settings: { dontFlip: boolean }): Viewport;
+  clone(settings?: { scale?: number; dontFlip?: boolean }): Viewport;
   convertToViewportPoint(x: number, y: number): number[];
   convertToPdfPoint(x: number, y: number): number[];
 }

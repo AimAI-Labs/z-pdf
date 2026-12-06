@@ -70,33 +70,40 @@ const emit = defineEmits<{
 }>();
 
 const scrollArea = useTemplateRef<HTMLElement>("scrollArea");
+const pagesArea = useTemplateRef<HTMLElement>("pagesArea");
 const placementToolbar = useTemplateRef<InstanceType<typeof PlacementToolbar>>("placementToolbar");
 
 const showGuides = ref(true);
 const pinGuidesEnabled = ref(false);
 const thumbnailsOpen = ref(
-  typeof window === "undefined" ? true : window.matchMedia("(min-width: 960px)").matches,
+  typeof window === "undefined" ? true : window.matchMedia("(min-width: 961px)").matches,
 );
 const pageStates = shallowRef(new Map<number, PageRenderState>());
 const fallbackSize = shallowRef<{ width: number; height: number }>();
+const fallbackAspectRatio = ref(1.414);
 
 const resolvedPageCount = computed(() => pdfDocument.value?.numPages ?? props.pageCount ?? 0);
 
 const {
   width,
-  railWidth,
   zoom,
+  stageInsetOpen,
+  railAnimating,
+  railClipX,
   setPageSlot,
   isPageVisible,
   scrollToPage,
   jumpToPage,
   emitPickedPage,
-  markRailTransition,
+  syncRailLayout,
   resetScrollState,
 } = usePreviewViewport({
   scrollArea,
+  pagesArea,
   pageNumber: toRef(props, "pageNumber"),
   resolvedPageCount,
+  showGuides,
+  initialRailOpen: thumbnailsOpen.value,
   onPageEmit: (nextPage) => emit("page", nextPage),
 });
 
@@ -143,6 +150,7 @@ const {
   onBeforeReset: () => {
     pageStates.value = new Map();
     fallbackSize.value = undefined;
+    fallbackAspectRatio.value = 1.414;
     resetScrollState();
     resetPicker();
   },
@@ -171,7 +179,6 @@ provide(PREVIEW_OVERLAY_KEY, {
   picking,
   firstCorner,
   showGuides,
-  railWidth,
   pinGuidesEnabled,
   onSelectField: (name) => emit("field", name),
   onStreamHover: (event) => emit("stream-hover", event),
@@ -225,13 +232,18 @@ const streamEventsByPage = computed(() => {
 
 function toggleThumbnails() {
   thumbnailsOpen.value = !thumbnailsOpen.value;
-  markRailTransition();
+  void syncRailLayout(thumbnailsOpen.value, true);
+}
+
+function closeThumbnails() {
+  thumbnailsOpen.value = false;
+  void syncRailLayout(false, false);
 }
 
 function handleSelectThumbnail(targetPage: number) {
   jumpToPage(targetPage);
   if (typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches) {
-    thumbnailsOpen.value = false;
+    closeThumbnails();
   }
 }
 
@@ -250,6 +262,7 @@ function handlePageViewport(payload: {
       width: payload.viewport.width,
       height: payload.viewport.height,
     };
+    fallbackAspectRatio.value = payload.viewport.height / payload.viewport.width;
   }
 }
 
@@ -295,15 +308,20 @@ function toggleGuides() {
         :page-count="resolvedPageCount"
         :active-page="pageNumber"
         :open="thumbnailsOpen"
+        :defer-render="railAnimating"
         @select="handleSelectThumbnail"
         @toggle="toggleThumbnails"
-        @close="thumbnailsOpen = false"
+        @close="closeThumbnails"
       />
 
-      <div class="preview-stage relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        class="preview-stage relative flex min-h-0 min-w-0 flex-1 flex-col"
+        :class="{ 'has-rail-inset': stageInsetOpen }"
+      >
         <div
           ref="scrollArea"
           class="preview-area bg-background focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          :class="{ 'rail-clip-x': railClipX }"
           tabindex="0"
           aria-label="可滚动的 PDF 页面"
         >
@@ -311,7 +329,7 @@ function toggleGuides() {
             {{ loadError }}
           </p>
           <PreviewLoadingSkeleton v-else-if="!pdfDocument" />
-          <div v-else class="preview-pages">
+          <div v-else ref="pagesArea" class="preview-pages">
             <div
               v-for="num in pageNumbers"
               :key="num"
@@ -333,6 +351,7 @@ function toggleGuides() {
                 :available-width="width"
                 :visible="isPageVisible(num)"
                 :fallback-size="fallbackSize"
+                :fallback-aspect-ratio="fallbackAspectRatio"
                 :markers="markersByPage.get(num) ?? []"
                 :placement="placement?.pageIndex === num - 1 ? placement : undefined"
                 :stream-events="streamEventsByPage.get(num)"
@@ -369,6 +388,14 @@ function toggleGuides() {
   overflow: auto;
   overscroll-behavior: contain;
   padding: 24px 20px 84px;
+}
+.preview-area.rail-clip-x {
+  overflow-x: hidden;
+}
+@media (min-width: 961px) {
+  .preview-stage.has-rail-inset {
+    margin-left: 156px;
+  }
 }
 .preview-pages {
   display: flex;

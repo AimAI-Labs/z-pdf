@@ -26,6 +26,7 @@ export interface UseThumbnailRendererOptions {
   pdfDocument: Ref<PdfDocument | undefined>;
   activePage: Ref<number>;
   open: Ref<boolean>;
+  deferRender: Ref<boolean>;
 }
 
 export function useThumbnailRenderer(options: UseThumbnailRendererOptions) {
@@ -130,8 +131,21 @@ export function useThumbnailRenderer(options: UseThumbnailRendererOptions) {
     return bestPage;
   }
 
+  function scrollActiveThumbIntoView(pageNum: number): void {
+    const container = options.railScroll.value;
+    const button = itemButtons.get(pageNum);
+    if (!container || !button) return;
+    const containerRect = container.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    if (buttonRect.top < containerRect.top) {
+      container.scrollTop += buttonRect.top - containerRect.top - 12;
+    } else if (buttonRect.bottom > containerRect.bottom) {
+      container.scrollTop += buttonRect.bottom - containerRect.bottom + 12;
+    }
+  }
+
   async function pumpRenderQueue(): Promise<void> {
-    if (rendering || !options.open.value) return;
+    if (rendering || !options.open.value || options.deferRender.value) return;
     const doc = options.pdfDocument.value;
     if (!doc || doc.isPureXfa) return;
 
@@ -243,17 +257,21 @@ export function useThumbnailRenderer(options: UseThumbnailRendererOptions) {
       return;
     }
     void nextTick(() => {
-      itemButtons
-        .get(options.activePage.value)
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      scrollActiveThumbIntoView(options.activePage.value);
       void pumpRenderQueue();
     });
+  });
+
+  watch(options.deferRender, (deferred) => {
+    if (!deferred && options.open.value) {
+      void pumpRenderQueue();
+    }
   });
 
   watch(options.activePage, (pageNum) => {
     if (!options.open.value) return;
     void nextTick(() => {
-      itemButtons.get(pageNum)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      scrollActiveThumbIntoView(pageNum);
     });
   });
 
