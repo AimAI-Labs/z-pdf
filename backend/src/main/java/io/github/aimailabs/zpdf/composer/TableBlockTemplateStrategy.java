@@ -119,8 +119,8 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
             boolean combined = false;
             for (int i = merged.size() - 1; i >= 0; i--) {
                 HLine prev = merged.get(i);
-                if (Math.abs(line.y() - prev.y()) > 2.5f) {
-                    if (line.y() - prev.y() > 2.5f) {
+                if (Math.abs(line.y() - prev.y()) > 0.8f) {
+                    if (line.y() - prev.y() > 0.8f) {
                         break;
                     }
                     continue;
@@ -150,8 +150,8 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
             boolean combined = false;
             for (int i = merged.size() - 1; i >= 0; i--) {
                 VLine prev = merged.get(i);
-                if (Math.abs(line.x() - prev.x()) > 2.5f) {
-                    if (line.x() - prev.x() > 2.5f) {
+                if (Math.abs(line.x() - prev.x()) > 0.8f) {
+                    if (line.x() - prev.x() > 0.8f) {
                         break;
                     }
                     continue;
@@ -385,7 +385,7 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
                 continue;
             }
             float midX = (line.x1() + line.x2()) / 2f;
-            if (midX < left || midX > right || line.y() <= top + 3f || line.y() >= bottom - 3f) {
+            if (midX < left || midX > right || line.y() <= top + 0.8f || line.y() >= bottom - 0.8f) {
                 continue;
             }
             addBlockLine(out, cellBox, line.x1(), line.y(), line.x2(), line.y(), 0.75f);
@@ -399,7 +399,7 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
                 continue;
             }
             float midY = (line.y1() + line.y2()) / 2f;
-            if (midY < top || midY > bottom || line.x() <= left + 3f || line.x() >= right - 3f) {
+            if (midY < top || midY > bottom || line.x() <= left + 0.8f || line.x() >= right - 0.8f) {
                 continue;
             }
             boolean insideCheckSquare = false;
