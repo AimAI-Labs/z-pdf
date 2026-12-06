@@ -5,15 +5,17 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # 仅构建阶段使用 host 网络，使构建容器可直接访问宿主机 127.0.0.1 代理；运行期容器仍使用 1panel-network
+      network: host
       args:
         ZPDF_BUILD_REVISION: ${ZPDF_BUILD_REVISION:-unrecorded}
-        # 1panel-network 默认为 172.18 网段，具体网络具体分析；构建期需走代理时在 .env 中配置
-        http_proxy: ${HTTP_PROXY:-}
-        https_proxy: ${HTTPS_PROXY:-}
-        HTTP_PROXY: ${HTTP_PROXY:-}
-        HTTPS_PROXY: ${HTTPS_PROXY:-}
-        no_proxy: ${NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
-        NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
+        # 构建期代理独立配置，避免与宿主机终端或运行期代理互相干扰
+        http_proxy: ${BUILD_HTTP_PROXY:-}
+        https_proxy: ${BUILD_HTTPS_PROXY:-}
+        HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
+        HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
+        no_proxy: ${BUILD_NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
+        NO_PROXY: ${BUILD_NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
     restart: on-failure:3
     stop_grace_period: 40s
     deploy:
@@ -41,12 +43,12 @@ services:
       # 小内存容器推荐 SerialGC 与 50% 堆比例；高配/大文件服务器可在 .env 改回 -XX:+UseG1GC -XX:MaxRAMPercentage=65.0
       JAVA_TOOL_OPTIONS: "${JAVA_TOOL_OPTIONS:--XX:+UseSerialGC -XX:MaxRAMPercentage=50.0 -Xss256k}"
       # 1panel-network 默认为 172.18 网段，具体网络具体分析；运行期不需要代理时在 .env 留空即可
-      http_proxy: ${HTTP_PROXY:-}
-      https_proxy: ${HTTPS_PROXY:-}
-      HTTP_PROXY: ${HTTP_PROXY:-}
-      HTTPS_PROXY: ${HTTPS_PROXY:-}
-      no_proxy: ${NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
-      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
+      http_proxy: ${RUNTIME_HTTP_PROXY:-}
+      https_proxy: ${RUNTIME_HTTPS_PROXY:-}
+      HTTP_PROXY: ${RUNTIME_HTTP_PROXY:-}
+      HTTPS_PROXY: ${RUNTIME_HTTPS_PROXY:-}
+      no_proxy: ${RUNTIME_NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
+      NO_PROXY: ${RUNTIME_NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
     networks:
       - 1panel-network
 
