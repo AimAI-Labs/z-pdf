@@ -47,6 +47,14 @@ export interface BlockField {
   placeholder?: string;
 }
 
+export interface BlockLine {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  lineWidth?: number;
+}
+
 export interface ProjectFolder {
   id: string;
   name: string;
@@ -89,6 +97,7 @@ export interface SavedControl {
   borderWidth?: number;
   blockTexts?: BlockText[];
   blockFields?: BlockField[];
+  blockLines?: BlockLine[];
   sourceTemplate?: string;
   createdAt: number;
   updatedAt: number;
@@ -122,6 +131,7 @@ export interface CanvasControl {
   borderWidth?: number;
   blockTexts?: BlockText[];
   blockFields?: BlockField[];
+  blockLines?: BlockLine[];
 }
 
 export interface CanvasPage {
@@ -163,6 +173,7 @@ export interface ParsedPdfControl {
   borderWidth?: number;
   blockTexts?: BlockText[];
   blockFields?: BlockField[];
+  blockLines?: BlockLine[];
 }
 
 export interface ParsedPdfTemplate {

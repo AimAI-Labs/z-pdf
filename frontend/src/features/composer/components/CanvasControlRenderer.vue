@@ -93,6 +93,23 @@ function textFieldPreviewText(): string {
           : '1px dashed #d2d2d7',
     }"
   >
+    <svg
+      v-if="item.blockLines?.length"
+      class="pointer-events-none absolute inset-0 size-full"
+      aria-hidden="true"
+    >
+      <line
+        v-for="(bl, idx) in item.blockLines"
+        :key="`bl-${idx}`"
+        :x1="bl.x1 * zoom"
+        :y1="bl.y1 * zoom"
+        :x2="bl.x2 * zoom"
+        :y2="bl.y2 * zoom"
+        stroke="#333333"
+        :stroke-width="Math.max(0.75, (bl.lineWidth ?? 0.75) * zoom)"
+      />
+    </svg>
+
     <div
       v-for="(bt, idx) in item.blockTexts ?? []"
       :key="`bt-${idx}`"
@@ -113,7 +130,7 @@ function textFieldPreviewText(): string {
         class="flex h-full w-full items-center gap-1 px-0.5 text-[#1d1d1f]"
       >
         <span
-          class="flex shrink-0 items-center justify-center rounded-[2px] border border-[#b8b8bf] bg-[#fafafc]/90"
+          class="flex shrink-0 items-center justify-center rounded-[2px] border border-[#333333] bg-[#fafafc]/90"
           :style="{
             width: `${Math.min(12, bf.height) * zoom}px`,
             height: `${Math.min(12, bf.height) * zoom}px`,

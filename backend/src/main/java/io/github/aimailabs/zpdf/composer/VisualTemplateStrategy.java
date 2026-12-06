@@ -186,6 +186,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                         null,
                         null,
                         null,
+                        null,
                         null));
             } else {
                 CheckCandidate single = rowGroup.getFirst();
@@ -218,6 +219,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                         null,
                         null,
                         caption,
+                        null,
                         null,
                         null,
                         null));
@@ -271,6 +273,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                     null,
                     null,
                     null,
+                    null,
                     null));
         }
 
@@ -318,6 +321,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                     kind == ControlKind.SIGNATURE ? "签章处" : null,
                     null,
                     null,
+                    null,
                     null));
         }
     }
@@ -355,6 +359,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                     span.bold() || span.fontSize() >= 14f,
                     centered ? TextAlign.CENTER : TextAlign.LEFT,
                     LabelPosition.NONE,
+                    null,
                     null,
                     null,
                     null,
@@ -419,6 +424,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                     null,
                     null,
                     kind == ControlKind.SIGNATURE ? "签章处" : null,
+                    null,
                     null,
                     null,
                     null));

@@ -37,6 +37,7 @@ import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvasConstants;
 import com.itextpdf.layout.properties.TextAlignment;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockField;
+import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockLine;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockText;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ComposeRequest;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ControlItem;
@@ -189,6 +190,29 @@ public class PdfComposerService {
                     .restoreState();
         }
 
+        List<BlockLine> lines = item.blockLines();
+        if (lines != null && !lines.isEmpty()) {
+            int limit = Math.min(lines.size(), 200);
+            for (int i = 0; i < limit; i++) {
+                BlockLine bl = lines.get(i);
+                if (bl == null) {
+                    continue;
+                }
+                float px1 = x + clamp(bl.x1(), 0f, width);
+                float py1 = pdfY + height - clamp(bl.y1(), 0f, height);
+                float px2 = x + clamp(bl.x2(), 0f, width);
+                float py2 = pdfY + height - clamp(bl.y2(), 0f, height);
+                float lw = clamp(bl.lineWidth() > 0f ? bl.lineWidth() : 0.75f, 0.25f, 3f);
+                canvas.saveState()
+                        .setStrokeColor(INK_PRIMARY)
+                        .setLineWidth(lw)
+                        .moveTo(px1, py1)
+                        .lineTo(px2, py2)
+                        .stroke()
+                        .restoreState();
+            }
+        }
+
         List<BlockText> texts = item.blockTexts();
         if (texts != null) {
             int limit = Math.min(texts.size(), 200);
@@ -247,12 +271,13 @@ public class PdfComposerService {
                         bf.placeholder(),
                         null,
                         null,
+                        null,
                         null);
                 switch (bf.kind()) {
                     case TEXT, TEXTAREA, DATE -> createTextField(document, form, page, font, subItem, fieldName, rect,
-                            fSize, TextAlign.LEFT);
+                            fSize, TextAlign.LEFT, true);
                     case CHECKBOX -> createCheckboxField(document, form, page, canvas, font, subItem, fieldName, rect,
-                            fSize);
+                            fSize, true);
                     case RADIO -> createRadioField(document, form, page, canvas, font, subItem, fieldName, rect, fSize);
                     case SELECT -> createSelectField(document, form, page, font, subItem, fieldName, rect, fSize);
                     case SIGNATURE -> createSignatureField(document, form, page, canvas, font, subItem, fieldName, rect,
@@ -297,6 +322,11 @@ public class PdfComposerService {
 
     private void createTextField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfFont font, ControlItem item,
             String fieldName, Rectangle rect, float fontSize, TextAlign align) {
+        createTextField(document, form, page, font, item, fieldName, rect, fontSize, align, false);
+    }
+
+    private void createTextField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfFont font, ControlItem item,
+            String fieldName, Rectangle rect, float fontSize, TextAlign align, boolean transparentStyle) {
         TextFormFieldBuilder builder = new TextFormFieldBuilder(document, fieldName)
                 .setWidgetRectangle(rect)
                 .setPage(page)
@@ -311,20 +341,39 @@ public class PdfComposerService {
             field.setMaxLen(item.maxLength());
         }
         field.setJustification(toTextAlignment(align));
-        styleAnnotation(field.getFirstFormAnnotation());
+        if (!transparentStyle) {
+            styleAnnotation(field.getFirstFormAnnotation());
+        } else if (field.getFirstFormAnnotation() != null) {
+            field.getFirstFormAnnotation().setBorderWidth(0f);
+        }
 
+        form.addField(field, page);
         String value = stringValue(item.defaultValue());
         if (!value.isEmpty() && canEncodeAllGlyphs(font, value)) {
             field.setValue(value, font, fontSize);
         }
-        form.addField(field, page);
     }
 
     private void createCheckboxField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas,
             PdfFont font, ControlItem item, String fieldName, Rectangle rect, float fontSize) {
-        float boxSize = clamp(Math.min(14f, Math.min(rect.getWidth(), rect.getHeight())), 10f, 18f);
+        createCheckboxField(document, form, page, canvas, font, item, fieldName, rect, fontSize, false);
+    }
+
+    private void createCheckboxField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas,
+            PdfFont font, ControlItem item, String fieldName, Rectangle rect, float fontSize, boolean tableBlockStyle) {
+        float boxSize = tableBlockStyle
+                ? clamp(Math.min(fontSize * 0.9f, Math.min(rect.getWidth(), rect.getHeight())), 8.5f, 12f)
+                : clamp(Math.min(14f, Math.min(rect.getWidth(), rect.getHeight())), 10f, 18f);
         float boxY = rect.getY() + (rect.getHeight() - boxSize) / 2f;
         Rectangle boxRect = new Rectangle(rect.getX(), boxY, boxSize, boxSize);
+
+        // 直接在页面内容流绘制实体方框，确保预览器与打印均可见
+        canvas.saveState()
+                .setStrokeColor(tableBlockStyle ? INK_PRIMARY : BORDER_GRAY)
+                .setLineWidth(0.75f)
+                .rectangle(boxRect)
+                .stroke()
+                .restoreState();
 
         PdfButtonFormField checkbox = new CheckBoxFormFieldBuilder(document, fieldName)
                 .setWidgetRectangle(boxRect)
@@ -333,15 +382,23 @@ public class PdfComposerService {
                 .createCheckBox();
         checkbox.setRequired(item.required());
         checkbox.setReadOnly(item.readOnly());
-        styleAnnotation(checkbox.getFirstFormAnnotation());
+        PdfFormAnnotation annot = checkbox.getFirstFormAnnotation();
+        if (!tableBlockStyle) {
+            styleAnnotation(annot);
+        } else if (annot != null) {
+            annot.setBorderWidth(0f);
+        }
 
+        form.addField(checkbox, page);
         boolean checked = booleanValue(item.defaultValue());
         checkbox.setValue(checked ? "Yes" : "Off");
-        form.addField(checkbox, page);
+        if (annot != null) {
+            annot.regenerateField();
+        }
 
         String caption = firstNonBlank(item.placeholder(), item.label(), "");
         if (!caption.isEmpty() && rect.getWidth() > boxSize + 10f) {
-            float textX = boxRect.getRight() + 5f;
+            float textX = boxRect.getRight() + (tableBlockStyle ? 3.5f : 5f);
             float textY = rect.getY() + Math.max(2f, (rect.getHeight() - fontSize) / 2f + 1.5f);
             drawTextLine(canvas, font, Math.min(fontSize, 12f), false, INK_PRIMARY, textX, textY, caption);
         }

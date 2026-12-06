@@ -23,6 +23,7 @@ import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfPage;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockField;
+import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockLine;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockText;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ControlKind;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.LabelPosition;
@@ -42,6 +43,7 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
     private static final Pattern CHECK_GLYPH = Pattern.compile("[□☐☑☒○◯]");
     private static final int MAX_BLOCK_TEXTS = 200;
     private static final int MAX_BLOCK_FIELDS = 60;
+    private static final int MAX_BLOCK_LINES = 200;
     private static final float ORTHO_TOL = 6.0f;
 
     @Override
@@ -84,7 +86,7 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
                     break;
                 }
                 ParsedControl block = buildBlockForCell(pageNumber, cell, cells, geometry.spans(), split.innerHLines(),
-                        geometry.checkSquares(), blockSeq, fieldSeq);
+                        split.innerVLines(), geometry.checkSquares(), blockSeq, fieldSeq);
                 pageBlocks.add(block);
             }
 
@@ -99,7 +101,8 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
         return new Result(pages, all);
     }
 
-    private record LineSplit(List<HLine> tableHLines, List<HLine> innerHLines, List<VLine> tableVLines) {
+    private record LineSplit(List<HLine> tableHLines, List<HLine> innerHLines, List<VLine> tableVLines,
+            List<VLine> innerVLines) {
     }
 
     private record Cell(int r1, int r2, int c1, int c2, Box box, List<TextSpan> insideSpans) {
@@ -196,15 +199,19 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
         }
 
         List<VLine> tableV = new ArrayList<>();
+        List<VLine> innerV = new ArrayList<>();
         for (VLine v : mergedV) {
             if (touchesAnyHLine(v.x(), v.y1(), tableH) && touchesAnyHLine(v.x(), v.y2(), tableH)) {
                 tableV.add(v);
+            } else {
+                innerV.add(v);
             }
         }
         if (tableV.size() < 2) {
             tableV = mergedV;
+            innerV = List.of();
         }
-        return new LineSplit(tableH, innerH, tableV);
+        return new LineSplit(tableH, innerH, tableV, innerV);
     }
 
     private static boolean touchesAnyVLine(float px, float py, List<VLine> vLines) {
@@ -293,19 +300,25 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
     }
 
     private static ParsedControl buildBlockForCell(int pageNumber, Cell cell, List<Cell> allCells,
-            List<TextSpan> allSpans, List<HLine> innerHLines, List<Box> checkSquares, int[] blockSeq, int[] fieldSeq) {
+            List<TextSpan> allSpans, List<HLine> innerHLines, List<VLine> innerVLines, List<Box> checkSquares,
+            int[] blockSeq, int[] fieldSeq) {
         Box cellBox = cell.box();
         List<TextSpan> cellSpans = cell.insideSpans();
         Set<TextSpan> consumedSpans = new HashSet<>();
         List<Box> innerOccupied = new ArrayList<>();
         List<BlockText> blockTexts = new ArrayList<>();
         List<BlockField> blockFields = new ArrayList<>();
+        List<BlockLine> blockLines = new ArrayList<>();
+
+        // 0. 保留单元格内部的矢量下划线与分隔短线
+        extractCellInnerLines(cellBox, innerHLines, innerVLines, checkSquares, blockLines);
 
         // 1. 复选框提取（矢量小方框与 □/☐/☑/☒ 字符）
         extractCellCheckboxes(cellBox, cellSpans, checkSquares, consumedSpans, innerOccupied, blockFields, fieldSeq);
 
         // 2. 文本内下划线占位符（例如：特此申请_____开工）
-        extractCellInlineUnderlines(cellBox, cellSpans, consumedSpans, innerOccupied, blockTexts, blockFields, fieldSeq);
+        extractCellInlineUnderlines(cellBox, cellSpans, consumedSpans, innerOccupied, blockTexts, blockFields,
+                blockLines, fieldSeq);
 
         // 3. 格内矢量短横线（例如：项目经理________、日   期________）
         extractCellVectorUnderlines(cellBox, cellSpans, innerHLines, innerOccupied, blockFields, fieldSeq);
@@ -353,7 +366,54 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
                 null,
                 0.75f,
                 blockTexts,
-                blockFields);
+                blockFields,
+                blockLines);
+    }
+
+    private static void extractCellInnerLines(Box cellBox, List<HLine> innerHLines, List<VLine> innerVLines,
+            List<Box> checkSquares, List<BlockLine> out) {
+        float left = cellBox.x();
+        float top = cellBox.y();
+        float right = left + cellBox.width();
+        float bottom = top + cellBox.height();
+
+        for (HLine line : innerHLines) {
+            if (out.size() >= MAX_BLOCK_LINES) {
+                return;
+            }
+            if (line.x2() - line.x1() < 16f) {
+                continue;
+            }
+            float midX = (line.x1() + line.x2()) / 2f;
+            if (midX < left || midX > right || line.y() <= top + 3f || line.y() >= bottom - 3f) {
+                continue;
+            }
+            addBlockLine(out, cellBox, line.x1(), line.y(), line.x2(), line.y(), 0.75f);
+        }
+
+        for (VLine line : innerVLines) {
+            if (out.size() >= MAX_BLOCK_LINES) {
+                return;
+            }
+            if (line.y2() - line.y1() < 16f) {
+                continue;
+            }
+            float midY = (line.y1() + line.y2()) / 2f;
+            if (midY < top || midY > bottom || line.x() <= left + 3f || line.x() >= right - 3f) {
+                continue;
+            }
+            boolean insideCheckSquare = false;
+            for (Box sq : checkSquares) {
+                if (line.x() >= sq.x() - 2f && line.x() <= sq.x() + sq.width() + 2f
+                        && midY >= sq.y() - 2f && midY <= sq.y() + sq.height() + 2f) {
+                    insideCheckSquare = true;
+                    break;
+                }
+            }
+            if (!insideCheckSquare) {
+                addBlockLine(out, cellBox, line.x(), line.y1(), line.x(), line.y2(), 0.75f);
+            }
+        }
     }
 
     private static void extractCellCheckboxes(Box cellBox, List<TextSpan> cellSpans, List<Box> checkSquares,
@@ -416,7 +476,8 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
     }
 
     private static void extractCellInlineUnderlines(Box cellBox, List<TextSpan> cellSpans, Set<TextSpan> consumedSpans,
-            List<Box> innerOccupied, List<BlockText> blockTexts, List<BlockField> blockFields, int[] fieldSeq) {
+            List<Box> innerOccupied, List<BlockText> blockTexts, List<BlockField> blockFields,
+            List<BlockLine> blockLines, int[] fieldSeq) {
         for (TextSpan span : cellSpans) {
             if (consumedSpans.contains(span)) {
                 continue;
@@ -455,6 +516,9 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
                     addBlockField(blockFields, cellBox, "line_" + (++fieldSeq[0]), label, kind,
                             fieldBox.x(), fieldBox.y(), fieldBox.width(), fieldBox.height(), null, spanFont,
                             kind == ControlKind.SIGNATURE ? "签章处" : null);
+                    float lineY = fieldBox.y() + fieldBox.height() - 2f;
+                    addBlockLine(blockLines, cellBox, fieldBox.x(), lineY, fieldBox.x() + fieldBox.width(), lineY,
+                            0.75f);
                 }
                 lastEnd = m.end();
             } while (m.find());
@@ -604,6 +668,21 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
         float relH = clamp(height, 8f, Math.max(8f, cellBox.height() - relY));
         out.add(new BlockField(name, label, kind, round1(relX), round1(relY), round1(relW), round1(relH),
                 defaultValue, fontSize, placeholder));
+    }
+
+    private static void addBlockLine(List<BlockLine> out, Box cellBox, float absX1, float absY1, float absX2,
+            float absY2, float lineWidth) {
+        if (out.size() >= MAX_BLOCK_LINES) {
+            return;
+        }
+        float x1 = clamp(absX1 - cellBox.x(), 0f, cellBox.width());
+        float y1 = clamp(absY1 - cellBox.y(), 0f, cellBox.height());
+        float x2 = clamp(absX2 - cellBox.x(), 0f, cellBox.width());
+        float y2 = clamp(absY2 - cellBox.y(), 0f, cellBox.height());
+        if (Math.hypot(x2 - x1, y2 - y1) < 8f) {
+            return;
+        }
+        out.add(new BlockLine(round1(x1), round1(y1), round1(x2), round1(y2), lineWidth));
     }
 
     private static boolean boxCenterInside(Box inner, Box outer) {

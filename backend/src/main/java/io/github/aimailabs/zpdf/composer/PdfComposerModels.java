@@ -56,6 +56,14 @@ public final class PdfComposerModels {
             String placeholder) {
     }
 
+    public record BlockLine(
+            float x1,
+            float y1,
+            float x2,
+            float y2,
+            float lineWidth) {
+    }
+
     public record ControlItem(
             String name,
             String label,
@@ -78,7 +86,8 @@ public final class PdfComposerModels {
             String placeholder,
             Float borderWidth,
             List<BlockText> blockTexts,
-            List<BlockField> blockFields) {
+            List<BlockField> blockFields,
+            List<BlockLine> blockLines) {
     }
 
     public record PageSpec(float width, float height, List<ControlItem> items) {
@@ -114,7 +123,8 @@ public final class PdfComposerModels {
             String placeholder,
             Float borderWidth,
             List<BlockText> blockTexts,
-            List<BlockField> blockFields) {
+            List<BlockField> blockFields,
+            List<BlockLine> blockLines) {
     }
 
     public record ParseResponse(

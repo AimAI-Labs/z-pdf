@@ -145,6 +145,7 @@ final class AcroFormTemplateStrategy implements TemplateParsingStrategy {
                     placeholder,
                     null,
                     null,
+                    null,
                     null));
         }
         return new Result(pages, result);
@@ -219,6 +220,7 @@ final class AcroFormTemplateStrategy implements TemplateParsingStrategy {
                 null,
                 options,
                 vertical ? "vertical" : "horizontal",
+                null,
                 null,
                 null,
                 null,

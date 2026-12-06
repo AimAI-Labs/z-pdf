@@ -126,6 +126,7 @@ export function parsedToSavedPayload(
     borderWidth: item.borderWidth,
     blockTexts: item.blockTexts ? item.blockTexts.map((t) => ({ ...t })) : undefined,
     blockFields: item.blockFields ? item.blockFields.map((f) => ({ ...f })) : undefined,
+    blockLines: item.blockLines ? item.blockLines.map((l) => ({ ...l })) : undefined,
     sourceTemplate: templateName,
   };
 }
@@ -187,6 +188,7 @@ export function canvasControlToSavedPayload(
     borderWidth: item.borderWidth,
     blockTexts: item.blockTexts?.map((t) => ({ ...t })),
     blockFields: item.blockFields?.map((f) => ({ ...f })),
+    blockLines: item.blockLines?.map((l) => ({ ...l })),
     sourceTemplate: "画布自定义",
   };
 }
@@ -242,6 +244,7 @@ export function createCanvasInstanceFromSaved(
     borderWidth: ctrl.borderWidth,
     blockTexts: ctrl.blockTexts ? ctrl.blockTexts.map((t) => ({ ...t })) : undefined,
     blockFields: ctrl.blockFields ? ctrl.blockFields.map((f) => ({ ...f })) : undefined,
+    blockLines: ctrl.blockLines ? ctrl.blockLines.map((l) => ({ ...l })) : undefined,
   };
 }
 

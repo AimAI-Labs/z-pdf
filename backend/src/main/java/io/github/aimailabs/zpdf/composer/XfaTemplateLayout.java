@@ -184,6 +184,7 @@ final class XfaTemplateLayout {
                 kind == ControlKind.SIGNATURE ? "签章处" : null,
                 null,
                 null,
+                null,
                 null));
     }
 
@@ -231,6 +232,7 @@ final class XfaTemplateLayout {
                 null,
                 null,
                 null,
+                null,
                 null));
     }
 
@@ -259,6 +261,7 @@ final class XfaTemplateLayout {
                     false,
                     TextAlign.LEFT,
                     LabelPosition.NONE,
+                    null,
                     null,
                     null,
                     null,
@@ -295,6 +298,7 @@ final class XfaTemplateLayout {
                     bold,
                     fontSize >= 15f ? TextAlign.CENTER : TextAlign.LEFT,
                     LabelPosition.NONE,
+                    null,
                     null,
                     null,
                     null,
