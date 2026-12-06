@@ -223,7 +223,12 @@ function handlePageClick(event: MouseEvent) {
     <!-- PDF 图层与章位坐标遵循红线：禁止任何位移动画或缩放过渡 -->
     <div
       class="preview-frame"
-      :style="{ '--page-w': boxSize.width + 'px', '--page-h': boxSize.height + 'px' }"
+      :style="{
+        '--page-w': boxSize.width + 'px',
+        '--page-h': boxSize.height + 'px',
+        '--guide-w': (overlay.showGuides.value ? GUIDE_GUTTER : 0) + 'px',
+        '--guide-h': overlay.showGuides.value ? '20px' : '0px',
+      }"
       @mousemove="trackCursor"
       @mouseleave="handleFrameMouseLeave"
     >
@@ -304,8 +309,8 @@ function handlePageClick(event: MouseEvent) {
 }
 .preview-frame {
   display: grid;
-  grid-template-columns: 30px var(--page-w, auto) 30px;
-  grid-template-rows: 20px var(--page-h, auto) 20px;
+  grid-template-columns: var(--guide-w) var(--page-w) var(--guide-w);
+  grid-template-rows: var(--guide-h) var(--page-h) var(--guide-h);
   width: max-content;
   margin-inline: auto;
 }

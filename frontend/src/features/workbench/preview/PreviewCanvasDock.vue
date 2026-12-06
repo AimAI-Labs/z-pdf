@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight, Minus, Pin, Plus, Ruler } from "@lucide/vue";
+import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from "reka-ui";
 import {
   Select,
   SelectContent,
@@ -140,6 +141,23 @@ function updateZoom(value: unknown) {
         >
           <Minus class="size-3.5" />
         </button>
+        <SliderRoot
+          :model-value="[zoom]"
+          :min="MIN_ZOOM"
+          :max="MAX_ZOOM"
+          :step="0.01"
+          class="relative mx-1 flex h-7 w-20 touch-none items-center select-none"
+          @update:model-value="updateZoom($event?.[0])"
+        >
+          <SliderTrack class="relative h-1 w-full overflow-hidden rounded-full bg-muted">
+            <SliderRange class="absolute h-full rounded-full bg-primary" />
+          </SliderTrack>
+          <SliderThumb
+            aria-label="微调缩放比例"
+            :aria-valuetext="formatZoomLabel(zoom)"
+            class="block size-3.5 rounded-full border border-primary bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          />
+        </SliderRoot>
         <Select :model-value="String(zoom)" @update:model-value="updateZoom">
           <SelectTrigger
             class="min-h-7 h-7 w-[92px] border-transparent bg-transparent px-2 py-0.5 text-[12px] tabular-nums hover:border-transparent hover:bg-foreground/[0.05]"

@@ -101,7 +101,7 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           if (cancelled) return;
           const initial = page.getViewport({ scale: 1 });
           const maxDimension = Math.max(initial.width, initial.height);
-          const scale = Math.min(1.5, usableWidth / initial.width) * magnification;
+          const scale = (usableWidth / initial.width) * magnification;
           const view = page.getViewport({ scale: Math.min(scale, 6400 / maxDimension) });
           if (
             !Number.isFinite(view.width) ||
