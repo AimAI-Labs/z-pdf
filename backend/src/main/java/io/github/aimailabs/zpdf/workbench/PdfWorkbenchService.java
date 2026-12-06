@@ -6,10 +6,12 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.error.ApiProblem;
+import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
 import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
@@ -24,13 +26,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 /**
- * 无状态 PDF 工作台核心编排服务：只负责临时解析、编辑写回、同步签章与验签，不持久化任何 PDF 或元数据。
+ * PDF 工作台核心编排服务：负责临时解析、编辑写回、同步签章与验签，并在校验通过后按配置缓存 PDF。
  */
 @Service
 public class PdfWorkbenchService {
     private static final Logger log = LoggerFactory.getLogger(PdfWorkbenchService.class);
 
     private final PdfTempWorkspace workspace;
+    private final PdfCacheStore cacheStore;
     private final PdfInspection inspection;
     private final PdfFields fields;
     private final PdfContentStreamExtractor streamExtractor;
@@ -40,11 +43,12 @@ public class PdfWorkbenchService {
     private final MockStampService mockStamp;
     private final WorkbenchProperties properties;
 
-    public PdfWorkbenchService(PdfTempWorkspace workspace, PdfInspection inspection, PdfFields fields,
-            PdfContentStreamExtractor streamExtractor, PdfXfaExtractor xfaExtractor,
+    public PdfWorkbenchService(PdfTempWorkspace workspace, PdfCacheStore cacheStore, PdfInspection inspection,
+            PdfFields fields, PdfContentStreamExtractor streamExtractor, PdfXfaExtractor xfaExtractor,
             PdfXfaTemplateEditor xfaTemplateEditor, SigningService signing,
             MockStampService mockStamp, WorkbenchProperties properties) {
         this.workspace = workspace;
+        this.cacheStore = cacheStore;
         this.inspection = inspection;
         this.fields = fields;
         this.streamExtractor = streamExtractor;
@@ -55,10 +59,10 @@ public class PdfWorkbenchService {
         this.properties = properties;
     }
 
-    public InspectView inspect(String originalFilename, InputStream input, UUID traceId) throws IOException {
+    public InspectView inspect(PdfInput input, UUID traceId) throws IOException {
         long started = System.nanoTime();
-        try (var temp = workspace.allocate()) {
-            var captured = temp.capture(input);
+        try (var lease = acquireSource(input)) {
+            var captured = lease.captured();
             var metadata = inspection.inspect(captured.path());
             String reason = readOnlyReason(metadata);
             List<PdfFields.Field> fieldList = metadata.format() == PdfInspection.Format.ACROFORM
@@ -73,27 +77,29 @@ public class PdfWorkbenchService {
             boolean editable = reason == null;
             var capabilities = new Capabilities(editable, signing.canSign(metadata),
                     signing.canPlaceSignature(metadata), true);
+            boolean cached = lease.cacheIfUploaded(cacheStore);
             log.info("pdf_op action=INSPECT result=SUCCEEDED traceId={} bytes={} pages={} format={} editable={} "
-                    + "reason={} fields={} durationMs={}",
+                    + "reason={} fields={} cacheHit={} cached={} durationMs={}",
                     traceId, captured.size(), metadata.pageCount(), metadata.format(), editable,
-                    reason == null ? "-" : reason, fieldList.size(), elapsedMs(started));
-            return new InspectView(displayName(originalFilename), captured.sha256(), captured.size(),
+                    reason == null ? "-" : reason, fieldList.size(), lease.fromCache(), cached, elapsedMs(started));
+            return new InspectView(displayName(input.filename()), captured.sha256(), captured.size(),
                     metadata.pageCount(), metadata.format(), metadata.hasSignature(), editable, reason,
-                    fieldList, warnings, capabilities);
+                    fieldList, warnings, capabilities, cached);
         }
     }
 
-    public void edit(String originalFilename, InputStream input, List<PdfFields.Change> changes, UUID traceId,
+    public void edit(PdfInput input, List<PdfFields.Change> changes, UUID traceId,
             PdfConsumer consumer) throws IOException {
         requireWrites();
         long started = System.nanoTime();
-        try (var sourceTemp = workspace.allocate(); var targetTemp = workspace.allocate()) {
-            var source = sourceTemp.capture(input);
+        try (var lease = acquireSource(input); var targetTemp = workspace.allocate()) {
+            var source = lease.captured();
             var metadata = inspection.inspect(source.path());
             if (metadata.hasSignature() || metadata.format() != PdfInspection.Format.ACROFORM) {
                 throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY", "This PDF cannot be edited.");
             }
-            java.util.Map<String, Object> expected;
+            lease.cacheIfUploaded(cacheStore);
+            Map<String, Object> expected;
             try (OutputStream out = targetTemp.open()) {
                 expected = fields.save(source.path(), out, changes);
             }
@@ -104,88 +110,104 @@ public class PdfWorkbenchService {
                 throw PdfInspection.invalid();
             }
             fields.confirm(result.path(), expected);
+            boolean resultCached = cacheStore.put(result);
 
-            log.info("pdf_op action=EDIT result=SUCCEEDED traceId={} bytes={} pages={} changes={} durationMs={}",
+            log.info("pdf_op action=EDIT result=SUCCEEDED traceId={} bytes={} pages={} changes={} cacheHit={} "
+                    + "cached={} durationMs={}",
                     traceId, result.size(), resultMeta.pageCount(), changes == null ? 0 : changes.size(),
-                    elapsedMs(started));
-            consumer.accept(new BinaryResult(suffixedName(originalFilename, "edited"), result.sha256(),
-                    result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path())));
+                    lease.fromCache(), resultCached, elapsedMs(started));
+            consumer.accept(new BinaryResult(suffixedName(input.filename(), "edited"), result.sha256(),
+                    result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path()),
+                    Map.of(), resultCached));
         }
     }
 
-    public void sign(String originalFilename, InputStream input, SigningService.PlacementInput placement,
+    public void sign(PdfInput input, SigningService.PlacementInput placement,
             UUID traceId, PdfConsumer consumer) throws IOException {
         requireWrites();
         long started = System.nanoTime();
-        try (var sourceTemp = workspace.allocate(); var targetTemp = workspace.allocate()) {
-            var source = sourceTemp.capture(input);
+        try (var lease = acquireSource(input); var targetTemp = workspace.allocate()) {
+            var source = lease.captured();
             var metadata = inspection.inspect(source.path());
+            lease.cacheIfUploaded(cacheStore);
             var signed = signing.sign(source, metadata, targetTemp, placement, traceId);
-            log.info("pdf_op action=SIGN result=SUCCEEDED traceId={} bytes={} pages={} placement={} durationMs={}",
-                    traceId, signed.captured().size(), signed.pageCount(), placement != null, elapsedMs(started));
-            consumer.accept(new BinaryResult(suffixedName(originalFilename, "signed"), signed.captured().sha256(),
+            boolean resultCached = cacheStore.put(signed.captured());
+            log.info("pdf_op action=SIGN result=SUCCEEDED traceId={} bytes={} pages={} placement={} cacheHit={} "
+                    + "cached={} durationMs={}",
+                    traceId, signed.captured().size(), signed.pageCount(), placement != null,
+                    lease.fromCache(), resultCached, elapsedMs(started));
+            consumer.accept(new BinaryResult(suffixedName(input.filename(), "signed"), signed.captured().sha256(),
                     signed.captured().size(), signed.pageCount(), SigningService.VerificationState.VERIFIED,
-                    () -> Files.newInputStream(signed.captured().path())));
+                    () -> Files.newInputStream(signed.captured().path()), Map.of(), resultCached));
         }
     }
 
-    public void mockStamp(String originalFilename, InputStream input, MockStampService.StampOptions options,
+    public void mockStamp(PdfInput input, MockStampService.StampOptions options,
             byte[] sealImage, UUID traceId, PdfConsumer consumer) throws IOException {
         requireWrites();
         long started = System.nanoTime();
-        try (var sourceTemp = workspace.allocate(); var targetTemp = workspace.allocate()) {
-            var source = sourceTemp.capture(input);
+        try (var lease = acquireSource(input); var targetTemp = workspace.allocate()) {
+            var source = lease.captured();
             var metadata = inspection.inspect(source.path());
+            lease.cacheIfUploaded(cacheStore);
             var stamped = mockStamp.stamp(source, metadata, targetTemp, options, sealImage, traceId);
+            boolean resultCached = cacheStore.put(stamped.captured());
             log.info("pdf_op action=MOCK_STAMP result=SUCCEEDED traceId={} bytes={} pages={} mode={} page={} "
-                    + "allPages={} durationMs={}",
+                    + "allPages={} cacheHit={} cached={} durationMs={}",
                     traceId, stamped.captured().size(), stamped.pageCount(), stamped.resolvedMode(),
-                    stamped.targetPageNumber(), stamped.allPages(), elapsedMs(started));
+                    stamped.targetPageNumber(), stamped.allPages(), lease.fromCache(), resultCached,
+                    elapsedMs(started));
             Map<String, String> headers = Map.of(
                     "X-Pdf-Stamp-Mode", stamped.resolvedMode(),
                     "X-Pdf-Stamp-Page", Integer.toString(stamped.targetPageNumber()),
                     "X-Pdf-Stamp-All-Pages", Boolean.toString(stamped.allPages()));
-            consumer.accept(new BinaryResult(suffixedName(originalFilename, "stamped"), stamped.captured().sha256(),
+            consumer.accept(new BinaryResult(suffixedName(input.filename(), "stamped"), stamped.captured().sha256(),
                     stamped.captured().size(), stamped.pageCount(), stamped.signatureState(),
-                    () -> Files.newInputStream(stamped.captured().path()), headers));
+                    () -> Files.newInputStream(stamped.captured().path()), headers, resultCached));
         }
     }
 
-    public SigningService.VerifyResult verify(InputStream input, UUID traceId) throws IOException {
+    public SigningService.VerifyResult verify(PdfInput input, UUID traceId) throws IOException {
         long started = System.nanoTime();
-        try (var temp = workspace.allocate()) {
-            var captured = temp.capture(input);
+        try (var lease = acquireSource(input)) {
+            var captured = lease.captured();
             var metadata = inspection.inspect(captured.path());
+            lease.cacheIfUploaded(cacheStore);
             var result = signing.verify(captured, metadata, traceId);
-            log.info("pdf_op action=VERIFY result={} traceId={} bytes={} pages={} durationMs={}",
-                    result.state(), traceId, captured.size(), metadata.pageCount(), elapsedMs(started));
+            log.info("pdf_op action=VERIFY result={} traceId={} bytes={} pages={} cacheHit={} durationMs={}",
+                    result.state(), traceId, captured.size(), metadata.pageCount(), lease.fromCache(),
+                    elapsedMs(started));
             return result;
         }
     }
 
-    public StreamView extractStream(InputStream input, UUID traceId) throws IOException {
+    public StreamView extractStream(PdfInput input, UUID traceId) throws IOException {
         long started = System.nanoTime();
-        try (var temp = workspace.allocate()) {
-            var captured = temp.capture(input);
+        try (var lease = acquireSource(input)) {
+            var captured = lease.captured();
             var extracted = streamExtractor.extract(captured.path());
-            log.info("pdf_op action=STREAM result=SUCCEEDED traceId={} bytes={} pages={} events={} truncated={} durationMs={}",
+            lease.cacheIfUploaded(cacheStore);
+            log.info("pdf_op action=STREAM result=SUCCEEDED traceId={} bytes={} pages={} events={} truncated={} "
+                    + "cacheHit={} durationMs={}",
                     traceId, captured.size(), extracted.pageCount(), extracted.totalEvents(),
-                    extracted.eventsTruncated(), elapsedMs(started));
+                    extracted.eventsTruncated(), lease.fromCache(), elapsedMs(started));
             return new StreamView(captured.sha256(), extracted.pageCount(), extracted.totalEvents(),
                     extracted.eventsTruncated(), extracted.pages());
         }
     }
 
-    public XfaView extractXfa(InputStream input, UUID traceId) throws IOException {
+    public XfaView extractXfa(PdfInput input, UUID traceId) throws IOException {
         long started = System.nanoTime();
-        try (var temp = workspace.allocate()) {
-            var captured = temp.capture(input);
+        try (var lease = acquireSource(input)) {
+            var captured = lease.captured();
             var extracted = xfaExtractor.extract(captured.path());
-            log.info("pdf_op action=XFA result=SUCCEEDED traceId={} bytes={} present={} packets={} entries={} templateFields={} truncated={} durationMs={}",
+            lease.cacheIfUploaded(cacheStore);
+            log.info("pdf_op action=XFA result=SUCCEEDED traceId={} bytes={} present={} packets={} entries={} "
+                    + "templateFields={} truncated={} cacheHit={} durationMs={}",
                     traceId, captured.size(), extracted.present(), extracted.packets().size(),
                     extracted.entries().size(), extracted.templateFields().size(),
                     extracted.dataXmlTruncated() || extracted.entriesTruncated() || extracted.templateFieldsTruncated(),
-                    elapsedMs(started));
+                    lease.fromCache(), elapsedMs(started));
             return new XfaView(captured.sha256(), extracted.present(), extracted.dataRoot(), extracted.dataXml(),
                     extracted.dataXmlTruncated(), extracted.entries(), extracted.entriesTruncated(),
                     extracted.packets(), extracted.templateEditable(), extracted.templateFields(),
@@ -193,12 +215,12 @@ public class PdfWorkbenchService {
         }
     }
 
-    public void editXfaTemplate(String originalFilename, InputStream input,
+    public void editXfaTemplate(PdfInput input,
             List<PdfXfaTemplateEditor.BindingChange> changes, UUID traceId, PdfConsumer consumer) throws IOException {
         requireWrites();
         long started = System.nanoTime();
-        try (var sourceTemp = workspace.allocate(); var targetTemp = workspace.allocate()) {
-            var source = sourceTemp.capture(input);
+        try (var lease = acquireSource(input); var targetTemp = workspace.allocate()) {
+            var source = lease.captured();
             var metadata = inspection.inspect(source.path());
             if (metadata.hasSignature()
                     || (metadata.format() != PdfInspection.Format.XFA
@@ -206,6 +228,7 @@ public class PdfWorkbenchService {
                 throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY",
                         "This XFA template cannot be modified.");
             }
+            lease.cacheIfUploaded(cacheStore);
             try (OutputStream out = targetTemp.open()) {
                 xfaTemplateEditor.apply(source.path(), out, changes);
             }
@@ -216,13 +239,41 @@ public class PdfWorkbenchService {
                 throw PdfInspection.invalid();
             }
             xfaTemplateEditor.confirm(result.path(), changes);
+            boolean resultCached = cacheStore.put(result);
 
-            log.info("pdf_op action=XFA_TEMPLATE_EDIT result=SUCCEEDED traceId={} bytes={} pages={} changes={} durationMs={}",
+            log.info("pdf_op action=XFA_TEMPLATE_EDIT result=SUCCEEDED traceId={} bytes={} pages={} changes={} "
+                    + "cacheHit={} cached={} durationMs={}",
                     traceId, result.size(), resultMeta.pageCount(), changes == null ? 0 : changes.size(),
-                    elapsedMs(started));
-            consumer.accept(new BinaryResult(suffixedName(originalFilename, "template"), result.sha256(),
-                    result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path())));
+                    lease.fromCache(), resultCached, elapsedMs(started));
+            consumer.accept(new BinaryResult(suffixedName(input.filename(), "template"), result.sha256(),
+                    result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path()),
+                    Map.of(), resultCached));
         }
+    }
+
+    private SourceLease acquireSource(PdfInput input) throws IOException {
+        Objects.requireNonNull(input, "PdfInput is required");
+        if (input.stream() != null) {
+            var temp = workspace.allocate();
+            try {
+                var captured = temp.capture(input.stream());
+                return new SourceLease(temp, null, captured, false);
+            } catch (IOException | RuntimeException e) {
+                try {
+                    temp.close();
+                } catch (IOException suppressed) {
+                    e.addSuppressed(suppressed);
+                }
+                throw e;
+            }
+        }
+        String cacheKey = input.cacheKey();
+        if (!PdfCacheStore.isValidKey(cacheKey)) {
+            throw ApiProblem.badRequest("Invalid PDF cache key.");
+        }
+        var cached = cacheStore.acquire(cacheKey).orElseThrow(() -> new ApiProblem(
+                HttpStatus.GONE, "PDF_CACHE_MISS", "Cached PDF is no longer available. Please upload again."));
+        return new SourceLease(null, cached, cached.captured(), true);
     }
 
     private void requireWrites() {
@@ -274,6 +325,56 @@ public class PdfWorkbenchService {
         return base + "-" + suffix + ".pdf";
     }
 
+    public record PdfInput(String filename, InputStream stream, String cacheKey) {
+        public static PdfInput uploaded(String filename, InputStream stream) {
+            return new PdfInput(filename, Objects.requireNonNull(stream, "PDF input stream is required"), null);
+        }
+
+        public static PdfInput cached(String filename, String cacheKey) {
+            return new PdfInput(filename, null, cacheKey);
+        }
+    }
+
+    private static final class SourceLease implements AutoCloseable {
+        private final PdfTempWorkspace.TempFile tempFile;
+        private final PdfCacheStore.CachedFile cachedFile;
+        private final PdfTempWorkspace.Captured captured;
+        private final boolean fromCache;
+
+        private SourceLease(PdfTempWorkspace.TempFile tempFile, PdfCacheStore.CachedFile cachedFile,
+                PdfTempWorkspace.Captured captured, boolean fromCache) {
+            this.tempFile = tempFile;
+            this.cachedFile = cachedFile;
+            this.captured = captured;
+            this.fromCache = fromCache;
+        }
+
+        private PdfTempWorkspace.Captured captured() {
+            return captured;
+        }
+
+        private boolean fromCache() {
+            return fromCache;
+        }
+
+        private boolean cacheIfUploaded(PdfCacheStore cacheStore) {
+            if (fromCache) {
+                return true;
+            }
+            return cacheStore.put(captured);
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (cachedFile != null) {
+                cachedFile.close();
+            }
+            if (tempFile != null) {
+                tempFile.close();
+            }
+        }
+    }
+
     @FunctionalInterface
     public interface PdfConsumer {
         void accept(BinaryResult result) throws IOException;
@@ -286,10 +387,10 @@ public class PdfWorkbenchService {
 
     public record BinaryResult(String filename, String sha256, long byteLength, int pageCount,
             SigningService.VerificationState signatureState, StreamSupplier content,
-            Map<String, String> extraHeaders) {
+            Map<String, String> extraHeaders, boolean cached) {
         public BinaryResult(String filename, String sha256, long byteLength, int pageCount,
                 SigningService.VerificationState signatureState, StreamSupplier content) {
-            this(filename, sha256, byteLength, pageCount, signatureState, content, Map.of());
+            this(filename, sha256, byteLength, pageCount, signatureState, content, Map.of(), false);
         }
     }
 
@@ -298,7 +399,7 @@ public class PdfWorkbenchService {
 
     public record InspectView(String name, String sha256, long byteLength, int pageCount, PdfInspection.Format format,
             boolean hasSignature, boolean editable, String reason, List<PdfFields.Field> fields, List<String> warnings,
-            Capabilities capabilities) {
+            Capabilities capabilities, boolean cached) {
     }
 
     public record StreamView(String sha256, int pageCount, int totalEvents, boolean eventsTruncated,

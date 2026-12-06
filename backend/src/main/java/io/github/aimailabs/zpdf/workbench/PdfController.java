@@ -14,6 +14,7 @@ import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
 import io.github.aimailabs.zpdf.signing.MockStampService;
 import io.github.aimailabs.zpdf.signing.SigningService;
+import io.github.aimailabs.zpdf.workbench.PdfWorkbenchService.PdfInput;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -32,7 +33,7 @@ import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 无状态 PDF 处理 HTTP 端点：inspect / stream / xfa / edit / sign / verify。
+ * PDF 处理 HTTP 端点：inspect / stream / xfa / edit / sign / mock-stamp / verify，支持上传或 cacheKey 复用缓存。
  */
 @RestController
 @RequestMapping("/api/v1/pdf")
@@ -60,112 +61,143 @@ public class PdfController {
 
     @PostMapping(value = "/inspect", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public PdfWorkbenchService.InspectView inspect(@RequestParam("file") MultipartFile file,
+    public PdfWorkbenchService.InspectView inspect(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
             HttpServletRequest request) throws IOException {
-        acquire();
-        try (InputStream input = file.getInputStream()) {
-            return service.inspect(file.getOriginalFilename(), input, ApiRequest.traceId(request));
-        } finally {
-            transferSlots.release();
-        }
+        return withResolvedInput(file, cacheKey, filename, input -> service.inspect(input, ApiRequest.traceId(request)));
     }
 
     @PostMapping(value = "/stream", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public PdfWorkbenchService.StreamView stream(@RequestParam("file") MultipartFile file,
+    public PdfWorkbenchService.StreamView stream(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
             HttpServletRequest request) throws IOException {
-        acquire();
-        try (InputStream input = file.getInputStream()) {
-            return service.extractStream(input, ApiRequest.traceId(request));
-        } finally {
-            transferSlots.release();
-        }
+        return withResolvedInput(file, cacheKey, filename,
+                input -> service.extractStream(input, ApiRequest.traceId(request)));
     }
 
     @PostMapping(value = "/xfa", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public PdfWorkbenchService.XfaView xfa(@RequestParam("file") MultipartFile file,
+    public PdfWorkbenchService.XfaView xfa(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
             HttpServletRequest request) throws IOException {
-        acquire();
-        try (InputStream input = file.getInputStream()) {
-            return service.extractXfa(input, ApiRequest.traceId(request));
-        } finally {
-            transferSlots.release();
-        }
+        return withResolvedInput(file, cacheKey, filename,
+                input -> service.extractXfa(input, ApiRequest.traceId(request)));
     }
 
     @PostMapping(value = "/xfa/template", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public void editXfaTemplate(@RequestParam("file") MultipartFile file, HttpServletRequest request,
+    public void editXfaTemplate(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            HttpServletRequest request,
             HttpServletResponse response) throws IOException, ServletException {
         XfaTemplateEditPayload payload = readJsonPart(request, "changes", XfaTemplateEditPayload.class, true,
                 MAX_XFA_TEMPLATE_JSON_BYTES);
         if (payload == null || payload.changes() == null) {
             throw ApiProblem.badRequest("XFA binding changes payload is required.");
         }
-        acquire();
-        try (InputStream input = file.getInputStream()) {
-            service.editXfaTemplate(file.getOriginalFilename(), input, payload.changes(), ApiRequest.traceId(request),
+        withResolvedInput(file, cacheKey, filename, input -> {
+            service.editXfaTemplate(input, payload.changes(), ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
-        } finally {
-            transferSlots.release();
-        }
+            return null;
+        });
     }
 
     @PostMapping(value = "/edit", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public void edit(@RequestParam("file") MultipartFile file, HttpServletRequest request,
+    public void edit(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            HttpServletRequest request,
             HttpServletResponse response) throws IOException, ServletException {
         EditPayload payload = readJsonPart(request, "changes", EditPayload.class, true);
         if (payload == null || payload.changes() == null) {
             throw ApiProblem.badRequest("Field changes payload is required.");
         }
-        acquire();
-        try (InputStream input = file.getInputStream()) {
-            service.edit(file.getOriginalFilename(), input, payload.changes(), ApiRequest.traceId(request),
+        withResolvedInput(file, cacheKey, filename, input -> {
+            service.edit(input, payload.changes(), ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
-        } finally {
-            transferSlots.release();
-        }
+            return null;
+        });
     }
 
     @PostMapping(value = "/sign", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public void sign(@RequestParam("file") MultipartFile file, HttpServletRequest request,
+    public void sign(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            HttpServletRequest request,
             HttpServletResponse response) throws IOException, ServletException {
         SigningService.PlacementInput placement = readJsonPart(request, "placement",
                 SigningService.PlacementInput.class, false);
-        acquire();
-        try (InputStream input = file.getInputStream()) {
-            service.sign(file.getOriginalFilename(), input, placement, ApiRequest.traceId(request),
+        withResolvedInput(file, cacheKey, filename, input -> {
+            service.sign(input, placement, ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
-        } finally {
-            transferSlots.release();
-        }
+            return null;
+        });
     }
 
     @PostMapping(value = "/mock-stamp", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public void mockStamp(@RequestParam("file") MultipartFile file, HttpServletRequest request,
+    public void mockStamp(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            HttpServletRequest request,
             HttpServletResponse response) throws IOException, ServletException {
         MockStampService.StampOptions options = readJsonPart(request, "options",
                 MockStampService.StampOptions.class, false);
         byte[] sealImage = readOptionalBinaryPart(request, "sealImage", MAX_SEAL_IMAGE_BYTES);
-        acquire();
-        try (InputStream input = file.getInputStream()) {
-            service.mockStamp(file.getOriginalFilename(), input, options, sealImage, ApiRequest.traceId(request),
+        withResolvedInput(file, cacheKey, filename, input -> {
+            service.mockStamp(input, options, sealImage, ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
+            return null;
+        });
+    }
+
+    @PostMapping(value = "/verify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public SigningService.VerifyResult verify(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            HttpServletRequest request) throws IOException {
+        return withResolvedInput(file, cacheKey, filename, input -> service.verify(input, ApiRequest.traceId(request)));
+    }
+
+    private <T> T withResolvedInput(MultipartFile file, String cacheKey, String filename,
+            InputHandler<T> handler) throws IOException {
+        acquire();
+        try {
+            if (file != null && !file.isEmpty()) {
+                String resolvedName = (file.getOriginalFilename() != null && !file.getOriginalFilename().isBlank())
+                        ? file.getOriginalFilename()
+                        : filename;
+                try (InputStream stream = file.getInputStream()) {
+                    return handler.handle(PdfInput.uploaded(resolvedName, stream));
+                }
+            }
+            if (cacheKey != null && !cacheKey.isBlank()) {
+                return handler.handle(PdfInput.cached(filename, cacheKey.trim()));
+            }
+            if (file != null) {
+                throw ApiProblem.badRequest("Uploaded PDF file must not be empty.");
+            }
+            throw ApiProblem.badRequest("Either file or cacheKey is required.");
         } finally {
             transferSlots.release();
         }
     }
 
-    @PostMapping(value = "/verify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
-            produces = MediaType.APPLICATION_JSON_VALUE)
-    public SigningService.VerifyResult verify(@RequestParam("file") MultipartFile file,
-            HttpServletRequest request) throws IOException {
-        acquire();
-        try (InputStream input = file.getInputStream()) {
-            return service.verify(input, ApiRequest.traceId(request));
-        } finally {
-            transferSlots.release();
-        }
+    @FunctionalInterface
+    private interface InputHandler<T> {
+        T handle(PdfInput input) throws IOException;
     }
 
     private void acquire() {
@@ -239,6 +271,7 @@ public class PdfController {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Pdf-Sha256", result.sha256());
         response.setHeader("X-Pdf-Page-Count", Integer.toString(result.pageCount()));
+        response.setHeader("X-Pdf-Cached", Boolean.toString(result.cached()));
         if (result.signatureState() != null) {
             response.setHeader("X-Pdf-Signature-State", result.signatureState().name());
         }

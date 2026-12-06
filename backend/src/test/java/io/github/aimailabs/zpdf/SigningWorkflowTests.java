@@ -37,7 +37,8 @@ class SigningWorkflowTests {
 
 		@DynamicPropertySource
 		static void configure(DynamicPropertyRegistry registry) {
-			registry.add("app.temp.dir", () -> tempRoot.toAbsolutePath().toString());
+			registry.add("app.temp.dir", () -> tempRoot.resolve("work").toAbsolutePath().toString());
+			registry.add("app.cache.dir", () -> tempRoot.resolve("cache").toAbsolutePath().toString());
 			registry.add("app.features.write-enabled", () -> "true");
 			registry.add("app.features.signing-enabled", () -> "true");
 			registry.add("app.signing.provider", () -> "mock");
@@ -108,7 +109,8 @@ class SigningWorkflowTests {
 
 		@DynamicPropertySource
 		static void configure(DynamicPropertyRegistry registry) {
-			registry.add("app.temp.dir", () -> tempRoot.toAbsolutePath().toString());
+			registry.add("app.temp.dir", () -> tempRoot.resolve("work").toAbsolutePath().toString());
+			registry.add("app.cache.dir", () -> tempRoot.resolve("cache").toAbsolutePath().toString());
 			registry.add("app.features.write-enabled", () -> "true");
 			registry.add("app.features.signing-enabled", () -> "true");
 			registry.add("app.signing.provider", () -> "mock");

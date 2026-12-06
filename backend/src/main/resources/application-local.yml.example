@@ -10,6 +10,17 @@ app:
     # 可选：留空则自动使用系统临时目录下的 zpdf-work（请求结束自动清理）
     dir: "${APP_TEMP_DIR:}"
     min-free-bytes: "${APP_TEMP_MIN_FREE_BYTES:134217728}"
+  cache:
+    # 是否启用服务端上传 PDF 磁盘缓存（按内容 SHA-256 去重并在到期后自动删除）
+    enabled: "${APP_CACHE_ENABLED:true}"
+    # 可选：留空则自动使用系统临时目录下的 zpdf-cache
+    dir: "${APP_CACHE_DIR:}"
+    # 缓存保留时长（支持 Spring Duration，例如 30m / 24h / 7d）
+    ttl: "${APP_CACHE_TTL:24h}"
+    # 后台定时清理 Cron 表达式（默认每 10 分钟扫描一次）
+    cleanup-cron: "${APP_CACHE_CLEANUP_CRON:0 */10 * * * *}"
+    # 缓存目录总容量上限（字节，默认 512 MiB；0 表示不限总容量）
+    max-total-bytes: "${APP_CACHE_MAX_TOTAL_BYTES:536870912}"
   pdf:
     # 可选：指向本机可嵌入的 TTF/OTF 中文字体路径
     font-path: "${APP_PDF_FONT_PATH:}"

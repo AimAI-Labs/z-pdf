@@ -55,7 +55,8 @@ class ZpdfCoreApplicationTests {
 
 	@DynamicPropertySource
 	static void configureTempWorkspace(DynamicPropertyRegistry registry) {
-		registry.add("app.temp.dir", () -> tempRoot.toAbsolutePath().toString());
+		registry.add("app.temp.dir", () -> tempRoot.resolve("work").toAbsolutePath().toString());
+		registry.add("app.cache.dir", () -> tempRoot.resolve("cache").toAbsolutePath().toString());
 		registry.add("app.features.write-enabled", () -> "true");
 		registry.add("app.features.signing-enabled", () -> "false");
 		registry.add("app.signing.provider", () -> "");
@@ -76,7 +77,9 @@ class ZpdfCoreApplicationTests {
 				.andExpect(jsonPath("$.service").value("zpdf-core"))
 				.andExpect(jsonPath("$.features.writeEnabled").value(true))
 				.andExpect(jsonPath("$.features.signingEnabled").value(false))
-				.andExpect(jsonPath("$.features.acceptsPlacement").value(false));
+				.andExpect(jsonPath("$.features.acceptsPlacement").value(false))
+				.andExpect(jsonPath("$.features.cacheEnabled").value(true))
+				.andExpect(jsonPath("$.features.cacheTtlSeconds").value(86400));
 
 		mockMvc.perform(get("/actuator/health/readiness"))
 				.andExpect(status().isOk())

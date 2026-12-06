@@ -43,6 +43,12 @@ app:
   temp:
     dir: ${APP_TEMP_DIR:}
     min-free-bytes: ${APP_TEMP_MIN_FREE_BYTES:134217728}
+  cache:
+    enabled: ${APP_CACHE_ENABLED:true}
+    dir: ${APP_CACHE_DIR:}
+    ttl: ${APP_CACHE_TTL:24h}
+    cleanup-cron: "${APP_CACHE_CLEANUP_CRON:0 */10 * * * *}"
+    max-total-bytes: ${APP_CACHE_MAX_TOTAL_BYTES:536870912}
   pdf:
     font-path: ${APP_PDF_FONT_PATH:}
   features:
