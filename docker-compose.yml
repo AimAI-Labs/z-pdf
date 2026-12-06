@@ -9,13 +9,17 @@ services:
       network: host
       args:
         ZPDF_BUILD_REVISION: ${ZPDF_BUILD_REVISION:-unrecorded}
-        # 构建期代理独立配置，避免与宿主机终端或运行期代理互相干扰
+        # 默认使用阿里云（Debian/Maven）与淘宝（npmmirror）镜像加速构建；置空可回退官方源
+        APT_MIRROR: ${APT_MIRROR:-mirrors.aliyun.com}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+        MAVEN_MIRROR_URL: ${MAVEN_MIRROR_URL:-https://maven.aliyun.com/repository/public}
+        # 构建期代理独立配置（国内镜像域名默认走 NO_PROXY 直连，仅 GitHub PDF.js 等外网资源走代理）
         http_proxy: ${BUILD_HTTP_PROXY:-}
         https_proxy: ${BUILD_HTTPS_PROXY:-}
         HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
         HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
-        no_proxy: ${BUILD_NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
-        NO_PROXY: ${BUILD_NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local}
+        no_proxy: ${BUILD_NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local,*.aliyun.com,*.npmmirror.com}
+        NO_PROXY: ${BUILD_NO_PROXY:-localhost,127.0.0.1,172.18.0.1,*.local,*.aliyun.com,*.npmmirror.com}
     restart: on-failure:3
     stop_grace_period: 40s
     deploy:
