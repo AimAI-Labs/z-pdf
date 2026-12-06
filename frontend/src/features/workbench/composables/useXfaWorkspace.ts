@@ -75,8 +75,15 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
     retry: retryXfa,
     cancel: cancelXfaRequest,
     reset: resetXfaResource,
-  } = useSnapshotResource<PdfXfaResult, PdfSnapshot>(options.currentSnapshot, (snapshot, signal) =>
-    inspectPdfXfa(snapshot.bytes, snapshot.filename, signal, snapshot.cacheKey),
+  } = useSnapshotResource<PdfXfaResult, PdfSnapshot>(
+    options.currentSnapshot,
+    (snapshot, signal) =>
+      inspectPdfXfa(snapshot.bytes, snapshot.filename, signal, snapshot.cacheKey),
+    (data, meta) => {
+      if (data.cacheHit && meta.force) {
+        toast.info("已读取服务端缓存解析 XFA 数据，未重复上传 PDF。");
+      }
+    },
   );
 
   const xfaActive = computed(
@@ -304,11 +311,12 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
       const nextSnapshot = await options.commitBinaryResult(edited, "EDITED");
       if (!nextSnapshot) return;
       void loadXfa(nextSnapshot, true);
+      const hitSuffix = edited.cacheHit || nextSnapshot.cacheHit ? "（已读取服务端缓存）" : "";
       if (exportAfter) {
         triggerPdfDownload(edited.bytes, edited.filename);
-        toast.success("模板绑定已更新并导出新 PDF 模板。");
+        toast.success(`模板绑定已更新并导出新 PDF 模板${hitSuffix}。`);
       } else {
-        toast.success("XFA 模板绑定已更新，可在右侧继续查看或导出。");
+        toast.success(`XFA 模板绑定已更新，可在右侧继续查看或导出${hitSuffix}。`);
       }
     } catch (failure) {
       if (!options.lifetimeSignal.aborted) {

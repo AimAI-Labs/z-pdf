@@ -102,9 +102,10 @@ async function runVerify() {
     if (!lifetime.signal.aborted && props.snapshotKey === snapshotKey) {
       verification.value = result;
       const summary = VERIFICATION_LABELS[result.state];
-      if (summary.tone === "ok") toast.success(summary.text);
-      else if (summary.tone === "warn") toast.warning(summary.text);
-      else toast.info(summary.text);
+      const text = result.cacheHit ? `${summary.text}（已读取服务端缓存）` : summary.text;
+      if (summary.tone === "ok") toast.success(text);
+      else if (summary.tone === "warn") toast.warning(text);
+      else toast.info(text);
     }
   } catch (failure) {
     if (!lifetime.signal.aborted && props.snapshotKey === snapshotKey) {

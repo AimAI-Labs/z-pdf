@@ -84,7 +84,7 @@ public class PdfWorkbenchService {
                     reason == null ? "-" : reason, fieldList.size(), lease.fromCache(), cached, elapsedMs(started));
             return new InspectView(displayName(input.filename()), captured.sha256(), captured.size(),
                     metadata.pageCount(), metadata.format(), metadata.hasSignature(), editable, reason,
-                    fieldList, warnings, capabilities, cached);
+                    fieldList, warnings, capabilities, cached, lease.fromCache());
         }
     }
 
@@ -118,7 +118,7 @@ public class PdfWorkbenchService {
                     lease.fromCache(), resultCached, elapsedMs(started));
             consumer.accept(new BinaryResult(suffixedName(input.filename(), "edited"), result.sha256(),
                     result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path()),
-                    Map.of(), resultCached));
+                    Map.of(), resultCached, lease.fromCache()));
         }
     }
 
@@ -138,7 +138,7 @@ public class PdfWorkbenchService {
                     lease.fromCache(), resultCached, elapsedMs(started));
             consumer.accept(new BinaryResult(suffixedName(input.filename(), "signed"), signed.captured().sha256(),
                     signed.captured().size(), signed.pageCount(), SigningService.VerificationState.VERIFIED,
-                    () -> Files.newInputStream(signed.captured().path()), Map.of(), resultCached));
+                    () -> Files.newInputStream(signed.captured().path()), Map.of(), resultCached, lease.fromCache()));
         }
     }
 
@@ -163,7 +163,7 @@ public class PdfWorkbenchService {
                     "X-Pdf-Stamp-All-Pages", Boolean.toString(stamped.allPages()));
             consumer.accept(new BinaryResult(suffixedName(input.filename(), "stamped"), stamped.captured().sha256(),
                     stamped.captured().size(), stamped.pageCount(), stamped.signatureState(),
-                    () -> Files.newInputStream(stamped.captured().path()), headers, resultCached));
+                    () -> Files.newInputStream(stamped.captured().path()), headers, resultCached, lease.fromCache()));
         }
     }
 
@@ -192,7 +192,7 @@ public class PdfWorkbenchService {
                     traceId, captured.size(), extracted.pageCount(), extracted.totalEvents(),
                     extracted.eventsTruncated(), lease.fromCache(), elapsedMs(started));
             return new StreamView(captured.sha256(), extracted.pageCount(), extracted.totalEvents(),
-                    extracted.eventsTruncated(), extracted.pages());
+                    extracted.eventsTruncated(), extracted.pages(), lease.fromCache());
         }
     }
 
@@ -211,7 +211,7 @@ public class PdfWorkbenchService {
             return new XfaView(captured.sha256(), extracted.present(), extracted.dataRoot(), extracted.dataXml(),
                     extracted.dataXmlTruncated(), extracted.entries(), extracted.entriesTruncated(),
                     extracted.packets(), extracted.templateEditable(), extracted.templateFields(),
-                    extracted.templateFieldsTruncated());
+                    extracted.templateFieldsTruncated(), lease.fromCache());
         }
     }
 
@@ -247,7 +247,7 @@ public class PdfWorkbenchService {
                     lease.fromCache(), resultCached, elapsedMs(started));
             consumer.accept(new BinaryResult(suffixedName(input.filename(), "template"), result.sha256(),
                     result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path()),
-                    Map.of(), resultCached));
+                    Map.of(), resultCached, lease.fromCache()));
         }
     }
 
@@ -387,10 +387,10 @@ public class PdfWorkbenchService {
 
     public record BinaryResult(String filename, String sha256, long byteLength, int pageCount,
             SigningService.VerificationState signatureState, StreamSupplier content,
-            Map<String, String> extraHeaders, boolean cached) {
+            Map<String, String> extraHeaders, boolean cached, boolean cacheHit) {
         public BinaryResult(String filename, String sha256, long byteLength, int pageCount,
                 SigningService.VerificationState signatureState, StreamSupplier content) {
-            this(filename, sha256, byteLength, pageCount, signatureState, content, Map.of(), false);
+            this(filename, sha256, byteLength, pageCount, signatureState, content, Map.of(), false, false);
         }
     }
 
@@ -399,16 +399,16 @@ public class PdfWorkbenchService {
 
     public record InspectView(String name, String sha256, long byteLength, int pageCount, PdfInspection.Format format,
             boolean hasSignature, boolean editable, String reason, List<PdfFields.Field> fields, List<String> warnings,
-            Capabilities capabilities, boolean cached) {
+            Capabilities capabilities, boolean cached, boolean cacheHit) {
     }
 
     public record StreamView(String sha256, int pageCount, int totalEvents, boolean eventsTruncated,
-            List<PdfContentStreamExtractor.PageStream> pages) {
+            List<PdfContentStreamExtractor.PageStream> pages, boolean cacheHit) {
     }
 
     public record XfaView(String sha256, boolean present, String dataRoot, String dataXml, boolean dataXmlTruncated,
             List<PdfXfaExtractor.XfaEntry> entries, boolean entriesTruncated, List<PdfXfaExtractor.XfaPacket> packets,
             boolean templateEditable, List<PdfXfaExtractor.XfaTemplateField> templateFields,
-            boolean templateFieldsTruncated) {
+            boolean templateFieldsTruncated, boolean cacheHit) {
     }
 }

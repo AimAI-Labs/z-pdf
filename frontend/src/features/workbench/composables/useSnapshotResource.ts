@@ -12,6 +12,7 @@ export interface SnapshotResourceTarget {
 export function useSnapshotResource<TData, TSnapshot extends SnapshotResourceTarget>(
   currentSnapshot: Ref<TSnapshot | undefined>,
   fetcher: (snapshot: TSnapshot, signal: AbortSignal) => Promise<TData>,
+  onLoaded?: (data: TData, meta: { force: boolean }) => void,
 ) {
   const cache = shallowRef<{ snapshotKey: string; data: TData }>();
   const loading = ref(false);
@@ -57,6 +58,7 @@ export function useSnapshotResource<TData, TSnapshot extends SnapshotResourceTar
       const data = await fetcher(snapshot, request.signal);
       if (request.signal.aborted || currentSnapshot.value?.key !== snapshot.key) return;
       cache.value = { snapshotKey: snapshot.key, data };
+      onLoaded?.(data, { force });
     } catch (failure) {
       if (request.signal.aborted || currentSnapshot.value?.key !== snapshot.key) return;
       error.value = errorText(failure);

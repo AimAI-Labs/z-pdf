@@ -32,6 +32,31 @@ function pdfBlob(bytes: Uint8Array) {
   return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }
 
+export async function computePdfSha256(bytes: Uint8Array): Promise<string | undefined> {
+  if (typeof crypto === "undefined" || !crypto.subtle) {
+    return undefined;
+  }
+  try {
+    let buffer: ArrayBuffer;
+    if (bytes.buffer instanceof ArrayBuffer) {
+      buffer =
+        bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+          ? bytes.buffer
+          : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    } else {
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      buffer = copy.buffer;
+    }
+    const digest = await crypto.subtle.digest("SHA-256", buffer);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(
+      "",
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 async function readBinaryResult(
   response: Response,
   fallbackFilename: string,
@@ -41,7 +66,16 @@ async function readBinaryResult(
     ...result,
     signatureState: result.signatureState as VerificationState | null,
     cached: response.headers.get("X-Pdf-Cached") === "true",
+    cacheHit: response.headers.get("X-Pdf-Cache-Hit") === "true",
   };
+}
+
+async function readJsonResult<T extends { cacheHit?: boolean }>(response: Response): Promise<T> {
+  const data = (await response.json()) as T;
+  if (response.headers.get("X-Pdf-Cache-Hit") === "true" && !data.cacheHit) {
+    return { ...data, cacheHit: true };
+  }
+  return data;
 }
 
 async function requestWithPdf(
@@ -90,7 +124,7 @@ export async function inspectPdf(
   const response = await requestWithPdf("/pdf/inspect", bytes, filename, cacheKey, undefined, {
     signal,
   });
-  return (await response.json()) as InspectResult;
+  return readJsonResult<InspectResult>(response);
 }
 
 export async function inspectPdfStream(
@@ -102,7 +136,7 @@ export async function inspectPdfStream(
   const response = await requestWithPdf("/pdf/stream", bytes, filename, cacheKey, undefined, {
     signal,
   });
-  return (await response.json()) as PdfStreamResult;
+  return readJsonResult<PdfStreamResult>(response);
 }
 
 export async function inspectPdfXfa(
@@ -114,7 +148,7 @@ export async function inspectPdfXfa(
   const response = await requestWithPdf("/pdf/xfa", bytes, filename, cacheKey, undefined, {
     signal,
   });
-  return (await response.json()) as PdfXfaResult;
+  return readJsonResult<PdfXfaResult>(response);
 }
 
 export async function editPdfXfaTemplate(
@@ -251,5 +285,5 @@ export async function verifyPdf(
   const response = await requestWithPdf("/pdf/verify", bytes, filename, cacheKey, undefined, {
     signal,
   });
-  return (await response.json()) as VerifyResult;
+  return readJsonResult<VerifyResult>(response);
 }

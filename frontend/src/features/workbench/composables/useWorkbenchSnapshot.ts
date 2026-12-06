@@ -1,13 +1,20 @@
 import { computed, onBeforeUnmount, ref, shallowRef, type Ref } from "vue";
 import { toast } from "@/components/ui/toast";
 import { triggerPdfDownload } from "@/lib/download";
-import { errorText, inspectPdf, type BinaryPdfResult, type InspectResult } from "../api";
+import {
+  computePdfSha256,
+  errorText,
+  inspectPdf,
+  type BinaryPdfResult,
+  type InspectResult,
+} from "../api";
 
 export type SnapshotKind = "LOCAL_PREVIEW" | "ORIGINAL" | "EDITED" | "SIGNED" | "MOCK_STAMPED";
 
 export interface PdfSnapshot {
   key: string;
   cacheKey?: string;
+  cacheHit?: boolean;
   filename: string;
   bytes: Uint8Array;
   pageCount?: number;
@@ -21,6 +28,7 @@ export const MAX_PDF_BYTES = 25 * 1024 * 1024;
 export interface UseWorkbenchSnapshotOptions {
   page: Ref<number>;
   tab: Ref<string>;
+  cacheEnabled?: Ref<boolean>;
   lifetimeSignal: AbortSignal;
   onResetEditingState: () => void;
   onCloseBase64: () => void;
@@ -77,11 +85,15 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (request.signal.aborted) return;
-      const result = await inspectPdf(bytes, file.name, request.signal);
+      const localSha256 =
+        options.cacheEnabled?.value !== false ? await computePdfSha256(bytes) : undefined;
+      if (request.signal.aborted) return;
+      const result = await inspectPdf(bytes, file.name, request.signal, localSha256);
       if (request.signal.aborted) return;
       const snapshot: PdfSnapshot = {
         key: nextSnapshotKey(result.sha256),
         cacheKey: result.cached ? result.sha256 : undefined,
+        cacheHit: result.cacheHit === true,
         filename: result.name || file.name,
         bytes,
         pageCount: result.pageCount,
@@ -94,9 +106,11 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       options.page.value = 1;
       options.tab.value = "fields";
       toast.success(
-        result.cached
-          ? "PDF 已载入并完成解析（已加入服务端临时缓存，按配置定时清理）。"
-          : "PDF 已在本地载入并完成解析（服务端不保存文件）。",
+        result.cacheHit
+          ? "已命中服务端缓存，跳过重复上传并完成解析。"
+          : result.cached
+            ? "PDF 已载入并完成解析（已加入服务端临时缓存，按配置定时清理）。"
+            : "PDF 已在本地载入并完成解析（服务端不保存文件）。",
       );
     } catch (failure) {
       if (!request.signal.aborted) {
@@ -146,12 +160,21 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     const targetKey = snapshot.key;
 
     try {
-      const result = await inspectPdf(snapshot.bytes, snapshot.filename, request.signal);
+      const localSha256 =
+        options.cacheEnabled?.value !== false ? await computePdfSha256(snapshot.bytes) : undefined;
+      if (request.signal.aborted || currentSnapshot.value?.key !== targetKey) return;
+      const result = await inspectPdf(
+        snapshot.bytes,
+        snapshot.filename,
+        request.signal,
+        localSha256,
+      );
       if (request.signal.aborted || currentSnapshot.value?.key !== targetKey) return;
       const upgraded: PdfSnapshot = {
         ...currentSnapshot.value,
         key: nextSnapshotKey(result.sha256),
         cacheKey: result.cached ? result.sha256 : undefined,
+        cacheHit: result.cacheHit === true,
         filename: result.name || snapshot.filename,
         pageCount: currentSnapshot.value.pageCount ?? result.pageCount,
         inspected: result,
@@ -163,7 +186,11 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       options.page.value = Math.min(options.page.value, Math.max(1, upgraded.pageCount ?? 0));
       options.tab.value = "fields";
       options.onCloseBase64();
-      toast.success("已完成字段与签章能力解析。");
+      toast.success(
+        result.cacheHit
+          ? "已命中服务端缓存，完成字段与签章能力解析。"
+          : "已完成字段与签章能力解析。",
+      );
     } catch (failure) {
       if (!request.signal.aborted) {
         toast.error(errorText(failure));
@@ -189,6 +216,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     const nextSnapshot: PdfSnapshot = {
       key: nextSnapshotKey(reinspected.sha256),
       cacheKey: reinspected.cached ? reinspected.sha256 : undefined,
+      cacheHit: reinspected.cacheHit === true,
       filename: result.filename,
       bytes: result.bytes,
       pageCount: reinspected.pageCount,

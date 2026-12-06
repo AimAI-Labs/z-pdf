@@ -40,6 +40,13 @@ const emit = defineEmits<{
         仅本地预览
       </StatusBadge>
       <StatusBadge v-else>本地原件</StatusBadge>
+      <StatusBadge
+        v-if="snapshot.cacheHit"
+        tone="ok"
+        title="本次解析直接读取服务端缓存，未重复上传文件"
+      >
+        命中缓存
+      </StatusBadge>
       <small class="text-[12px] tabular-nums text-muted-foreground">
         {{ snapshot.inspected ? `${snapshot.inspected.format} · ` : "" }}
         {{ snapshot.pageCount ? `${snapshot.pageCount} 页 · ` : "" }}

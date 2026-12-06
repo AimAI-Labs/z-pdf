@@ -65,7 +65,9 @@ class PdfCacheStoreTests {
 
 		String inspectBody = mockMvc.perform(multipart("/api/v1/pdf/inspect").file(upload))
 				.andExpect(status().isOk())
+				.andExpect(header().string("X-Pdf-Cache-Hit", "false"))
 				.andExpect(jsonPath("$.cached").value(true))
+				.andExpect(jsonPath("$.cacheHit").value(false))
 				.andExpect(jsonPath("$.sha256").isNotEmpty())
 				.andReturn()
 				.getResponse()
@@ -80,6 +82,8 @@ class PdfCacheStoreTests {
 						.param("cacheKey", originalSha)
 						.param("filename", "report.pdf"))
 				.andExpect(status().isOk())
+				.andExpect(header().string("X-Pdf-Cache-Hit", "true"))
+				.andExpect(jsonPath("$.cacheHit").value(true))
 				.andExpect(jsonPath("$.sha256").value(originalSha));
 
 		String changesJson = """
@@ -95,6 +99,7 @@ class PdfCacheStoreTests {
 						.part(new MockPart("changes", changesJson.getBytes(StandardCharsets.UTF_8))))
 				.andExpect(status().isOk())
 				.andExpect(header().string("X-Pdf-Cached", "true"))
+				.andExpect(header().string("X-Pdf-Cache-Hit", "true"))
 				.andExpect(header().exists("X-Pdf-Sha256"))
 				.andReturn()
 				.getResponse();
@@ -106,6 +111,8 @@ class PdfCacheStoreTests {
 						.param("cacheKey", editedSha)
 						.param("filename", "report-edited.pdf"))
 				.andExpect(status().isOk())
+				.andExpect(header().string("X-Pdf-Cache-Hit", "true"))
+				.andExpect(jsonPath("$.cacheHit").value(true))
 				.andExpect(jsonPath("$.sha256").value(editedSha))
 				.andExpect(jsonPath("$.fields[?(@.fullName=='title')].value").value("Cached Edit"));
 

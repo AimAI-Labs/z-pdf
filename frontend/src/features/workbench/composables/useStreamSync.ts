@@ -1,4 +1,5 @@
 import { computed, ref, shallowRef, type Ref } from "vue";
+import { toast } from "@/components/ui/toast";
 import { inspectPdfStream, type PdfStreamResult, type StreamHighlight } from "../api";
 import { streamEventKey } from "../streamSearch";
 import { useSnapshotResource } from "./useSnapshotResource";
@@ -32,6 +33,11 @@ export function useStreamSync(options: UseStreamSyncOptions) {
     options.currentSnapshot,
     (snapshot, signal) =>
       inspectPdfStream(snapshot.bytes, snapshot.filename, signal, snapshot.cacheKey),
+    (data) => {
+      if (data.cacheHit) {
+        toast.info("已读取服务端缓存解析页面数据流，未重复上传 PDF。");
+      }
+    },
   );
 
   const streamSyncEnabled = computed(

@@ -117,6 +117,7 @@ export interface PdfStreamResult {
   totalEvents: number;
   eventsTruncated: boolean;
   pages: StreamPage[];
+  cacheHit?: boolean;
 }
 
 export interface XfaEntry {
@@ -174,6 +175,7 @@ export interface PdfXfaResult {
   templateEditable?: boolean;
   templateFields?: XfaTemplateField[];
   templateFieldsTruncated?: boolean;
+  cacheHit?: boolean;
 }
 
 export type FieldValue = string | boolean;
@@ -202,6 +204,7 @@ export interface InspectResult {
   fields: Field[];
   warnings: string[];
   cached?: boolean;
+  cacheHit?: boolean;
   capabilities: {
     canEdit: boolean;
     canSign: boolean;
@@ -249,6 +252,7 @@ export interface VerifyResult {
   mode: VerificationMode;
   signatures: SignatureDetail[];
   checkedAt: string;
+  cacheHit?: boolean;
 }
 
 export interface BinaryPdfResult {
@@ -258,6 +262,7 @@ export interface BinaryPdfResult {
   signatureState: VerificationState | null;
   filename: string;
   cached: boolean;
+  cacheHit: boolean;
 }
 
 export interface MockStampResult extends BinaryPdfResult {

@@ -107,6 +107,7 @@ const {
 } = useWorkbenchSnapshot({
   page,
   tab,
+  cacheEnabled: computed(() => health.value?.features.cacheEnabled !== false),
   lifetimeSignal: lifetime.signal,
   onResetEditingState: () => resetEditingStateImpl(),
   onCloseBase64: () => setBase64Open(false),
@@ -276,7 +277,8 @@ async function applyEdits() {
     if (lifetime.signal.aborted) return;
     const updated = await commitBinaryResult(edited, "EDITED");
     if (updated) {
-      toast.success("字段修改已回写并重新校验，可直接预览或下载。");
+      const hitSuffix = edited.cacheHit || updated.cacheHit ? "（已读取服务端缓存）" : "";
+      toast.success(`字段修改已回写并重新校验，可直接预览或下载${hitSuffix}。`);
     }
   } catch (failure) {
     if (lifetime.signal.aborted) return;
@@ -296,7 +298,8 @@ async function handleSigned(result: BinaryPdfResult) {
   try {
     const updated = await commitBinaryResult(result, "SIGNED");
     if (updated) {
-      toast.success("签章与验签已通过，已加载已签 PDF，可直接下载保存。");
+      const hitSuffix = result.cacheHit || updated.cacheHit ? "（已读取服务端缓存）" : "";
+      toast.success(`签章与验签已通过，已加载已签 PDF，可直接下载保存${hitSuffix}。`);
     }
   } catch (failure) {
     if (!lifetime.signal.aborted) {
@@ -330,7 +333,10 @@ async function handleMockStamped(result: MockStampResult) {
         ? `第 ${result.stampPage} 页`
         : "目标页";
     const sigDesc = result.signatureState ? "已写入模拟数字签名" : "纯可视化印章";
-    toast.success(`模拟盖章完成（${modeDesc} · ${scopeDesc} · ${sigDesc}），可检查签名或下载。`);
+    const hitSuffix = result.cacheHit || updated.cacheHit ? " · 已读取服务端缓存" : "";
+    toast.success(
+      `模拟盖章完成（${modeDesc} · ${scopeDesc} · ${sigDesc}${hitSuffix}），可检查签名或下载。`,
+    );
   } catch (failure) {
     if (!lifetime.signal.aborted) {
       toast.error(errorText(failure));
