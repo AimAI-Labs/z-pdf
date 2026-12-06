@@ -1,100 +1,50 @@
 <script setup lang="ts">
 import { Search } from "@lucide/vue";
-import type { editor } from "monaco-editor";
-import { onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
+import { onMounted, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
-import { resolvedTheme } from "@/lib/theme";
+import { type MonacoLanguage, useMonacoEditor } from "./useMonacoEditor";
 
 const props = defineProps<{
   text: string;
-  language: "xml" | "plaintext";
+  language: MonacoLanguage;
   title: string;
   lineNumbers?: readonly number[];
 }>();
 
 const host = useTemplateRef<HTMLDivElement>("host");
-const ready = ref(false);
-const failed = ref(false);
-let editorApi: typeof editor | undefined;
-let instance: editor.IStandaloneCodeEditor | undefined;
-let model: editor.ITextModel | undefined;
-let disposed = false;
 
-function updateModel() {
-  if (!instance || !editorApi) return;
-  const previous = model;
-  model = editorApi.createModel(props.text, props.language);
-  instance.setModel(model);
-  previous?.dispose();
-  instance.setPosition({ lineNumber: 1, column: 1 });
-  instance.setScrollPosition({ scrollTop: 0, scrollLeft: 0 });
+function lineNumberOption(original?: readonly number[]) {
+  return original ? (line: number) => String(original[line - 1] ?? line) : ("on" as const);
 }
 
-function applyEditorTheme() {
-  editorApi?.setTheme(resolvedTheme.value === "dark" ? "vs-dark" : "vs");
-}
-
-function updateLineNumbers() {
-  const original = props.lineNumbers;
-  instance?.updateOptions({
-    lineNumbers: original ? (line) => String(original[line - 1] ?? line) : "on",
-  });
-}
-
-onMounted(async () => {
-  try {
-    const { editor: api } = await import("./monaco");
-    if (disposed || !host.value) return;
-    editorApi = api;
-    instance = api.create(host.value, {
-      model: null,
-      readOnly: true,
-      domReadOnly: true,
-      tabFocusMode: true,
-      ariaLabel: props.title,
-      automaticLayout: true,
-      // Simple wrapping keeps large minified XML lines readable without DOM measurement.
-      wordWrap: "on",
-      wrappingStrategy: "simple",
-      maxTokenizationLineLength: 4000,
-      largeFileOptimizations: true,
-      bracketPairColorization: { enabled: false },
-      occurrencesHighlight: "off",
-      selectionHighlight: false,
-      folding: false,
-      minimap: { enabled: false },
-      renderLineHighlight: "none",
-      scrollBeyondLastLine: false,
-      links: false,
-      fontSize: 12,
-    });
-    applyEditorTheme();
-    updateModel();
-    updateLineNumbers();
-    ready.value = true;
-  } catch {
-    failed.value = true;
-  }
+const { ready, failed, mount, setModel, updateOptions, find } = useMonacoEditor({
+  buildOptions: () => ({
+    readOnly: true,
+    domReadOnly: true,
+    ariaLabel: props.title,
+    maxTokenizationLineLength: 4000,
+    renderLineHighlight: "none",
+    lineNumbers: lineNumberOption(props.lineNumbers),
+  }),
 });
 
-watch(() => [props.text, props.language] as const, updateModel);
-watch(() => props.lineNumbers, updateLineNumbers);
-watch(resolvedTheme, applyEditorTheme);
+onMounted(() => {
+  if (!host.value) return;
+  void mount(host.value, { text: props.text, language: props.language, resetScroll: true });
+});
+
+watch(
+  () => [props.text, props.language] as const,
+  ([text, language]) => setModel(text, language, true),
+);
+watch(
+  () => props.lineNumbers,
+  (original) => updateOptions({ lineNumbers: lineNumberOption(original) }),
+);
 watch(
   () => props.title,
-  (ariaLabel) => instance?.updateOptions({ ariaLabel }),
+  (ariaLabel) => updateOptions({ ariaLabel }),
 );
-
-onUnmounted(() => {
-  disposed = true;
-  instance?.dispose();
-  model?.dispose();
-});
-
-function find() {
-  instance?.focus();
-  void instance?.getAction("actions.find")?.run();
-}
 </script>
 
 <template>

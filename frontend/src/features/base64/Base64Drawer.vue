@@ -1,17 +1,5 @@
 <script setup lang="ts">
-import {
-  Check,
-  Copy,
-  Download,
-  FileCode2,
-  FileDown,
-  FileSearch,
-  Search,
-  Trash2,
-  Upload,
-  X,
-} from "@lucide/vue";
-import type { editor } from "monaco-editor";
+import { Download, FileCode2, FileDown, FileSearch, Upload, X } from "@lucide/vue";
 import {
   DialogClose,
   DialogContent,
@@ -23,15 +11,15 @@ import {
   SplitterPanel,
   SplitterResizeHandle,
 } from "reka-ui";
-import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, useTemplateRef } from "vue";
 import FileDropOverlay from "@/components/shared/FileDropOverlay.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useFileDrop } from "@/lib/fileDrop";
 import { formatByteCount as formatBytes } from "@/lib/format";
-import { resolvedTheme } from "@/lib/theme";
-import { decodePdf, encodePdf, maxInputLength, maxPdfBytes } from "./pdfBase64";
+import Base64TextEditor from "./Base64TextEditor.vue";
+import { decodePdf, encodePdf, maxPdfBytes } from "./pdfBase64";
 
 const props = defineProps<{
   open: boolean;
@@ -50,28 +38,12 @@ const emit = defineEmits<{
 }>();
 
 const fileInput = useTemplateRef<HTMLInputElement>("fileInput");
-const editorHost = useTemplateRef<HTMLDivElement>("editorHost");
-const fallbackInput = useTemplateRef<HTMLTextAreaElement>("fallbackInput");
+const textEditor = useTemplateRef<InstanceType<typeof Base64TextEditor>>("textEditor");
 
-const hasText = ref(false);
-const textLength = ref(0);
 const dataUrl = ref(false);
 const reading = ref(false);
-const copied = ref(false);
-const editorReady = ref(false);
-const editorFailed = ref(false);
 
 let reader: FileReader | null = null;
-let copyTimer: number | undefined;
-let revision = 0;
-
-let editorApi: typeof editor | undefined;
-let instance: editor.IStandaloneCodeEditor | undefined;
-let model: editor.ITextModel | undefined;
-let contentListener: { dispose: () => void } | undefined;
-let editorGeneration = 0;
-let applyingProgrammaticEdit = false;
-let pendingText: string | null = null;
 
 const hasDocument = computed(() => Boolean(props.bytes && props.bytes.byteLength > 0));
 const currentTooLarge = computed(() => (props.bytes?.byteLength ?? 0) > maxPdfBytes);
@@ -85,136 +57,18 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
   onError: (msg) => toast.error(msg),
 });
 
-function resetTransient() {
-  revision++;
+function abortPendingRead() {
   reader?.abort();
   reader = null;
   reading.value = false;
-  copied.value = false;
-  window.clearTimeout(copyTimer);
+  textEditor.value?.resetCopyState();
 }
 
-function getEditorText(): string {
-  if (model) return model.getValue();
-  if (fallbackInput.value) return fallbackInput.value.value;
-  return pendingText ?? "";
-}
-
-function setEditorText(next: string) {
-  pendingText = null;
-  if (model) {
-    applyingProgrammaticEdit = true;
-    try {
-      model.setValue(next);
-    } finally {
-      applyingProgrammaticEdit = false;
-    }
-    instance?.setPosition({ lineNumber: 1, column: 1 });
-    instance?.setScrollPosition({ scrollTop: 0, scrollLeft: 0 });
-  } else if (fallbackInput.value) {
-    fallbackInput.value.value = next;
-  } else {
-    pendingText = next;
-  }
-  textLength.value = next.length;
-  hasText.value = next.length > 0;
-}
-
-function applyEditorTheme() {
-  editorApi?.setTheme(resolvedTheme.value === "dark" ? "vs-dark" : "vs");
-}
-
-function disposeEditor() {
-  editorGeneration++;
-  contentListener?.dispose();
-  contentListener = undefined;
-  instance?.dispose();
-  instance = undefined;
-  model?.dispose();
-  model = undefined;
-  editorReady.value = false;
-}
-
-async function initEditor(host: HTMLDivElement) {
-  if (instance || editorFailed.value) return;
-  const currentGen = ++editorGeneration;
-  try {
-    const { editor: api } = await import("@/components/ui/monaco");
-    if (currentGen !== editorGeneration || !props.open || editorHost.value !== host) return;
-
-    editorApi = api;
-    const initial = pendingText ?? "";
-    pendingText = null;
-    model = api.createModel(initial, "plaintext");
-    instance = api.create(host, {
-      model,
-      readOnly: false,
-      tabFocusMode: true,
-      ariaLabel: "Base64 文本",
-      automaticLayout: true,
-      wordWrap: "on",
-      wrappingStrategy: "simple",
-      maxTokenizationLineLength: 1000,
-      largeFileOptimizations: true,
-      bracketPairColorization: { enabled: false },
-      occurrencesHighlight: "off",
-      selectionHighlight: false,
-      folding: false,
-      minimap: { enabled: false },
-      unicodeHighlight: {
-        ambiguousCharacters: false,
-        invisibleCharacters: false,
-      },
-      scrollBeyondLastLine: false,
-      lineNumbers: "on",
-      links: false,
-      fontSize: 12,
-    });
-    applyEditorTheme();
-
-    contentListener = model.onDidChangeContent(() => {
-      if (applyingProgrammaticEdit || !model) return;
-      resetTransient();
-      const length = model.getValueLength();
-      if (length > maxInputLength) {
-        applyingProgrammaticEdit = true;
-        try {
-          model.setValue("");
-        } finally {
-          applyingProgrammaticEdit = false;
-        }
-        textLength.value = 0;
-        hasText.value = false;
-        toast.error("Base64 文本超过输入上限。");
-        return;
-      }
-      textLength.value = length;
-      hasText.value = length > 0;
-    });
-
-    textLength.value = initial.length;
-    hasText.value = initial.length > 0;
-    editorReady.value = true;
-  } catch {
-    if (currentGen === editorGeneration) {
-      editorFailed.value = true;
-    }
+function clearFileSelection() {
+  if (fileInput.value) {
+    fileInput.value.value = "";
   }
 }
-
-watch(
-  [() => props.open, editorHost],
-  ([open, host]) => {
-    if (open && host) {
-      void initEditor(host);
-    } else if (!open) {
-      disposeEditor();
-    }
-  },
-  { flush: "post" },
-);
-
-watch(resolvedTheme, applyEditorTheme);
 
 function guardReplace(title: string, description: string, accept: () => void) {
   if (props.confirmReplace) {
@@ -232,9 +86,7 @@ function triggerFilePick() {
 function fileChanged() {
   const input = fileInput.value;
   const file = input?.files?.[0];
-  if (input) {
-    input.value = "";
-  }
+  clearFileSelection();
   if (!file) return;
   loadLocalFileForEncode(file);
 }
@@ -257,7 +109,7 @@ function loadLocalFileForEncode(file: File) {
 }
 
 function readAndEncodeFile(file: File) {
-  resetTransient();
+  abortPendingRead();
   const current = new FileReader();
   const outputDataUrl = dataUrl.value;
   reader = current;
@@ -272,11 +124,11 @@ function readAndEncodeFile(file: File) {
     }
     try {
       const bytes = new Uint8Array(current.result);
-      setEditorText(encodePdf(bytes, outputDataUrl));
+      textEditor.value?.setText(encodePdf(bytes, outputDataUrl));
       emit("loaded-local", { bytes, filename: file.name });
       toast.success(`已编码 ${formatBytes(file.size)} 字节并在左侧预览。`);
     } catch (issue) {
-      toast.error(message(issue, "无法编码 PDF 文件。"));
+      toast.error(errorMessage(issue, "无法编码 PDF 文件。"));
     }
   };
   current.onerror = () => {
@@ -306,23 +158,23 @@ function encodeCurrent() {
     return;
   }
 
-  resetTransient();
+  abortPendingRead();
   try {
-    setEditorText(encodePdf(bytes, dataUrl.value));
+    textEditor.value?.setText(encodePdf(bytes, dataUrl.value));
     toast.success(`已编码当前 PDF（${formatBytes(bytes.byteLength)} 字节）。`);
   } catch (issue) {
-    toast.error(message(issue, "无法编码当前 PDF。"));
+    toast.error(errorMessage(issue, "无法编码当前 PDF。"));
   }
 }
 
 function decodeText() {
   if (reading.value || props.busy) return;
-  resetTransient();
+  abortPendingRead();
   let bytes: Uint8Array<ArrayBuffer>;
   try {
-    bytes = decodePdf(getEditorText());
+    bytes = decodePdf(textEditor.value?.getText() ?? "");
   } catch (issue) {
-    toast.error(message(issue, "无法解码 Base64 文本。"));
+    toast.error(errorMessage(issue, "无法解码 Base64 文本。"));
     return;
   }
 
@@ -332,70 +184,15 @@ function decodeText() {
   });
 }
 
-function fallbackTextChanged() {
-  resetTransient();
-  const input = fallbackInput.value;
-  if (input && input.textLength > maxInputLength) {
-    input.value = "";
-    toast.error("Base64 文本超过输入上限。");
-  }
-  const len = input?.textLength ?? 0;
-  textLength.value = len;
-  hasText.value = len > 0;
-}
-
-function checkFallbackPaste(event: ClipboardEvent) {
-  const input = fallbackInput.value;
-  const pastedLength = event.clipboardData?.getData("text/plain").length;
-  if (
-    input &&
-    pastedLength &&
-    input.textLength - (input.selectionEnd - input.selectionStart) + pastedLength > maxInputLength
-  ) {
-    event.preventDefault();
-    toast.error("粘贴后的 Base64 文本将超过输入上限。");
-  }
-}
-
-function findInEditor() {
-  instance?.focus();
-  void instance?.getAction("actions.find")?.run();
-}
-
-async function copyText() {
-  const text = getEditorText();
-  if (!text) return;
-  const current = revision;
-  try {
-    await navigator.clipboard.writeText(text);
-    if (current === revision) {
-      toast.success("已复制到剪贴板。");
-      copied.value = true;
-      window.clearTimeout(copyTimer);
-      copyTimer = window.setTimeout(() => {
-        copied.value = false;
-      }, 1800);
-    }
-  } catch {
-    if (current === revision) {
-      if (instance && model) {
-        instance.focus();
-        instance.setSelection(model.getFullModelRange());
-      } else if (fallbackInput.value) {
-        fallbackInput.value.focus();
-        fallbackInput.value.select();
-      }
-      toast.info("已选中文本，请使用系统复制快捷键。");
-    }
-  }
-}
-
 function clearText() {
-  resetTransient();
-  if (fileInput.value) {
-    fileInput.value.value = "";
-  }
-  setEditorText("");
+  abortPendingRead();
+  clearFileSelection();
+  textEditor.value?.clear();
+}
+
+function handleEditorClear() {
+  abortPendingRead();
+  clearFileSelection();
 }
 
 function handleInteractOutside(event: Event) {
@@ -405,7 +202,7 @@ function handleInteractOutside(event: Event) {
   }
 }
 
-function message(issue: unknown, fallback: string): string {
+function errorMessage(issue: unknown, fallback: string): string {
   return issue instanceof Error && issue.constructor === Error ? issue.message : fallback;
 }
 
@@ -414,7 +211,6 @@ defineExpose({ loadLocalFileForEncode, clearText });
 onMounted(() => window.addEventListener("pagehide", clearText));
 onUnmounted(() => {
   window.removeEventListener("pagehide", clearText);
-  disposeEditor();
   clearText();
 });
 </script>
@@ -567,91 +363,13 @@ onUnmounted(() => {
                   </label>
                 </div>
 
-                <div class="flex min-h-[16rem] flex-1 flex-col gap-1.5">
-                  <div class="flex shrink-0 items-center justify-between gap-2">
-                    <div class="flex items-baseline gap-2">
-                      <span class="text-[13px] font-semibold tracking-[-0.012em] text-foreground">
-                        Base64 文本
-                      </span>
-                      <span v-if="hasText" class="text-[11px] tabular-nums text-muted-foreground">
-                        {{ textLength.toLocaleString("zh-CN") }} 字符
-                      </span>
-                    </div>
-                    <div class="flex items-center gap-1">
-                      <Button
-                        v-if="editorReady && !editorFailed"
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        @click="findInEditor"
-                      >
-                        <Search class="size-3.5" />
-                        查找
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        :disabled="!hasText"
-                        @click="copyText"
-                      >
-                        <Check
-                          v-if="copied"
-                          class="size-3.5 text-emerald-600 dark:text-emerald-400"
-                        />
-                        <Copy v-else class="size-3.5" />
-                        {{ copied ? "已复制" : "复制" }}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        :disabled="!hasText && !reading"
-                        @click="clearText"
-                      >
-                        <Trash2 class="size-3.5" />
-                        清空
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div
-                    v-if="!editorFailed"
-                    class="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-input bg-background"
-                  >
-                    <p
-                      v-if="!editorReady"
-                      class="px-3 py-2 text-[12px] text-muted-foreground"
-                      role="status"
-                    >
-                      正在加载文本编辑器…
-                    </p>
-                    <p
-                      v-else-if="!hasText"
-                      class="pointer-events-none absolute top-2 left-14 right-4 z-10 text-[12px] text-muted-foreground/80"
-                    >
-                      在此粘贴纯 Base64 或 data:application/pdf;base64,… 文本，或点击上方编码当前
-                      PDF
-                    </p>
-                    <div ref="editorHost" class="min-h-0 w-full flex-1" />
-                  </div>
-
-                  <textarea
-                    v-else
-                    id="base64-text"
-                    ref="fallbackInput"
-                    rows="10"
-                    spellcheck="false"
-                    autocomplete="off"
-                    autocapitalize="off"
-                    wrap="off"
-                    aria-label="Base64 文本"
-                    placeholder="在此粘贴纯 Base64 或 data:application/pdf;base64,… 文本，或点击上方编码当前 PDF"
-                    class="min-h-0 w-full min-w-0 flex-1 resize-y rounded-md border border-input bg-background p-3 font-mono text-[12px] leading-relaxed text-foreground transition-[border-color,background-color] duration-150 focus:border-ring focus:bg-card focus:outline-2 focus:outline-offset-0 focus:outline-ring"
-                    @input="fallbackTextChanged"
-                    @paste="checkFallbackPaste"
-                  ></textarea>
-                </div>
+                <Base64TextEditor
+                  ref="textEditor"
+                  :open="open"
+                  :reading="reading"
+                  @user-edit="abortPendingRead"
+                  @clear="handleEditorClear"
+                />
 
                 <div class="flex shrink-0 flex-wrap items-center gap-2">
                   <Button
