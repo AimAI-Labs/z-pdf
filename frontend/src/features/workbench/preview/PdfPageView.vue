@@ -1,0 +1,387 @@
+<script setup lang="ts">
+import { computed, inject, shallowRef, toRef, useTemplateRef, watch } from "vue";
+import type { PdfDocument, Viewport } from "@/lib/pdfjs";
+import type { SignaturePlacement, StreamEvent } from "../api";
+import { hitTestStreamEvent } from "../streamSearch";
+import PdfPageGuidesOverlay from "./PdfPageGuidesOverlay.vue";
+import PdfPageOverlayLayer from "./PdfPageOverlayLayer.vue";
+import PdfPageRuler from "./PdfPageRuler.vue";
+import {
+  GUIDE_GUTTER,
+  buildRulerTicks,
+  clientPointToPdf,
+  getHorizontalAxis,
+  type PageMarker,
+} from "./pdfCoords";
+import { PREVIEW_OVERLAY_KEY } from "./previewContext";
+import { usePdfPageRenderer } from "./usePdfPageRenderer";
+
+const props = defineProps<{
+  pdfDocument: PdfDocument;
+  pageNumber: number;
+  zoom: number;
+  availableWidth: number;
+  visible: boolean;
+  fallbackSize?: { width: number; height: number };
+  markers: readonly PageMarker[];
+  placement?: SignaturePlacement;
+  streamEvents?: readonly StreamEvent[];
+}>();
+
+const emit = defineEmits<{
+  viewport: [payload: { pageNumber: number; viewport: Viewport | undefined; ready: boolean }];
+}>();
+
+const overlay = inject(PREVIEW_OVERLAY_KEY)!;
+
+const paper = useTemplateRef<HTMLElement>("paper");
+const cursor = shallowRef<{ x: number; y: number; px: number; py: number }>();
+const pinnedPoint = shallowRef<{ x: number; y: number }>();
+let lastHoveredStreamIndex: number | undefined;
+let scrolledXfaToken = 0;
+
+function clearStreamHover() {
+  if (lastHoveredStreamIndex !== undefined) {
+    lastHoveredStreamIndex = undefined;
+    overlay.onStreamHover(undefined);
+  }
+}
+
+const { viewport, pageReady, renderError, getXfaFieldInfo } = usePdfPageRenderer({
+  pdfDocument: toRef(props, "pdfDocument"),
+  pageNumber: toRef(props, "pageNumber"),
+  zoom: toRef(props, "zoom"),
+  availableWidth: toRef(props, "availableWidth"),
+  visible: toRef(props, "visible"),
+  showGuides: overlay.showGuides,
+  paper,
+  onViewport: (payload) => emit("viewport", payload),
+  onBeforeRender: () => {
+    cursor.value = undefined;
+  },
+});
+
+const guidePoint = computed(() => {
+  const point = pinnedPoint.value;
+  const view = viewport.value;
+  if (!point || !view) return cursor.value;
+  const [px, py] = view.convertToViewportPoint(point.x, point.y);
+  if (px === undefined || py === undefined) return undefined;
+  return { ...point, px, py };
+});
+
+watch([overlay.pinGuidesEnabled, () => props.pdfDocument, () => props.pageNumber], () => {
+  pinnedPoint.value = undefined;
+});
+
+watch(overlay.streamSyncEnabled, clearStreamHover);
+
+watch(
+  [paper, pageReady, overlay.xfaTarget],
+  ([target, ready, field], _, onCleanup) => {
+    if (!target || !ready || !field || field.pageNumber !== props.pageNumber) return;
+    const element = target.querySelector<HTMLElement>(
+      `[data-element-id="${CSS.escape(field.elementId)}"]`,
+    );
+    if (!element) return;
+    element.classList.add("xfa-located-field");
+    if (field.token !== scrolledXfaToken) {
+      element.scrollIntoView({ block: "nearest", inline: "nearest" });
+      scrolledXfaToken = field.token;
+    }
+    onCleanup(() => element.classList.remove("xfa-located-field"));
+  },
+  { flush: "post" },
+);
+
+// 在页面尚未渲染或被移出渲染缓冲区时维持稳定占位高度，避免滚动条跳动。
+const boxSize = computed(() => {
+  if (viewport.value) {
+    return { width: viewport.value.width, height: viewport.value.height };
+  }
+  if (props.fallbackSize) {
+    return props.fallbackSize;
+  }
+  const usableWidth = Math.max(
+    240,
+    props.availableWidth - (overlay.showGuides.value ? GUIDE_GUTTER * 2 : 0),
+  );
+  const width = Math.min(800, usableWidth) * props.zoom;
+  return { width, height: width * 1.414 };
+});
+
+const horizontalAxis = computed(() => {
+  const view = viewport.value;
+  return view ? getHorizontalAxis(view) : "x";
+});
+
+const horizontalTicks = computed(() => {
+  const view = viewport.value;
+  if (!overlay.showGuides.value || !view) return [];
+  return buildRulerTicks(view, horizontalAxis.value, 0);
+});
+
+const verticalTicks = computed(() => {
+  const view = viewport.value;
+  if (!overlay.showGuides.value || !view) return [];
+  return buildRulerTicks(view, horizontalAxis.value === "x" ? "y" : "x", 1);
+});
+
+function pointerToPdf(event: MouseEvent) {
+  const view = viewport.value;
+  const bounds = paper.value?.getBoundingClientRect();
+  if (!view || !bounds || !pageReady.value) return undefined;
+  return clientPointToPdf(event.clientX, event.clientY, bounds, view, { requireInside: true });
+}
+
+function trackCursor(event: MouseEvent) {
+  const guides = overlay.showGuides.value;
+  const sync = overlay.streamSyncEnabled.value;
+  if (!guides && !sync) {
+    cursor.value = undefined;
+    clearStreamHover();
+    return;
+  }
+  const point = pointerToPdf(event);
+  cursor.value = guides ? point : undefined;
+
+  if (!sync || !point || !props.streamEvents?.length) {
+    clearStreamHover();
+    return;
+  }
+  const hit = hitTestStreamEvent(props.streamEvents, point.x, point.y);
+  if (hit?.index === lastHoveredStreamIndex) return;
+  lastHoveredStreamIndex = hit?.index;
+  overlay.onStreamHover(
+    hit?.rect
+      ? {
+          pageNumber: props.pageNumber,
+          eventIndex: hit.index,
+          rect: hit.rect,
+          kind: hit.type,
+        }
+      : undefined,
+  );
+}
+
+function handleFrameMouseLeave() {
+  cursor.value = undefined;
+  clearStreamHover();
+}
+
+function toggleGuidePin(event: MouseEvent) {
+  if (!overlay.showGuides.value || !overlay.pinGuidesEnabled.value || event.button !== 2) return;
+  const point = pointerToPdf(event);
+  if (!point) return;
+  event.preventDefault();
+  cursor.value = point;
+  pinnedPoint.value = pinnedPoint.value ? undefined : { x: point.x, y: point.y };
+}
+
+function handlePageClick(event: MouseEvent) {
+  if (overlay.picking.value || !pageReady.value || renderError.value) return;
+  const selection = window.getSelection();
+  if (selection && !selection.isCollapsed && selection.toString().length > 0) return;
+
+  if (props.pdfDocument.isPureXfa) {
+    const fieldEl =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>(".xfaField, .xfaExclgroup")
+        : null;
+    const elementId = fieldEl?.dataset.elementId ?? fieldEl?.getAttribute("data-element-id");
+    if (elementId) {
+      const info = getXfaFieldInfo(elementId);
+      overlay.onXfaSelect({
+        pageNumber: props.pageNumber,
+        elementId,
+        name: info?.name ?? "",
+        somPath: info?.somPath ?? "",
+      });
+    }
+    return;
+  }
+
+  if (!overlay.streamSyncEnabled.value || !props.streamEvents?.length) return;
+  const point = pointerToPdf(event);
+  if (!point) return;
+  const hit = hitTestStreamEvent(props.streamEvents, point.x, point.y);
+  if (!hit?.rect) return;
+  overlay.onStreamSelect({
+    pageNumber: props.pageNumber,
+    eventIndex: hit.index,
+    rect: hit.rect,
+    kind: hit.type,
+  });
+}
+</script>
+
+<template>
+  <div class="preview-page-unit">
+    <p v-if="renderError" class="mb-1 text-center text-xs text-muted-foreground" role="status">
+      第 {{ pageNumber }} 页：{{ renderError }}
+    </p>
+    <!-- PDF 图层与章位坐标遵循红线：禁止任何位移动画或缩放过渡 -->
+    <div
+      class="preview-frame"
+      :style="{ '--page-w': boxSize.width + 'px', '--page-h': boxSize.height + 'px' }"
+      @mousemove="trackCursor"
+      @mouseleave="handleFrameMouseLeave"
+    >
+      <span class="ruler-corner"></span>
+      <PdfPageRuler
+        v-if="overlay.showGuides.value && viewport"
+        side="top"
+        :width="viewport.width"
+        :height="viewport.height"
+        :ticks="horizontalTicks"
+      />
+      <span v-else></span>
+      <span class="ruler-corner"></span>
+
+      <PdfPageRuler
+        v-if="overlay.showGuides.value && viewport"
+        side="left"
+        :width="viewport.width"
+        :height="viewport.height"
+        :ticks="verticalTicks"
+      />
+      <span v-else></span>
+
+      <div
+        class="preview-page apple-product-shadow ring-1 ring-foreground/[0.06]"
+        :style="{ width: boxSize.width + 'px', height: boxSize.height + 'px' }"
+        @click="handlePageClick"
+        @contextmenu="toggleGuidePin"
+      >
+        <div ref="paper" class="preview-paper"></div>
+        <PdfPageOverlayLayer
+          :page-number="pageNumber"
+          :viewport="viewport"
+          :page-ready="pageReady"
+          :render-error="renderError"
+          :markers="markers"
+          :placement="placement"
+          :paper="paper"
+        />
+        <PdfPageGuidesOverlay
+          v-if="pageReady && !renderError && overlay.showGuides.value && viewport && guidePoint"
+          :viewport="viewport"
+          :guide-point="guidePoint"
+        />
+      </div>
+
+      <PdfPageRuler
+        v-if="overlay.showGuides.value && viewport"
+        side="right"
+        :width="viewport.width"
+        :height="viewport.height"
+        :ticks="verticalTicks"
+      />
+      <span v-else></span>
+
+      <span class="ruler-corner"></span>
+      <PdfPageRuler
+        v-if="overlay.showGuides.value && viewport"
+        side="bottom"
+        :width="viewport.width"
+        :height="viewport.height"
+        :ticks="horizontalTicks"
+      />
+      <span v-else></span>
+      <span class="ruler-corner"></span>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.preview-page-unit {
+  width: max-content;
+  margin-inline: auto;
+}
+.preview-page {
+  position: relative;
+  background: white;
+}
+.preview-frame {
+  display: grid;
+  grid-template-columns: 30px var(--page-w, auto) 30px;
+  grid-template-rows: 20px var(--page-h, auto) 20px;
+  width: max-content;
+  margin-inline: auto;
+}
+.preview-frame > * {
+  min-width: 0;
+  min-height: 0;
+}
+.preview-paper {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.preview-paper :deep(canvas) {
+  display: block;
+}
+.preview-paper :deep(.xfa-preview) {
+  position: absolute;
+  inset: 0;
+  --xfa-unfocused-field-background: none;
+}
+.preview-paper :deep(.xfa-preview .xfaField),
+.preview-paper :deep(.xfa-preview .xfaExclgroup) {
+  cursor: pointer;
+}
+.preview-paper :deep(.xfa-preview .xfaField:hover),
+.preview-paper :deep(.xfa-preview .xfaExclgroup:hover) {
+  outline: 1.5px dashed var(--primary);
+  outline-offset: 1px;
+  background-color: rgb(0 102 204 / 6%);
+}
+.preview-paper :deep(.xfa-preview input),
+.preview-paper :deep(.xfa-preview textarea),
+.preview-paper :deep(.xfa-preview select),
+.preview-paper :deep(.xfa-preview button) {
+  pointer-events: none;
+}
+.preview-paper :deep(.xfa-located-field) {
+  outline: 2px solid var(--color-amber-600);
+  outline-offset: 2px;
+  background-color: color-mix(in oklab, var(--color-amber-200) 45%, transparent);
+}
+.preview-paper :deep(.pdf-text) {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-size-adjust: none;
+  transform-origin: 0 0;
+  --min-font-size: 1;
+}
+.preview-paper :deep(.pdf-text[data-main-rotation="90"]) {
+  transform: rotate(90deg) translateY(-100%);
+}
+.preview-paper :deep(.pdf-text[data-main-rotation="180"]) {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.preview-paper :deep(.pdf-text[data-main-rotation="270"]) {
+  transform: rotate(270deg) translateX(-100%);
+}
+.preview-paper :deep(.pdf-text span),
+.preview-paper :deep(.pdf-text br) {
+  position: absolute;
+  white-space: pre;
+  transform-origin: 0 0;
+  color: transparent;
+}
+.preview-paper :deep(.pdf-text span:not(.markedContent)) {
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height, 0));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1))
+    scale(calc(1 / var(--min-font-size)));
+}
+.preview-paper :deep(.markedContent) {
+  display: contents;
+}
+.preview-paper :deep(.pdf-text ::selection) {
+  background: rgb(0 102 204 / 26%);
+  color: transparent;
+}
+</style>

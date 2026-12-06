@@ -1,0 +1,156 @@
+import { ref, shallowRef, watch, type Ref } from "vue";
+import {
+  enqueuePdfDestroy,
+  loadDocument,
+  loadPdfModule,
+  type LoadingTask,
+  type PdfDocument,
+} from "@/lib/pdfjs";
+import type { XfaEntry } from "../api";
+import { findXfaPageField, findXfaTemplatePageField } from "../xfaLocate";
+
+export interface UsePdfDocumentOptions {
+  bytes: Ref<Uint8Array>;
+  snapshotKey: Ref<string>;
+  onLoaded: (snapshotKey: string, pageCount: number, dynamicXfa: boolean) => void;
+  onBeforeReset?: () => void;
+}
+
+export function usePdfDocument(options: UsePdfDocumentOptions) {
+  const pdfDocument = shallowRef<PdfDocument>();
+  const loadError = ref("");
+  const xfaFallback = ref(false);
+  const hasAcroForm = ref(false);
+  const hasXfa = ref(false);
+  const pdfVersion = ref("");
+
+  watch(
+    () => options.snapshotKey.value,
+    (snapshotKey, _, onCleanup) => {
+      pdfDocument.value = undefined;
+      loadError.value = "";
+      xfaFallback.value = false;
+      hasAcroForm.value = false;
+      hasXfa.value = false;
+      pdfVersion.value = "";
+      options.onBeforeReset?.();
+
+      const bytes = options.bytes.value;
+      let cancelled = false;
+      let task: LoadingTask | undefined;
+      let destroyWait = Promise.resolve();
+
+      onCleanup(() => {
+        cancelled = true;
+        if (task) {
+          destroyWait = enqueuePdfDestroy(task);
+        }
+      });
+
+      void (async () => {
+        try {
+          await destroyWait;
+          await enqueuePdfDestroy(undefined);
+          const pdf = await loadPdfModule();
+          if (cancelled) return;
+          task = loadDocument(pdf, bytes);
+          let fallback = false;
+          let xfaError: unknown;
+          let loaded = await task.promise.catch((error: unknown) => {
+            if (!(error instanceof Error) || error.name !== "UnknownErrorException") throw error;
+            xfaError = error;
+            return undefined;
+          });
+          if (cancelled) return;
+          if (!loaded || (loaded.isPureXfa && loaded.numPages === 0)) {
+            // PDF.js can reject an unsupported XFA layout before returning the built-in pages.
+            fallback = true;
+            if (import.meta.env.DEV) {
+              console.warn(
+                "[PdfPreview] XFA layout fallback to built-in pages",
+                xfaError ?? "PDF.js produced 0 XFA pages",
+              );
+            }
+            const failedTask = task;
+            task = undefined;
+            await enqueuePdfDestroy(failedTask);
+            if (cancelled) return;
+            task = loadDocument(pdf, bytes, false);
+            loaded = await task.promise;
+          }
+          if (!cancelled) {
+            xfaFallback.value = fallback;
+            pdfDocument.value = loaded;
+            void loaded
+              .getMetadata()
+              .then((meta) => {
+                if (cancelled) return;
+                hasAcroForm.value = Boolean(meta?.info?.IsAcroFormPresent);
+                hasXfa.value = Boolean(meta?.info?.IsXFAPresent);
+                pdfVersion.value =
+                  typeof meta?.info?.PDFFormatVersion === "string"
+                    ? meta.info.PDFFormatVersion.trim()
+                    : "";
+                if (
+                  import.meta.env.DEV &&
+                  !loaded.isPureXfa &&
+                  !fallback &&
+                  meta?.info?.IsXFAPresent
+                ) {
+                  console.info("[PdfPreview] XFA document rendered as built-in pages", {
+                    isAcroFormPresent: Boolean(meta.info.IsAcroFormPresent),
+                    isPureXfa: loaded.isPureXfa,
+                  });
+                }
+              })
+              .catch(() => undefined);
+            options.onLoaded(snapshotKey, loaded.numPages, loaded.isPureXfa);
+          }
+        } catch (error) {
+          if (!cancelled) {
+            if (import.meta.env.DEV) console.error("[PdfPreview] load failed", error);
+            loadError.value = "PDF 加载失败。请检查文件完整性或同源预览资源。";
+          }
+        }
+      })();
+    },
+    { immediate: true },
+  );
+
+  async function locateXfaField(entry: XfaEntry, snapshotKey: string, isCurrent: () => boolean) {
+    const document = pdfDocument.value;
+    if (!document?.isPureXfa || snapshotKey !== options.snapshotKey.value) return;
+    return findXfaPageField(
+      document,
+      entry,
+      () =>
+        options.snapshotKey.value === snapshotKey && pdfDocument.value === document && isCurrent(),
+    );
+  }
+
+  async function locateXfaTemplateField(
+    target: { somPath: string; name: string },
+    snapshotKey: string,
+    isCurrent: () => boolean,
+  ) {
+    const document = pdfDocument.value;
+    if (!document?.isPureXfa || snapshotKey !== options.snapshotKey.value) return;
+    return findXfaTemplatePageField(
+      document,
+      target,
+      () =>
+        options.snapshotKey.value === snapshotKey && pdfDocument.value === document && isCurrent(),
+    );
+  }
+
+  return {
+    pdfDocument,
+    loadError,
+    xfaFallback,
+    hasAcroForm,
+    hasXfa,
+    pdfVersion,
+    locateXfaField,
+    locateXfaTemplateField,
+  };
+}

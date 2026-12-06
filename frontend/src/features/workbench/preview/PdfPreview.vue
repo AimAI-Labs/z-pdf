@@ -1,0 +1,388 @@
+<script setup lang="ts">
+import {
+  computed,
+  nextTick,
+  provide,
+  ref,
+  shallowRef,
+  toRef,
+  triggerRef,
+  useTemplateRef,
+  watch,
+} from "vue";
+import InfoNotice from "@/components/ui/InfoNotice.vue";
+import type { Viewport } from "@/lib/pdfjs";
+import type {
+  PdfFormat,
+  SignaturePlacement,
+  StreamEvent,
+  StreamHighlight,
+  StreamPage,
+} from "../api";
+import type { XfaPageField } from "../xfaLocate";
+import PdfPageView from "./PdfPageView.vue";
+import PdfThumbnailRail from "./PdfThumbnailRail.vue";
+import PlacementToolbar from "./PlacementToolbar.vue";
+import PreviewCanvasDock from "./PreviewCanvasDock.vue";
+import PreviewLoadingSkeleton from "./PreviewLoadingSkeleton.vue";
+import { type PageMarker } from "./pdfCoords";
+import { resolvePdfTypeNotice } from "./pdfTypeNotice";
+import { PREVIEW_OVERLAY_KEY } from "./previewContext";
+import { usePdfDocument } from "./usePdfDocument";
+import { usePlacementPicker } from "./usePlacementPicker";
+import { usePreviewViewport } from "./usePreviewViewport";
+
+interface PageRenderState {
+  viewport: Viewport | undefined;
+  ready: boolean;
+}
+
+const props = defineProps<{
+  bytes: Uint8Array;
+  snapshotKey: string;
+  pageNumber: number;
+  pageCount?: number;
+  pdfFormat?: PdfFormat;
+  inspected?: boolean;
+  hasSignature?: boolean;
+  editable?: boolean;
+  markers?: readonly PageMarker[];
+  activeField?: string | null;
+  placement?: SignaturePlacement;
+  placementEnabled?: boolean;
+  streamHighlight?: StreamHighlight & { key?: string };
+  streamHover?: StreamHighlight & { key?: string };
+  streamPages?: readonly StreamPage[];
+  streamSyncEnabled?: boolean;
+  streamScrollToken?: number;
+  streamFlashToken?: number;
+  xfaTarget?: XfaPageField & { token: number };
+}>();
+
+const emit = defineEmits<{
+  page: [number];
+  field: [string];
+  placement: [SignaturePlacement | undefined];
+  loaded: [snapshotKey: string, pageCount: number, dynamicXfa: boolean];
+  "stream-hover": [(StreamHighlight & { eventIndex: number }) | undefined];
+  "stream-select": [StreamHighlight & { eventIndex: number }];
+  "xfa-select": [payload: { pageNumber: number; elementId: string; name: string; somPath: string }];
+}>();
+
+const scrollArea = useTemplateRef<HTMLElement>("scrollArea");
+const placementToolbar = useTemplateRef<InstanceType<typeof PlacementToolbar>>("placementToolbar");
+
+const showGuides = ref(true);
+const pinGuidesEnabled = ref(false);
+const thumbnailsOpen = ref(
+  typeof window === "undefined" ? true : window.matchMedia("(min-width: 960px)").matches,
+);
+const pageStates = shallowRef(new Map<number, PageRenderState>());
+const fallbackSize = shallowRef<{ width: number; height: number }>();
+
+const resolvedPageCount = computed(() => pdfDocument.value?.numPages ?? props.pageCount ?? 0);
+
+const {
+  width,
+  zoom,
+  setPageSlot,
+  isPageVisible,
+  scrollToPage,
+  jumpToPage,
+  emitPickedPage,
+  markRailTransition,
+  resetScrollState,
+} = usePreviewViewport({
+  scrollArea,
+  pageNumber: toRef(props, "pageNumber"),
+  resolvedPageCount,
+  onPageEmit: (nextPage) => emit("page", nextPage),
+});
+
+const activePageState = computed(() => pageStates.value.get(props.pageNumber));
+const activeViewport = computed(() => activePageState.value?.viewport);
+const activePageReady = computed(() => activePageState.value?.ready === true);
+const pagePlacement = computed(() =>
+  props.placement?.pageIndex === props.pageNumber - 1 ? props.placement : undefined,
+);
+
+const {
+  picking,
+  firstCorner,
+  coordinateOpen,
+  stopPicking,
+  resetPicker,
+  togglePicking,
+  handlePickCorner,
+  handleOpenCoordinateForm,
+  submitCoordinates,
+} = usePlacementPicker({
+  placementEnabled: toRef(props, "placementEnabled"),
+  pageNumber: toRef(props, "pageNumber"),
+  activeViewport,
+  activePageReady,
+  focusToggle: () => placementToolbar.value?.focusToggle(),
+  focusCoordinateInput: () => placementToolbar.value?.focusCoordinateInput(),
+  onEmitPlacement: (placement) => emit("placement", placement),
+  onSyncPage: emitPickedPage,
+});
+
+const {
+  pdfDocument,
+  loadError,
+  xfaFallback,
+  hasAcroForm,
+  hasXfa,
+  pdfVersion,
+  locateXfaField,
+  locateXfaTemplateField,
+} = usePdfDocument({
+  bytes: toRef(props, "bytes"),
+  snapshotKey: toRef(props, "snapshotKey"),
+  onBeforeReset: () => {
+    pageStates.value = new Map();
+    fallbackSize.value = undefined;
+    resetScrollState();
+    resetPicker();
+  },
+  onLoaded: (snapshotKey, count, dynamicXfa) => {
+    emit("loaded", snapshotKey, count, dynamicXfa);
+    if (props.pageNumber > 1) {
+      void nextTick(() => scrollToPage(props.pageNumber));
+    }
+  },
+});
+
+defineExpose({ locateXfaField, locateXfaTemplateField });
+
+watch([zoom, width, showGuides], () => {
+  fallbackSize.value = undefined;
+});
+
+provide(PREVIEW_OVERLAY_KEY, {
+  activeField: computed(() => props.activeField),
+  streamHighlight: computed(() => props.streamHighlight),
+  streamHover: computed(() => props.streamHover),
+  streamSyncEnabled: computed(() => props.streamSyncEnabled),
+  streamScrollToken: computed(() => props.streamScrollToken),
+  streamFlashToken: computed(() => props.streamFlashToken),
+  xfaTarget: computed(() => props.xfaTarget),
+  picking,
+  firstCorner,
+  showGuides,
+  pinGuidesEnabled,
+  onSelectField: (name) => emit("field", name),
+  onStreamHover: (event) => emit("stream-hover", event),
+  onStreamSelect: (event) => emit("stream-select", event),
+  onXfaSelect: (payload) => emit("xfa-select", payload),
+  onPickCorner: handlePickCorner,
+  onOpenCoordinateForm: handleOpenCoordinateForm,
+  onCancelPicking: () => {
+    stopPicking();
+    placementToolbar.value?.focusToggle();
+  },
+});
+
+const pdfTypeNotice = computed(() =>
+  resolvePdfTypeNotice({
+    pdfDocument: pdfDocument.value,
+    loadError: loadError.value,
+    pdfVersion: pdfVersion.value,
+    xfaFallback: xfaFallback.value,
+    hasAcroForm: hasAcroForm.value,
+    hasXfa: hasXfa.value,
+    pdfFormat: props.pdfFormat,
+    hasSignature: props.hasSignature,
+    inspected: props.inspected,
+    editable: props.editable,
+  }),
+);
+
+const pageNumbers = computed(() =>
+  Array.from({ length: resolvedPageCount.value }, (_, index) => index + 1),
+);
+
+const markersByPage = computed(() => {
+  const map = new Map<number, PageMarker[]>();
+  for (const marker of props.markers ?? []) {
+    const pageNum = (marker.pageIndex ?? props.pageNumber - 1) + 1;
+    const list = map.get(pageNum);
+    if (list) list.push(marker);
+    else map.set(pageNum, [marker]);
+  }
+  return map;
+});
+
+const streamEventsByPage = computed(() => {
+  const map = new Map<number, readonly StreamEvent[]>();
+  for (const item of props.streamPages ?? []) {
+    map.set(item.pageNumber, item.events);
+  }
+  return map;
+});
+
+function toggleThumbnails() {
+  thumbnailsOpen.value = !thumbnailsOpen.value;
+  markRailTransition();
+}
+
+function handleSelectThumbnail(targetPage: number) {
+  jumpToPage(targetPage);
+  if (typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches) {
+    thumbnailsOpen.value = false;
+  }
+}
+
+function handlePageViewport(payload: {
+  pageNumber: number;
+  viewport: Viewport | undefined;
+  ready: boolean;
+}) {
+  pageStates.value.set(payload.pageNumber, {
+    viewport: payload.viewport,
+    ready: payload.ready,
+  });
+  triggerRef(pageStates);
+  if (payload.viewport && (!fallbackSize.value || payload.pageNumber === 1)) {
+    fallbackSize.value = {
+      width: payload.viewport.width,
+      height: payload.viewport.height,
+    };
+  }
+}
+
+function toggleGuides() {
+  showGuides.value = !showGuides.value;
+  if (!showGuides.value) pinGuidesEnabled.value = false;
+}
+</script>
+
+<template>
+  <section class="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="PDF 预览">
+    <PlacementToolbar
+      v-if="placementEnabled"
+      ref="placementToolbar"
+      v-model:coordinate-open="coordinateOpen"
+      :disabled="!pdfDocument || Boolean(loadError)"
+      :picking="picking"
+      :first-corner="firstCorner"
+      :placement="placement"
+      :page-placement="pagePlacement"
+      :page-number="pageNumber"
+      :has-active-viewport="Boolean(activeViewport)"
+      :active-page-ready="activePageReady"
+      @toggle-picking="togglePicking"
+      @clear-placement="
+        stopPicking();
+        emit('placement', undefined);
+      "
+      @submit-coordinates="submitCoordinates"
+    />
+
+    <InfoNotice
+      v-if="pdfTypeNotice"
+      variant="banner"
+      :tone="pdfTypeNotice.tone"
+      :title="pdfTypeNotice.title"
+      :description="pdfTypeNotice.description"
+    />
+
+    <div class="preview-body relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <PdfThumbnailRail
+        :pdf-document="pdfDocument"
+        :page-count="resolvedPageCount"
+        :active-page="pageNumber"
+        :open="thumbnailsOpen"
+        @select="handleSelectThumbnail"
+        @toggle="toggleThumbnails"
+        @close="thumbnailsOpen = false"
+      />
+
+      <div class="preview-stage relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          ref="scrollArea"
+          class="preview-area bg-background focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          tabindex="0"
+          aria-label="可滚动的 PDF 页面"
+        >
+          <p v-if="loadError" class="m-2 text-[14px] text-muted-foreground" role="status">
+            {{ loadError }}
+          </p>
+          <PreviewLoadingSkeleton v-else-if="!pdfDocument" />
+          <div v-else class="preview-pages">
+            <div
+              v-for="num in pageNumbers"
+              :key="num"
+              :ref="(el) => setPageSlot(num, el)"
+              :data-page-number="num"
+              class="preview-page-slot"
+            >
+              <div
+                v-if="resolvedPageCount > 1"
+                class="mb-2 text-center text-[11px] font-normal tabular-nums tracking-[-0.01em] text-muted-foreground"
+                aria-hidden="true"
+              >
+                第 {{ num }} / {{ resolvedPageCount }} 页
+              </div>
+              <PdfPageView
+                :pdf-document="pdfDocument"
+                :page-number="num"
+                :zoom="zoom"
+                :available-width="width"
+                :visible="isPageVisible(num)"
+                :fallback-size="fallbackSize"
+                :markers="markersByPage.get(num) ?? []"
+                :placement="placement?.pageIndex === num - 1 ? placement : undefined"
+                :stream-events="streamEventsByPage.get(num)"
+                @viewport="handlePageViewport"
+              />
+            </div>
+          </div>
+        </div>
+
+        <PreviewCanvasDock
+          :page-number="pageNumber"
+          :page-count="resolvedPageCount"
+          :show-guides="showGuides"
+          :pin-guides-enabled="pinGuidesEnabled"
+          :zoom="zoom"
+          @jump-page="jumpToPage"
+          @toggle-guides="toggleGuides"
+          @toggle-pin="pinGuidesEnabled = !pinGuidesEnabled"
+          @update:zoom="zoom = $event"
+        />
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.preview-stage {
+  container-type: inline-size;
+}
+.preview-area {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 24px 20px 84px;
+}
+.preview-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: max-content;
+}
+.preview-page-slot {
+  width: max-content;
+  margin-inline: auto;
+}
+@media (max-width: 960px) {
+  .preview-body {
+    flex: none;
+    min-height: 22rem;
+    height: 62dvh;
+  }
+}
+</style>

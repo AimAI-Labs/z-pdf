@@ -36,7 +36,7 @@ import { triggerPdfDownload } from "@/lib/download";
 import { useFileDrop } from "@/lib/fileDrop";
 import { formatBytes } from "@/lib/format";
 import FieldEditor from "./FieldEditor.vue";
-import PdfPreview from "./PdfPreview.vue";
+import PdfPreview from "./preview/PdfPreview.vue";
 import SigningPanel from "./SigningPanel.vue";
 import StreamInspector from "./StreamInspector.vue";
 import XfaInspector from "./XfaInspector.vue";
@@ -1270,7 +1270,6 @@ onBeforeUnmount(() => {
       >
         <PdfPreview
           ref="pdfPreview"
-          :key="currentSnapshot.key"
           :snapshot-key="currentSnapshot.key"
           :bytes="currentSnapshot.bytes"
           :page-number="page"

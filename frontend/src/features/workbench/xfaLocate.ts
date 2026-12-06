@@ -1,5 +1,5 @@
 import type { PdfXfaResult, StreamHighlight, StreamPage, StreamTextEvent, XfaEntry } from "./api";
-import type { PdfDocument } from "./pdfjs";
+import type { PdfDocument } from "@/lib/pdfjs";
 
 interface XfaNode {
   name?: string;
