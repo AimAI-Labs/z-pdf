@@ -4,18 +4,18 @@ import ThemeToggle from "@/components/ThemeToggle.vue";
 
 <template>
   <header
-    class="apple-frosted relative flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-foreground/[0.08] py-2.5 pr-14 pl-4 sm:pr-16 sm:pl-5"
+    class="apple-frosted flex shrink-0 items-center gap-2.5 border-b border-foreground/[0.08] px-4 py-2.5 sm:px-5"
   >
-    <div class="flex min-w-0 flex-wrap items-center gap-2.5">
-      <slot name="left" />
+    <div class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2.5">
+      <div class="flex min-w-0 flex-wrap items-center gap-2.5">
+        <slot name="left" />
+      </div>
+
+      <div v-if="$slots.right" class="flex min-w-0 flex-wrap items-center gap-2">
+        <slot name="right" />
+      </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
-      <slot name="right" />
-    </div>
-
-    <div class="absolute top-2.5 right-4 sm:right-5">
-      <ThemeToggle />
-    </div>
+    <ThemeToggle />
   </header>
 </template>
