@@ -22,7 +22,6 @@ const props = defineProps<{
   zoom: number;
   availableWidth: number;
   visible: boolean;
-  fallbackSize?: { width: number; height: number };
   fallbackAspectRatio?: number;
   markers: readonly PageMarker[];
   placement?: SignaturePlacement;
@@ -100,15 +99,12 @@ const boxSize = computed(() => {
   if (displayViewport.value) {
     return { width: displayViewport.value.width, height: displayViewport.value.height };
   }
-  if (props.fallbackSize) {
-    return props.fallbackSize;
-  }
-  const usableWidth = Math.max(
-    240,
-    props.availableWidth - (overlay.showGuides.value ? GUIDE_GUTTER * 2 : 0),
-  );
-  const width = usableWidth * props.zoom;
-  return { width, height: width * (props.fallbackAspectRatio ?? 1.414) };
+  const gutters = overlay.showGuides.value ? GUIDE_GUTTER * 2 : 0;
+  const usableWidth = Math.max(1, props.availableWidth - gutters);
+  const aspect = props.fallbackAspectRatio ?? 1.414;
+  const maxDimension = Math.max(1, aspect);
+  const width = Math.min(usableWidth * props.zoom, 6400 / maxDimension);
+  return { width, height: width * aspect };
 });
 
 const paperScaleStyle = computed(() => {

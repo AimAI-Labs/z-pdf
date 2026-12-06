@@ -8,7 +8,6 @@ import {
   toRef,
   triggerRef,
   useTemplateRef,
-  watch,
 } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import type { Viewport } from "@/lib/pdfjs";
@@ -79,8 +78,8 @@ const thumbnailsOpen = ref(
   typeof window === "undefined" ? true : window.matchMedia("(min-width: 961px)").matches,
 );
 const pageStates = shallowRef(new Map<number, PageRenderState>());
-const fallbackSize = shallowRef<{ width: number; height: number }>();
 const fallbackAspectRatio = ref(1.414);
+const hasMeasuredAspect = ref(false);
 
 const resolvedPageCount = computed(() => pdfDocument.value?.numPages ?? props.pageCount ?? 0);
 
@@ -149,8 +148,8 @@ const {
   snapshotKey: toRef(props, "snapshotKey"),
   onBeforeReset: () => {
     pageStates.value = new Map();
-    fallbackSize.value = undefined;
     fallbackAspectRatio.value = 1.414;
+    hasMeasuredAspect.value = false;
     resetScrollState();
     resetPicker();
   },
@@ -163,10 +162,6 @@ const {
 });
 
 defineExpose({ locateXfaField, locateXfaTemplateField });
-
-watch([zoom, width, showGuides], () => {
-  fallbackSize.value = undefined;
-});
 
 provide(PREVIEW_OVERLAY_KEY, {
   activeField: computed(() => props.activeField),
@@ -257,11 +252,13 @@ function handlePageViewport(payload: {
     ready: payload.ready,
   });
   triggerRef(pageStates);
-  if (payload.viewport && (!fallbackSize.value || payload.pageNumber === 1)) {
-    fallbackSize.value = {
-      width: payload.viewport.width,
-      height: payload.viewport.height,
-    };
+  if (
+    payload.ready &&
+    payload.viewport &&
+    payload.viewport.width > 0 &&
+    (!hasMeasuredAspect.value || payload.pageNumber === 1)
+  ) {
+    hasMeasuredAspect.value = true;
     fallbackAspectRatio.value = payload.viewport.height / payload.viewport.width;
   }
 }
@@ -350,7 +347,6 @@ function toggleGuides() {
                 :zoom="zoom"
                 :available-width="width"
                 :visible="isPageVisible(num)"
-                :fallback-size="fallbackSize"
                 :fallback-aspect-ratio="fallbackAspectRatio"
                 :markers="markersByPage.get(num) ?? []"
                 :placement="placement?.pageIndex === num - 1 ? placement : undefined"

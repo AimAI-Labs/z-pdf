@@ -10,12 +10,14 @@ const RAIL_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 interface ActiveRailTransition {
   originX: string;
   originY: number;
+  guideLeft: number;
   baseWideWidth: number;
   baseNarrowWidth: number;
   renderedIsNarrow: boolean;
   hasHorizontalOverflow: boolean;
   prevScrollLeft: number;
   actualScrollLeft: number;
+  scrollTopAtStart: number;
   anchorPage: number;
   anchorRatio?: number;
   anchorTopOffset?: number;
@@ -150,25 +152,41 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
       const baseNarrowWidth = Math.max(1, baseWideWidth - RAIL_WIDTH);
       const hasHorizontalOverflow = container.scrollWidth > container.clientWidth + 1;
       const prevScrollLeft = container.scrollLeft;
-      const originY = container.scrollTop;
+      const scrollTopAtStart = container.scrollTop;
+      const guideLeft = showGuides.value ? GUIDE_GUTTER : 0;
+      let originY = scrollTopAtStart;
+      if (originY === 0) {
+        const firstPage = pagesEl.querySelector<HTMLElement>(".preview-page");
+        if (firstPage) {
+          originY = Math.max(
+            0,
+            firstPage.getBoundingClientRect().top - pagesEl.getBoundingClientRect().top,
+          );
+        }
+      }
       const anchorPage = resolveAnchorPage();
       const anchorSlot = pageSlots.get(anchorPage);
       let anchorRatio: number | undefined;
       let anchorTopOffset: number | undefined;
       if (anchorSlot && anchorSlot.offsetHeight > 0) {
-        if (originY >= anchorSlot.offsetTop) {
-          anchorRatio = (originY - anchorSlot.offsetTop) / anchorSlot.offsetHeight;
+        if (scrollTopAtStart >= anchorSlot.offsetTop) {
+          anchorRatio = (scrollTopAtStart - anchorSlot.offsetTop) / anchorSlot.offsetHeight;
         } else {
-          anchorTopOffset = originY - anchorSlot.offsetTop;
+          anchorTopOffset = scrollTopAtStart - anchorSlot.offsetTop;
         }
       }
+
+      const originX = hasHorizontalOverflow
+        ? prevScrollLeft <= 0
+          ? `${guideLeft}px`
+          : `${prevScrollLeft}px`
+        : "50%";
 
       if (wasNarrow && !nextOpen) {
         stageInsetOpen.value = false;
         await nextTick();
         if (token !== railTransitionToken) return;
         const actualScrollLeft = container.scrollLeft;
-        const originX = hasHorizontalOverflow ? `${prevScrollLeft}px` : "50%";
         startTx = hasHorizontalOverflow
           ? RAIL_WIDTH - (prevScrollLeft - actualScrollLeft)
           : RAIL_WIDTH / 2;
@@ -176,12 +194,14 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
         ctx = {
           originX,
           originY,
+          guideLeft,
           baseWideWidth,
           baseNarrowWidth,
           renderedIsNarrow: true,
           hasHorizontalOverflow,
           prevScrollLeft,
           actualScrollLeft,
+          scrollTopAtStart,
           anchorPage,
           anchorRatio,
           anchorTopOffset,
@@ -190,18 +210,19 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
         await nextTick();
         if (token !== railTransitionToken) return;
         const actualScrollLeft = prevScrollLeft;
-        const originX = hasHorizontalOverflow ? `${prevScrollLeft}px` : "50%";
         startTx = 0;
         startScale = 1;
         ctx = {
           originX,
           originY,
+          guideLeft,
           baseWideWidth,
           baseNarrowWidth,
           renderedIsNarrow: wasNarrow,
           hasHorizontalOverflow,
           prevScrollLeft,
           actualScrollLeft,
+          scrollTopAtStart,
           anchorPage,
           anchorRatio,
           anchorTopOffset,
@@ -211,12 +232,12 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
     }
 
     const gutters = showGuides.value ? GUIDE_GUTTER * 2 : 0;
-    const frameW = (contentW: number) => Math.max(1, contentW - gutters) * zoom.value + gutters;
+    const paperW = (contentW: number) => Math.max(1, contentW - gutters) * zoom.value;
     const targetIsNarrow = nextOpen;
     const fromW = ctx.renderedIsNarrow ? ctx.baseNarrowWidth : ctx.baseWideWidth;
     const toW = targetIsNarrow ? ctx.baseNarrowWidth : ctx.baseWideWidth;
     const endScale =
-      targetIsNarrow === ctx.renderedIsNarrow ? 1 : frameW(toW) / Math.max(1, frameW(fromW));
+      targetIsNarrow === ctx.renderedIsNarrow ? 1 : paperW(toW) / Math.max(1, paperW(fromW));
     const clampedLeft = ctx.prevScrollLeft - ctx.actualScrollLeft;
     const endTx = ctx.hasHorizontalOverflow
       ? targetIsNarrow
@@ -247,23 +268,20 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
     if (token !== railTransitionToken) return;
 
     stageInsetOpen.value = nextOpen;
-    await nextTick();
-    if (token !== railTransitionToken) return;
-
-    const finalWidth = getContentWidth(container);
-    if (finalWidth > 0 && Math.abs(finalWidth - width.value) > 0.5) {
-      width.value = finalWidth;
-      await nextTick();
-      if (token !== railTransitionToken) return;
+    const expectedWidth = nextOpen ? ctx.baseNarrowWidth : ctx.baseWideWidth;
+    if (expectedWidth > 0 && Math.abs(expectedWidth - width.value) > 0.5) {
+      width.value = expectedWidth;
     }
-
     anim.cancel();
     railAnimation = undefined;
     pagesEl.style.transformOrigin = "";
     pagesEl.style.willChange = "";
 
+    await nextTick();
+    if (token !== railTransitionToken) return;
+
     if (targetIsNarrow !== ctx.renderedIsNarrow) {
-      if (ctx.originY > 0) {
+      if (ctx.scrollTopAtStart > 0) {
         const slot = pageSlots.get(ctx.anchorPage);
         if (slot) {
           const top =
@@ -275,8 +293,20 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
         }
       }
       if (ctx.hasHorizontalOverflow) {
-        container.scrollLeft = Math.max(0, Math.round(ctx.prevScrollLeft * endScale));
+        const targetScrollLeft =
+          ctx.prevScrollLeft <= 0
+            ? 0
+            : Math.max(
+                0,
+                Math.round(ctx.guideLeft + (ctx.prevScrollLeft - ctx.guideLeft) * endScale),
+              );
+        container.scrollLeft = targetScrollLeft;
       }
+    }
+
+    const actualWidth = getContentWidth(container);
+    if (actualWidth > 0 && Math.abs(actualWidth - width.value) > 0.5) {
+      width.value = actualWidth;
     }
 
     railAnimating.value = false;
