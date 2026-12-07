@@ -192,6 +192,52 @@ export interface Field {
   widgets: { pageIndex: number; rect: number[] }[];
 }
 
+export type SignatureLocateMethod =
+  | "PREEXISTING_FIELD"
+  | "KEYWORD_ANCHORED"
+  | "COORDINATE"
+  | "PERFORATION_SEAL"
+  | "MULTI_PAGE_FIELD"
+  | "SIGNATURE_FIELD"
+  | "INVISIBLE"
+  | "DOC_PERMS_ONLY";
+
+export type SignatureKind = "APPROVAL" | "CERTIFICATION" | "USAGE_RIGHTS";
+
+export type SignaturePagePosition =
+  | "TOP_LEFT"
+  | "TOP_CENTER"
+  | "TOP_RIGHT"
+  | "MIDDLE_LEFT"
+  | "CENTER"
+  | "MIDDLE_RIGHT"
+  | "BOTTOM_LEFT"
+  | "BOTTOM_CENTER"
+  | "BOTTOM_RIGHT"
+  | "LEFT_EDGE"
+  | "RIGHT_EDGE";
+
+export interface SignatureRegionInfo {
+  pageIndex: number;
+  rect: number[];
+  width: number;
+  height: number;
+  pagePosition: SignaturePagePosition;
+}
+
+export interface SignatureLocation {
+  fieldName: string;
+  locateMethod: SignatureLocateMethod;
+  inferred: boolean;
+  signatureKind: SignatureKind;
+  visible: boolean;
+  hasAppearance: boolean;
+  hasSealImage: boolean;
+  anchorText: string | null;
+  evidence: string;
+  regions: SignatureRegionInfo[];
+}
+
 export interface InspectResult {
   name: string;
   sha256: string;
@@ -202,6 +248,7 @@ export interface InspectResult {
   editable: boolean;
   reason: string | null;
   fields: Field[];
+  signatures?: SignatureLocation[];
   warnings: string[];
   cached?: boolean;
   cacheHit?: boolean;
@@ -242,6 +289,7 @@ export interface SignatureDetail {
   certNotBefore: string | null;
   certNotAfter: string | null;
   failureReason: string | null;
+  sigLocation?: SignatureLocation | null;
 }
 
 export interface VerifyResult {
@@ -278,6 +326,8 @@ export interface RecentPdf {
   pageCount: number;
   format: PdfFormat;
   parsedAt: string;
+  hasSignature?: boolean;
+  signatureLocateMethods?: SignatureLocateMethod[];
 }
 
 export interface RecentPdfList {

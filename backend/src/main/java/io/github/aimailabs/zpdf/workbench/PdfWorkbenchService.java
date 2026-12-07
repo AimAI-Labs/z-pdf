@@ -16,6 +16,7 @@ import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
 import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
+import io.github.aimailabs.zpdf.pdf.PdfSignatureLocator;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
 import io.github.aimailabs.zpdf.pdf.PdfXfaExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
@@ -36,6 +37,7 @@ public class PdfWorkbenchService {
     private final PdfTempWorkspace workspace;
     private final PdfCacheStore cacheStore;
     private final PdfInspection inspection;
+    private final PdfSignatureLocator signatureLocator;
     private final PdfFields fields;
     private final PdfContentStreamExtractor streamExtractor;
     private final PdfXfaExtractor xfaExtractor;
@@ -45,12 +47,13 @@ public class PdfWorkbenchService {
     private final WorkbenchProperties properties;
 
     public PdfWorkbenchService(PdfTempWorkspace workspace, PdfCacheStore cacheStore, PdfInspection inspection,
-            PdfFields fields, PdfContentStreamExtractor streamExtractor, PdfXfaExtractor xfaExtractor,
-            PdfXfaTemplateEditor xfaTemplateEditor, SigningService signing,
+            PdfSignatureLocator signatureLocator, PdfFields fields, PdfContentStreamExtractor streamExtractor,
+            PdfXfaExtractor xfaExtractor, PdfXfaTemplateEditor xfaTemplateEditor, SigningService signing,
             MockStampService mockStamp, WorkbenchProperties properties) {
         this.workspace = workspace;
         this.cacheStore = cacheStore;
         this.inspection = inspection;
+        this.signatureLocator = signatureLocator;
         this.fields = fields;
         this.streamExtractor = streamExtractor;
         this.xfaExtractor = xfaExtractor;
@@ -78,6 +81,13 @@ public class PdfWorkbenchService {
             boolean editable = reason == null;
             var capabilities = new Capabilities(editable, signing.canSign(metadata),
                     signing.canPlaceSignature(metadata), true);
+            List<PdfSignatureLocator.SignatureLocation> signatures = metadata.hasSignature()
+                    ? signatureLocator.inspect(captured.path())
+                    : List.of();
+            List<String> locateMethods = signatures.stream()
+                    .map(location -> location.locateMethod().name())
+                    .distinct()
+                    .toList();
             String name = displayName(input.filename());
             boolean cached = lease.cacheIfUploaded(cacheStore);
             if (cached) {
@@ -87,15 +97,18 @@ public class PdfWorkbenchService {
                         captured.size(),
                         metadata.pageCount(),
                         metadata.format().name(),
-                        Instant.now()));
+                        Instant.now(),
+                        metadata.hasSignature(),
+                        locateMethods));
             }
             log.info("pdf_op action=INSPECT result=SUCCEEDED traceId={} bytes={} pages={} format={} editable={} "
-                    + "reason={} fields={} cacheHit={} cached={} durationMs={}",
+                    + "reason={} fields={} signatures={} locateMethods={} cacheHit={} cached={} durationMs={}",
                     traceId, captured.size(), metadata.pageCount(), metadata.format(), editable,
-                    reason == null ? "-" : reason, fieldList.size(), lease.fromCache(), cached, elapsedMs(started));
+                    reason == null ? "-" : reason, fieldList.size(), signatures.size(), locateMethods,
+                    lease.fromCache(), cached, elapsedMs(started));
             return new InspectView(name, captured.sha256(), captured.size(),
                     metadata.pageCount(), metadata.format(), metadata.hasSignature(), editable, reason,
-                    fieldList, warnings, capabilities, cached, lease.fromCache());
+                    fieldList, signatures, warnings, capabilities, cached, lease.fromCache());
         }
     }
 
@@ -426,7 +439,8 @@ public class PdfWorkbenchService {
     }
 
     public record InspectView(String name, String sha256, long byteLength, int pageCount, PdfInspection.Format format,
-            boolean hasSignature, boolean editable, String reason, List<PdfFields.Field> fields, List<String> warnings,
+            boolean hasSignature, boolean editable, String reason, List<PdfFields.Field> fields,
+            List<PdfSignatureLocator.SignatureLocation> signatures, List<String> warnings,
             Capabilities capabilities, boolean cached, boolean cacheHit) {
     }
 

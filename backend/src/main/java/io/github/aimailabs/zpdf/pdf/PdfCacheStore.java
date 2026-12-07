@@ -611,7 +611,12 @@ public class PdfCacheStore {
             long byteLength,
             int pageCount,
             String format,
-            Instant parsedAt) {
+            Instant parsedAt,
+            boolean hasSignature,
+            List<String> signatureLocateMethods) {
+        public CachedMetadata {
+            signatureLocateMethods = signatureLocateMethods == null ? List.of() : List.copyOf(signatureLocateMethods);
+        }
     }
 
     public record CleanupResult(int evicted, int remaining, long totalBytes) {

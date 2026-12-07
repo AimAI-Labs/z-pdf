@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import io.github.aimailabs.zpdf.error.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
+import io.github.aimailabs.zpdf.pdf.PdfSignatureLocator;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -307,7 +308,8 @@ public class SigningService {
             CertificateStatus certificateStatus,
             Instant certNotBefore,
             Instant certNotAfter,
-            String failureReason) {
+            String failureReason,
+            PdfSignatureLocator.SignatureLocation sigLocation) {
     }
 
     public record VerifyResult(

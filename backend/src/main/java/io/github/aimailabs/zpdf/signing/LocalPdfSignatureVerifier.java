@@ -25,8 +25,10 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -41,6 +43,7 @@ import javax.security.auth.x500.X500Principal;
 import com.itextpdf.signatures.PdfPKCS7;
 import com.itextpdf.signatures.SignatureUtil;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
+import io.github.aimailabs.zpdf.pdf.PdfSignatureLocator;
 import io.github.aimailabs.zpdf.signing.SigningService.CertificateStatus;
 import io.github.aimailabs.zpdf.signing.SigningService.SignatureDetail;
 import io.github.aimailabs.zpdf.signing.SigningService.VerificationState;
@@ -64,11 +67,14 @@ public class LocalPdfSignatureVerifier {
     }
 
     private final PdfInspection pdf;
+    private final PdfSignatureLocator signatureLocator;
     private final Set<TrustAnchor> trustAnchors;
 
     public LocalPdfSignatureVerifier(PdfInspection pdf,
+            PdfSignatureLocator signatureLocator,
             @Value("${app.signing.trust-store-path:}") String trustStorePath) {
         this.pdf = pdf;
+        this.signatureLocator = signatureLocator;
         this.trustAnchors = loadTrustAnchors(trustStorePath);
         log.info("local_signature_verifier_ready trustAnchors={} customTrustStore={}",
                 trustAnchors.size(), trustStorePath != null && !trustStorePath.isBlank());
@@ -83,6 +89,12 @@ public class LocalPdfSignatureVerifier {
             }
 
             int totalRevisions = util.getTotalRevisions();
+            List<PdfSignatureLocator.SignatureLocation> locations = signatureLocator.analyze(document, pdfPath);
+            Map<String, PdfSignatureLocator.SignatureLocation> locationByField = new LinkedHashMap<>();
+            for (PdfSignatureLocator.SignatureLocation loc : locations) {
+                locationByField.putIfAbsent(loc.fieldName(), loc);
+            }
+
             List<SignatureDetail> details = new ArrayList<>(names.size());
             boolean anyRejected = false;
             boolean allTrusted = true;
@@ -90,7 +102,8 @@ public class LocalPdfSignatureVerifier {
             for (int index = 0; index < names.size(); index++) {
                 String name = names.get(index);
                 boolean isLast = index == names.size() - 1;
-                SignatureDetail detail = inspectSingleSignature(util, name, totalRevisions, isLast);
+                SignatureDetail detail = inspectSingleSignature(
+                        util, name, totalRevisions, isLast, locationByField.get(name));
                 details.add(detail);
                 if (!detail.integrityValid() || detail.failureReason() != null) {
                     anyRejected = true;
@@ -122,7 +135,7 @@ public class LocalPdfSignatureVerifier {
     }
 
     private SignatureDetail inspectSingleSignature(SignatureUtil util, String fieldName, int totalRevisions,
-            boolean isLast) {
+            boolean isLast, PdfSignatureLocator.SignatureLocation sigLocation) {
         int revision = util.getRevision(fieldName);
         boolean coversWholeDocument = util.signatureCoversWholeDocument(fieldName);
 
@@ -131,10 +144,10 @@ public class LocalPdfSignatureVerifier {
             pkcs7 = util.readSignatureData(fieldName);
         } catch (RuntimeException e) {
             log.debug("Signature data parse failed type={}", e.getClass().getSimpleName());
-            return invalidDetail(fieldName, coversWholeDocument, revision, totalRevisions);
+            return invalidDetail(fieldName, coversWholeDocument, revision, totalRevisions, sigLocation);
         }
         if (pkcs7 == null) {
-            return invalidDetail(fieldName, coversWholeDocument, revision, totalRevisions);
+            return invalidDetail(fieldName, coversWholeDocument, revision, totalRevisions, sigLocation);
         }
 
         boolean integrityValid;
@@ -185,11 +198,12 @@ public class LocalPdfSignatureVerifier {
                 certStatus,
                 notBefore,
                 notAfter,
-                failureReason);
+                failureReason,
+                sigLocation);
     }
 
     private static SignatureDetail invalidDetail(String fieldName, boolean coversWholeDocument, int revision,
-            int totalRevisions) {
+            int totalRevisions, PdfSignatureLocator.SignatureLocation sigLocation) {
         return new SignatureDetail(
                 fieldName,
                 null,
@@ -206,7 +220,8 @@ public class LocalPdfSignatureVerifier {
                 CertificateStatus.INVALID,
                 null,
                 null,
-                "INVALID_SIGNATURE_DATA");
+                "INVALID_SIGNATURE_DATA",
+                sigLocation);
     }
 
     private CertificateStatus verifyCertificate(X509Certificate signingCert, Certificate[] chain) {

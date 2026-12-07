@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ShieldCheck, Stamp } from "@lucide/vue";
+import { MapPin, ShieldCheck, Stamp } from "@lucide/vue";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import StatusBadge from "@/components/ui/StatusBadge.vue";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,8 +23,15 @@ import {
   type SignaturePlacement,
   type VerifyResult,
 } from "../api";
+import { formatSignatureRegion } from "../signatureRegion";
 import MockStampForm from "./MockStampForm.vue";
 import SignatureVerifyCard from "./SignatureVerifyCard.vue";
+import {
+  formatRegionPosition,
+  getLocateMethodMeta,
+  SIGNATURE_KIND_LABELS,
+  signatureAppearanceLabel,
+} from "./signatureLocateLabels";
 import { VERIFICATION_LABELS } from "./verificationLabels";
 
 const props = defineProps<{
@@ -46,7 +54,10 @@ const emit = defineEmits<{
   submitting: [boolean];
   signed: [BinaryPdfResult];
   "mock-stamped": [MockStampResult];
+  "locate-signature": [fieldName: string, pageNumber: number];
 }>();
+
+const detectedSignatureLocations = computed(() => props.inspected.signatures ?? []);
 
 const signing = ref(false);
 const verifying = ref(false);
@@ -149,6 +160,85 @@ onBeforeUnmount(() => {
     </p>
     <p v-else class="text-[13px] text-muted-foreground">当前 PDF 未检测到数字签名。</p>
 
+    <section
+      v-if="inspected.hasSignature && detectedSignatureLocations.length > 0"
+      aria-label="签章定位方式"
+      class="grid gap-2.5 rounded-md border border-foreground/[0.08] bg-background p-3.5"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-[13px] font-semibold tracking-[-0.012em] text-foreground">
+          签章定位方式
+        </h3>
+        <span class="text-[11px] tabular-nums text-muted-foreground">
+          共 {{ detectedSignatureLocations.length }} 处签名
+        </span>
+      </div>
+
+      <ul class="grid gap-2">
+        <li
+          v-for="(sig, index) in detectedSignatureLocations"
+          :key="`${sig.fieldName}-${index}`"
+          class="grid gap-1.5 rounded-sm border border-foreground/[0.07] bg-card p-2.5 text-[12px]"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <span class="font-semibold text-foreground break-all">{{ sig.fieldName }}</span>
+            <StatusBadge :tone="getLocateMethodMeta(sig.locateMethod).tone">
+              {{ getLocateMethodMeta(sig.locateMethod).label }}
+            </StatusBadge>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
+            <span class="rounded-sm border border-foreground/[0.07] bg-background px-1.5 py-0.5">
+              {{ SIGNATURE_KIND_LABELS[sig.signatureKind] ?? sig.signatureKind }}
+            </span>
+            <span class="rounded-sm border border-foreground/[0.07] bg-background px-1.5 py-0.5">
+              {{ signatureAppearanceLabel(sig) }}
+            </span>
+          </div>
+
+          <p class="text-[11px] leading-relaxed text-muted-foreground">
+            {{ sig.evidence }}
+          </p>
+
+          <p
+            v-if="sig.anchorText"
+            class="rounded-sm bg-amber-50/70 px-2 py-1 text-[11px] text-amber-900 dark:bg-amber-500/10 dark:text-amber-200"
+          >
+            覆盖文本：「{{ sig.anchorText }}」
+          </p>
+
+          <ul v-if="sig.regions.length > 0" class="grid gap-1.5 pt-0.5">
+            <li
+              v-for="(region, regionIndex) in sig.regions"
+              :key="regionIndex"
+              class="grid gap-1 rounded-sm border border-foreground/[0.06] bg-background px-2 py-1.5 text-[11px]"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <span class="font-medium tabular-nums text-foreground">
+                  {{ formatRegionPosition(region) }}
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  @click="emit('locate-signature', sig.fieldName, region.pageIndex + 1)"
+                >
+                  <MapPin class="size-3" />
+                  定位
+                </Button>
+              </div>
+              <span class="tabular-nums text-muted-foreground">
+                {{ formatSignatureRegion(region.rect) }}
+              </span>
+            </li>
+          </ul>
+          <p v-else class="text-[11px] text-muted-foreground">
+            无可视化章位区域（不可见签名）。
+          </p>
+        </li>
+      </ul>
+    </section>
+
     <div class="flex flex-wrap items-center gap-2">
       <AlertDialog v-if="canSubmit">
         <AlertDialogTrigger as-child>
@@ -216,6 +306,7 @@ onBeforeUnmount(() => {
         v-if="verification"
         :verification="verification"
         :inspected="inspected"
+        @locate-signature="(fieldName, pageNumber) => emit('locate-signature', fieldName, pageNumber)"
       />
     </Transition>
 

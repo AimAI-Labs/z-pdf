@@ -90,6 +90,7 @@ const emit = defineEmits<{
   // Signing
   signed: [BinaryPdfResult];
   "mock-stamped": [MockStampResult];
+  "signature-locate": [fieldName: string, page: number];
   // Stream
   "stream-retry": [];
   "stream-select": [payload: StreamHighlight & { eventIndex: number }];
@@ -209,6 +210,7 @@ defineExpose({ focusField });
           @submitting="emit('update:busy', $event)"
           @signed="emit('signed', $event)"
           @mock-stamped="emit('mock-stamped', $event)"
+          @locate-signature="(name, targetPage) => emit('signature-locate', name, targetPage)"
         />
       </TabsContent>
       <TabsContent
