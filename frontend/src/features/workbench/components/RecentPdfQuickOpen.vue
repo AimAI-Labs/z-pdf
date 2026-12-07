@@ -1,0 +1,195 @@
+<script setup lang="ts">
+import { Check, FileText, History, Stamp, Upload } from "@lucide/vue";
+import { nextTick, useTemplateRef } from "vue";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { RecentPdf } from "../api";
+import { formatRecentSignatureTags } from "../signing/signatureLocateLabels";
+
+const props = defineProps<{
+  recentPdfs: readonly RecentPdf[];
+  currentSha256?: string;
+  disabled: boolean;
+  open: boolean;
+  shortcutLabel: string;
+}>();
+
+const emit = defineEmits<{
+  "update:open": [open: boolean];
+  "open-recent": [sha256: string];
+  "pick-file": [];
+}>();
+
+const menuContainer = useTemplateRef<HTMLElement>("menuContainer");
+
+function menuItems(): HTMLButtonElement[] {
+  if (!menuContainer.value) return [];
+  return [...menuContainer.value.querySelectorAll<HTMLButtonElement>("button[data-recent-item]")].filter(
+    (item) => !item.disabled,
+  );
+}
+
+function focusInitialItem(event: Event): void {
+  event.preventDefault();
+  void nextTick(() => {
+    const items = menuItems();
+    if (items.length === 0) return;
+    const firstSwitchable = items.find((item) => item.getAttribute("aria-current") !== "true");
+    (firstSwitchable ?? items[0])?.focus({ preventScroll: true });
+  });
+}
+
+function selectRecent(sha256: string): void {
+  emit("update:open", false);
+  emit("open-recent", sha256);
+}
+
+function handlePickFile(): void {
+  emit("update:open", false);
+  emit("pick-file");
+}
+
+function handleMenuKeydown(event: KeyboardEvent): void {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+  if (/^[1-9]$/.test(event.key)) {
+    const idx = Number.parseInt(event.key, 10) - 1;
+    const target = props.recentPdfs[idx];
+    if (target) {
+      event.preventDefault();
+      selectRecent(target.sha256);
+    }
+    return;
+  }
+
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+    return;
+  }
+  const items = menuItems();
+  if (items.length === 0) return;
+
+  event.preventDefault();
+  const activeElement = document.activeElement as HTMLButtonElement | null;
+  const currentIndex = activeElement ? items.indexOf(activeElement) : -1;
+
+  let nextIndex = 0;
+  if (event.key === "Home") {
+    nextIndex = 0;
+  } else if (event.key === "End") {
+    nextIndex = items.length - 1;
+  } else if (event.key === "ArrowDown") {
+    nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+  } else {
+    nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
+  }
+  items[nextIndex]?.focus({ preventScroll: true });
+}
+</script>
+
+<template>
+  <Popover :open="open" @update:open="emit('update:open', $event)">
+    <PopoverTrigger as-child>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-haspopup="menu"
+        :aria-expanded="open"
+        :disabled="disabled"
+        :class="open ? 'border-primary text-primary' : ''"
+        title="快捷打开最近解析的 PDF"
+      >
+        <History class="size-3.5" aria-hidden="true" />
+        最近解析
+        <kbd
+          aria-hidden="true"
+          class="hidden rounded-xs border border-foreground/15 bg-background px-1 py-0.2 text-[10px] font-medium leading-tight text-muted-foreground sm:inline-flex"
+        >
+          {{ shortcutLabel }}
+        </kbd>
+      </Button>
+    </PopoverTrigger>
+
+    <PopoverContent
+      align="end"
+      class="w-80 p-1.5 sm:w-96"
+      @open-auto-focus="focusInitialItem"
+    >
+      <div
+        ref="menuContainer"
+        role="menu"
+        aria-label="最近解析的 PDF"
+        class="grid gap-1 outline-none"
+        @keydown="handleMenuKeydown"
+      >
+        <div class="flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-muted-foreground">
+          <span class="font-medium text-foreground">最近解析的 PDF</span>
+          <span aria-hidden="true">↑↓ 选择 · 1-{{ recentPdfs.length }} 直达</span>
+        </div>
+
+        <ul class="grid gap-0.5">
+          <li v-for="(pdf, index) in recentPdfs" :key="pdf.sha256">
+            <button
+              type="button"
+              role="menuitem"
+              data-recent-item
+              :aria-current="pdf.sha256 === currentSha256 ? 'true' : undefined"
+              :disabled="disabled"
+              class="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
+              @click="selectRecent(pdf.sha256)"
+            >
+              <span
+                aria-hidden="true"
+                class="flex size-5 shrink-0 items-center justify-center rounded-xs border border-foreground/[0.1] bg-background text-[11px] font-medium tabular-nums text-muted-foreground"
+              >
+                <Check v-if="pdf.sha256 === currentSha256" class="size-3 text-primary" />
+                <template v-else>{{ index + 1 }}</template>
+              </span>
+
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                  <FileText class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span class="truncate font-medium text-foreground" :title="pdf.name">
+                    {{ pdf.name }}
+                  </span>
+                </div>
+                <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <span class="tabular-nums">{{ pdf.pageCount }} 页 · {{ pdf.format }}</span>
+                  <span
+                    v-for="tag in formatRecentSignatureTags(pdf)"
+                    :key="tag"
+                    class="inline-flex items-center gap-1 rounded-full border border-amber-600/25 bg-amber-50/90 px-1.5 py-0.2 text-[10px] text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200"
+                  >
+                    <Stamp class="size-2.5" aria-hidden="true" />
+                    {{ tag }}
+                  </span>
+                </div>
+              </div>
+
+              <span
+                v-if="pdf.sha256 === currentSha256"
+                class="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary"
+              >
+                当前
+              </span>
+            </button>
+          </li>
+        </ul>
+
+        <hr class="my-0.5 border-border" />
+
+        <button
+          type="button"
+          role="menuitem"
+          data-recent-item
+          :disabled="disabled"
+          class="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
+          @click="handlePickFile"
+        >
+          <Upload class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span>选择本地 PDF…</span>
+        </button>
+      </div>
+    </PopoverContent>
+  </Popover>
+</template>

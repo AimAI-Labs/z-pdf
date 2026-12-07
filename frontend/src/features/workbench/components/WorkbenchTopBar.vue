@@ -13,8 +13,9 @@ import AppTopBar from "@/components/shared/AppTopBar.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/format";
-import type { Health } from "../api";
+import type { Health, RecentPdf } from "../api";
 import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
+import RecentPdfQuickOpen from "./RecentPdfQuickOpen.vue";
 
 defineProps<{
   snapshot?: PdfSnapshot;
@@ -23,6 +24,9 @@ defineProps<{
   busy: boolean;
   inspecting: boolean;
   canRestoreOriginal: boolean;
+  recentPdfs: readonly RecentPdf[];
+  recentOpen: boolean;
+  recentShortcutLabel: string;
 }>();
 
 const emit = defineEmits<{
@@ -32,6 +36,8 @@ const emit = defineEmits<{
   restore: [];
   download: [];
   close: [];
+  "update:recent-open": [open: boolean];
+  "open-recent": [sha256: string];
 }>();
 </script>
 
@@ -83,6 +89,17 @@ const emit = defineEmits<{
         <ArrowLeftRight class="size-3.5" />
         PDF ⇄ Base64
       </Button>
+      <RecentPdfQuickOpen
+        v-if="recentPdfs.length > 0"
+        :recent-pdfs="recentPdfs"
+        :current-sha256="snapshot.inspected?.sha256"
+        :disabled="busy || inspecting"
+        :open="recentOpen"
+        :shortcut-label="recentShortcutLabel"
+        @update:open="emit('update:recent-open', $event)"
+        @open-recent="emit('open-recent', $event)"
+        @pick-file="emit('pick-file')"
+      />
       <Button
         type="button"
         variant="outline"
@@ -142,6 +159,17 @@ const emit = defineEmits<{
   <AppTopBar v-else>
     <template #left>
       <span class="text-[13px] font-semibold tracking-[-0.01em] text-foreground">ZPDF 工作台</span>
+    </template>
+    <template v-if="recentPdfs.length > 0" #right>
+      <RecentPdfQuickOpen
+        :recent-pdfs="recentPdfs"
+        :disabled="busy || inspecting"
+        :open="recentOpen"
+        :shortcut-label="recentShortcutLabel"
+        @update:open="emit('update:recent-open', $event)"
+        @open-recent="emit('open-recent', $event)"
+        @pick-file="emit('pick-file')"
+      />
     </template>
   </AppTopBar>
 </template>

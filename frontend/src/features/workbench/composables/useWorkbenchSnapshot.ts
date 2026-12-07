@@ -34,6 +34,9 @@ const recentPdfs = shallowRef<readonly RecentPdf[]>([]);
 const recentSnapshots = new Map<string, PdfSnapshot>();
 
 function toRecentEntry(snapshot: PdfSnapshot, result: InspectResult): RecentPdf {
+  const signatureLocateMethods = [
+    ...new Set((result.signatures ?? []).map((sig) => sig.locateMethod)),
+  ];
   return {
     sha256: result.sha256,
     name: snapshot.filename,
@@ -41,6 +44,8 @@ function toRecentEntry(snapshot: PdfSnapshot, result: InspectResult): RecentPdf 
     pageCount: snapshot.pageCount ?? result.pageCount,
     format: result.format,
     parsedAt: new Date().toISOString(),
+    hasSignature: result.hasSignature,
+    signatureLocateMethods,
   };
 }
 
@@ -128,8 +133,8 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     }
   }
 
-  async function openRecentPdf(sha256: string): Promise<void> {
-    if (currentSnapshot.value || busy.value || inspecting.value) return;
+  async function performOpenRecentPdf(sha256: string): Promise<void> {
+    if (busy.value || inspecting.value) return;
     const cached = recentSnapshots.get(sha256);
     if (cached?.inspected) {
       rememberParsedPdf(cached, cached.inspected);
@@ -138,6 +143,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
         key: nextSnapshotKey(cached.inspected.sha256),
         cacheHit: false,
       });
+      options.onCloseBase64();
       return;
     }
 
@@ -167,6 +173,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       };
       rememberParsedPdf(snapshot, result);
       showOriginal(snapshot);
+      options.onCloseBase64();
       toast.success("已从服务端缓存恢复 PDF 并完成解析。");
     } catch (failure) {
       if (!request.signal.aborted) {
@@ -180,6 +187,21 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
         inspecting.value = false;
       }
     }
+  }
+
+  function openRecentPdf(sha256: string): void {
+    if (busy.value || inspecting.value) return;
+    if (currentSnapshot.value?.inspected?.sha256 === sha256) {
+      toast.info("当前已打开该 PDF。");
+      return;
+    }
+    if (currentSnapshot.value) {
+      options.askDiscard("放弃未应用的修改？", "切换最近解析的 PDF 后，当前字段草稿将被清空。", () => {
+        void performOpenRecentPdf(sha256);
+      });
+      return;
+    }
+    void performOpenRecentPdf(sha256);
   }
 
   function closeCurrentPdf(): void {

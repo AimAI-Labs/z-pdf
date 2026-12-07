@@ -52,8 +52,15 @@ const active = ref<string | null>(null);
 const page = ref(1);
 const tab = ref("fields");
 const base64Open = ref(false);
+const recentOpen = ref(false);
 const signaturePlacement = shallowRef<SignaturePlacement>();
 const lifetime = new AbortController();
+
+const recentShortcutLabel = computed(() => {
+  if (typeof navigator === "undefined") return "Ctrl K";
+  const platform = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`;
+  return /mac|iphone|ipad|ipod/i.test(platform) ? "⌘K" : "Ctrl K";
+});
 
 const {
   confirmation,
@@ -204,7 +211,18 @@ const displayedStreamHover = computed(() =>
 
 function triggerFilePick() {
   if (busy.value || inspecting.value) return;
+  recentOpen.value = false;
   fileInput.value?.click();
+}
+
+function handleOpenRecent(sha256: string) {
+  recentOpen.value = false;
+  openRecentPdf(sha256);
+}
+
+function handleCloseCurrentPdf() {
+  recentOpen.value = false;
+  closeCurrentPdf();
 }
 
 function requestOpenFile(file: File) {
@@ -256,6 +274,12 @@ async function selectField(name: string) {
 function locateField(name: string, targetPage: number) {
   active.value = name;
   page.value = targetPage;
+}
+
+function locateSignature(name: string, targetPage: number) {
+  const maxPage = Math.max(1, currentSnapshot.value?.pageCount ?? inspected.value?.pageCount ?? 1);
+  active.value = name;
+  page.value = Math.min(Math.max(1, targetPage), maxPage);
 }
 
 async function applyEdits() {
@@ -383,7 +407,29 @@ watch([xfaWorkspace.xfaActive, () => currentSnapshot.value?.key], ([enabled]) =>
   }
 });
 
+function isEditableShortcutTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest(".monaco-editor")) return true;
+  if (target.closest("input, textarea, select, [contenteditable]")) return true;
+  return (target as HTMLElement).isContentEditable;
+}
+
+function handleGlobalKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.defaultPrevented) return;
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+  if (event.key.toLowerCase() !== "k") return;
+  if (busy.value || inspecting.value || Boolean(confirmation.value) || recentPdfs.value.length === 0) {
+    return;
+  }
+  if (!recentOpen.value && isEditableShortcutTarget(event.target)) {
+    return;
+  }
+  event.preventDefault();
+  recentOpen.value = !recentOpen.value;
+}
+
 onMounted(async () => {
+  window.addEventListener("keydown", handleGlobalKeydown);
   void loadRecentPdfs();
   try {
     health.value = await api<Health>("/system/health", { signal: lifetime.signal });
@@ -395,6 +441,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleGlobalKeydown);
   lifetime.abort();
 });
 </script>
@@ -436,12 +483,17 @@ onBeforeUnmount(() => {
       :busy="busy"
       :inspecting="inspecting"
       :can-restore-original="canRestoreOriginal"
+      :recent-pdfs="recentPdfs"
+      :recent-open="recentOpen"
+      :recent-shortcut-label="recentShortcutLabel"
       @toggle-base64="setBase64Open(!base64Open)"
       @pick-file="triggerFilePick"
       @inspect="inspectCurrentSnapshot"
       @restore="restoreOriginal"
       @download="downloadCurrent"
-      @close="closeCurrentPdf"
+      @close="handleCloseCurrentPdf"
+      @update:recent-open="recentOpen = $event"
+      @open-recent="handleOpenRecent"
     />
 
     <main class="workbench-main min-h-0 flex-1" :class="{ 'overflow-y-auto': !currentSnapshot }">
@@ -543,6 +595,7 @@ onBeforeUnmount(() => {
           @xfa-apply-bindings="xfaWorkspace.applyXfaTemplateBindings"
           @signed="handleSigned"
           @mock-stamped="handleMockStamped"
+          @signature-locate="locateSignature"
           @stream-retry="streamSync.retryStream"
           @stream-select="streamSync.handleSelectStreamEvent"
           @stream-hover="streamSync.handleHoverStreamEvent"
@@ -555,9 +608,10 @@ onBeforeUnmount(() => {
         :health="health"
         :disabled="busy || inspecting"
         :recent-pdfs="recentPdfs"
+        :shortcut-label="recentShortcutLabel"
         @pick-file="triggerFilePick"
         @open-base64="setBase64Open(true)"
-        @open-recent="openRecentPdf"
+        @open-recent="handleOpenRecent"
       />
     </main>
 

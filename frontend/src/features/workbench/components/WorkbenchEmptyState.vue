@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ArrowLeftRight, FileText, LayoutGrid, Upload } from "@lucide/vue";
+import { ArrowLeftRight, FileText, LayoutGrid, Stamp, Upload } from "@lucide/vue";
 import { RouterLink } from "vue-router";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import type { Health, RecentPdf } from "../api";
+import { formatRecentSignatureTags } from "../signing/signatureLocateLabels";
 
 defineProps<{
   health?: Health;
   disabled: boolean;
   recentPdfs: readonly RecentPdf[];
+  shortcutLabel?: string;
 }>();
 
 const emit = defineEmits<{
@@ -83,18 +85,43 @@ function formatCacheTtl(seconds: number): string {
         }}
       </p>
       <section v-if="recentPdfs.length" class="w-full max-w-md space-y-2 text-left">
-        <h3 class="text-sm font-semibold">最近解析的 PDF</h3>
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold">最近解析的 PDF</h3>
+          <span v-if="shortcutLabel" class="text-xs text-muted-foreground">
+            按
+            <kbd
+              class="rounded-xs border border-foreground/15 bg-card px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+            >
+              {{ shortcutLabel }}
+            </kbd>
+            随时快捷打开
+          </span>
+        </div>
         <ul class="divide-y divide-border overflow-hidden rounded-lg border border-border">
-          <li v-for="pdf in recentPdfs" :key="pdf.sha256">
+          <li v-for="(pdf, index) in recentPdfs" :key="pdf.sha256">
             <button
               type="button"
-              class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
+              class="flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
               :disabled="disabled"
               @click="emit('open-recent', pdf.sha256)"
             >
+              <span
+                aria-hidden="true"
+                class="flex size-5 shrink-0 items-center justify-center rounded-xs border border-foreground/[0.1] bg-card text-[11px] font-medium tabular-nums text-muted-foreground"
+              >
+                {{ index + 1 }}
+              </span>
               <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span class="min-w-0 flex-1 truncate" :title="pdf.name">{{ pdf.name }}</span>
-              <span v-if="pdf.pageCount" class="shrink-0 text-xs text-muted-foreground">
+              <span
+                v-for="tag in formatRecentSignatureTags(pdf)"
+                :key="tag"
+                class="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-600/25 bg-amber-50/90 px-2 py-0.5 text-[11px] text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200"
+              >
+                <Stamp class="size-3" aria-hidden="true" />
+                {{ tag }}
+              </span>
+              <span v-if="pdf.pageCount" class="shrink-0 text-xs tabular-nums text-muted-foreground">
                 {{ pdf.pageCount }} 页
               </span>
             </button>
