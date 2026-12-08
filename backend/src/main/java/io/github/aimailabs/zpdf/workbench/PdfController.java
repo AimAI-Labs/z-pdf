@@ -12,6 +12,7 @@ import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.error.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
+import io.github.aimailabs.zpdf.pdf.PdfTextEditor;
 import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
 import io.github.aimailabs.zpdf.signing.MockStampService;
 import io.github.aimailabs.zpdf.signing.SigningService;
@@ -45,6 +46,7 @@ public class PdfController {
     private static final int MAX_JSON_PART_BYTES = 64 * 1024;
     private static final int MAX_XFA_TEMPLATE_JSON_BYTES = 256 * 1024;
     private static final int MAX_SEAL_IMAGE_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_TEXT_EDIT_JSON_BYTES = 512 * 1024;
 
     private final PdfWorkbenchService service;
     private final ObjectMapper json;
@@ -164,9 +166,27 @@ public class PdfController {
         });
     }
 
-    @PostMapping(value = "/sign", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public void sign(
+    @PostMapping(value = "/text-edit", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public void textEdit(
             @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            HttpServletRequest request,
+            HttpServletResponse response) throws IOException, ServletException {
+        TextEditPayload payload = readJsonPart(request, "edits", TextEditPayload.class, true,
+                MAX_TEXT_EDIT_JSON_BYTES);
+        if (payload == null || payload.edits() == null) {
+            throw ApiProblem.badRequest("Text edit payload is required.");
+        }
+        withResolvedInput(file, cacheKey, filename, input -> {
+            service.textEdit(input, payload.edits(), ApiRequest.traceId(request),
+                    result -> writePdfResponse(result, response));
+            return null;
+        });
+    }
+
+    @PostMapping(value = "/sign", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public void sign(@RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "cacheKey", required = false) String cacheKey,
             @RequestParam(value = "filename", required = false) String filename,
             HttpServletRequest request,
@@ -331,6 +351,9 @@ public class PdfController {
     }
 
     public record EditPayload(List<PdfFields.Change> changes) {
+    }
+
+    public record TextEditPayload(List<PdfTextEditor.Change> edits) {
     }
 
     public record XfaTemplateEditPayload(List<PdfXfaTemplateEditor.BindingChange> changes) {

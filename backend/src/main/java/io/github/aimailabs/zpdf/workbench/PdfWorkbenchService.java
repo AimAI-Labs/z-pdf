@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -18,6 +19,7 @@ import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.pdf.PdfSignatureLocator;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
+import io.github.aimailabs.zpdf.pdf.PdfTextEditor;
 import io.github.aimailabs.zpdf.pdf.PdfXfaExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
 import io.github.aimailabs.zpdf.signing.MockStampService;
@@ -42,14 +44,15 @@ public class PdfWorkbenchService {
     private final PdfContentStreamExtractor streamExtractor;
     private final PdfXfaExtractor xfaExtractor;
     private final PdfXfaTemplateEditor xfaTemplateEditor;
+    private final PdfTextEditor textEditor;
     private final SigningService signing;
     private final MockStampService mockStamp;
     private final WorkbenchProperties properties;
 
     public PdfWorkbenchService(PdfTempWorkspace workspace, PdfCacheStore cacheStore, PdfInspection inspection,
             PdfSignatureLocator signatureLocator, PdfFields fields, PdfContentStreamExtractor streamExtractor,
-            PdfXfaExtractor xfaExtractor, PdfXfaTemplateEditor xfaTemplateEditor, SigningService signing,
-            MockStampService mockStamp, WorkbenchProperties properties) {
+            PdfXfaExtractor xfaExtractor, PdfXfaTemplateEditor xfaTemplateEditor, PdfTextEditor textEditor,
+            SigningService signing, MockStampService mockStamp, WorkbenchProperties properties) {
         this.workspace = workspace;
         this.cacheStore = cacheStore;
         this.inspection = inspection;
@@ -58,6 +61,7 @@ public class PdfWorkbenchService {
         this.streamExtractor = streamExtractor;
         this.xfaExtractor = xfaExtractor;
         this.xfaTemplateEditor = xfaTemplateEditor;
+        this.textEditor = textEditor;
         this.signing = signing;
         this.mockStamp = mockStamp;
         this.properties = properties;
@@ -164,6 +168,48 @@ public class PdfWorkbenchService {
             consumer.accept(new BinaryResult(suffixedName(input.filename(), "edited"), result.sha256(),
                     result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path()),
                     Map.of(), resultCached, lease.fromCache()));
+        }
+    }
+
+    /**
+     * 页面文本编辑：改写内容流让原文字失效（必要时矩形覆盖），再在目标基线重绘新文本并生成新 PDF。
+     */
+    public void textEdit(PdfInput input, List<PdfTextEditor.Change> changes, UUID traceId,
+            PdfConsumer consumer) throws IOException {
+        requireWrites();
+        long started = System.nanoTime();
+        try (var lease = acquireSource(input); var targetTemp = workspace.allocate()) {
+            var source = lease.captured();
+            var metadata = inspection.inspect(source.path());
+            if (metadata.hasSignature()) {
+                throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY",
+                        "A signed PDF cannot be text-edited.");
+            }
+            lease.cacheIfUploaded(cacheStore);
+            PdfTextEditor.Outcome outcome;
+            try (OutputStream out = targetTemp.open()) {
+                outcome = textEditor.apply(source.path(), out, changes);
+            }
+            var result = targetTemp.captured();
+            var resultMeta = inspection.inspect(result.path());
+            if (resultMeta.hasSignature() || resultMeta.pageCount() != metadata.pageCount()) {
+                throw PdfInspection.invalid();
+            }
+            boolean resultCached = cacheStore.put(result);
+            log.info("pdf_op action=TEXT_EDIT result=SUCCEEDED traceId={} bytes={} pages={} changes={} erased={} "
+                    + "covered={} drawn={} coverFallback={} fontFallback={} cacheHit={} cached={} durationMs={}",
+                    traceId, result.size(), resultMeta.pageCount(), changes == null ? 0 : changes.size(),
+                    outcome.erased(), outcome.covered(), outcome.drawn(), outcome.coverFallback(),
+                    outcome.fontFallback(), lease.fromCache(), resultCached, elapsedMs(started));
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("X-Pdf-Text-Erased", Integer.toString(outcome.erased()));
+            headers.put("X-Pdf-Text-Covered", Integer.toString(outcome.covered()));
+            headers.put("X-Pdf-Text-Drawn", Integer.toString(outcome.drawn()));
+            headers.put("X-Pdf-Text-Cover-Fallback", Boolean.toString(outcome.coverFallback()));
+            headers.put("X-Pdf-Text-Font-Fallback", Boolean.toString(outcome.fontFallback()));
+            consumer.accept(new BinaryResult(suffixedName(input.filename(), "edited"), result.sha256(),
+                    result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path()),
+                    headers, resultCached, lease.fromCache()));
         }
     }
 
