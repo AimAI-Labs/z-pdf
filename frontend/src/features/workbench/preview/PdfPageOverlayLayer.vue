@@ -303,7 +303,6 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
         aria-hidden="true"
       >
         <svg
-          v-if="stampGuideVisible"
           class="signature-cross"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
