@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, useTemplateRef, watch } from "vue";
 import type { Viewport } from "@/lib/pdfjs";
 import type { SignaturePlacement } from "../api";
 import { formatSignatureRegion } from "../signatureRegion";
@@ -47,77 +47,6 @@ const stamp = computed(() => {
       top: `max(0px, ${style.top} - 2.25rem)`,
     },
   };
-});
-
-const stampHovered = ref(false);
-const stampLocked = ref(false);
-const stampGuideVisible = computed(
-  () => Boolean(stamp.value) && (stampHovered.value || stampLocked.value),
-);
-
-const stampEl = useTemplateRef<HTMLElement>("stampEl");
-
-// 直接按章位框的 DOM 矩形命中，避免落在重叠的字段标记按钮上时收不到事件。
-function hitStamp(event: MouseEvent): boolean {
-  const el = stampEl.value;
-  if (!el) return false;
-  const rect = el.getBoundingClientRect();
-  if (!rect.width || !rect.height) return false;
-  return (
-    event.clientX >= rect.left &&
-    event.clientX <= rect.right &&
-    event.clientY >= rect.top &&
-    event.clientY <= rect.bottom
-  );
-}
-
-let detachStampTracking: (() => void) | undefined;
-
-watch(
-  stampEl,
-  (el) => {
-    detachStampTracking?.();
-    detachStampTracking = undefined;
-    stampHovered.value = false;
-    stampLocked.value = false;
-    const host: HTMLElement | null =
-      el?.closest<HTMLElement>(".preview-page") ?? el?.parentElement ?? null;
-    if (!host) return;
-
-    const onMove = (event: MouseEvent) => {
-      stampHovered.value = hitStamp(event);
-    };
-    const onLeave = () => {
-      stampHovered.value = false;
-      stampLocked.value = false;
-    };
-    const onClick = (event: MouseEvent) => {
-      if (!hitStamp(event)) return;
-      stampLocked.value = !stampLocked.value;
-    };
-
-    host.addEventListener("mousemove", onMove);
-    host.addEventListener("mouseleave", onLeave);
-    host.addEventListener("click", onClick);
-    detachStampTracking = () => {
-      host.removeEventListener("mousemove", onMove);
-      host.removeEventListener("mouseleave", onLeave);
-      host.removeEventListener("click", onClick);
-    };
-  },
-  { immediate: true },
-);
-
-watch(
-  () => props.placement?.rect,
-  () => {
-    stampLocked.value = false;
-  },
-);
-
-onBeforeUnmount(() => {
-  detachStampTracking?.();
-  detachStampTracking = undefined;
 });
 
 const pickedCorner = computed(() => {
@@ -293,25 +222,14 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
       :class="`stream-highlight-${streamEventTone(streamBox.kind)}`"
       :style="streamBox.style"
       aria-hidden="true"
-    ></span>
+    >
+      <svg class="stream-cross" viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false">
+        <line x1="0" y1="0" x2="100" y2="100" vector-effect="non-scaling-stroke" />
+        <line x1="100" y1="0" x2="0" y2="100" vector-effect="non-scaling-stroke" />
+      </svg>
+    </span>
     <template v-if="stamp">
-      <span
-        ref="stampEl"
-        class="signature-placement"
-        :class="{ active: stampGuideVisible }"
-        :style="stamp.style"
-        aria-hidden="true"
-      >
-        <svg
-          class="signature-cross"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          focusable="false"
-        >
-          <line x1="0" y1="0" x2="100" y2="100" vector-effect="non-scaling-stroke" />
-          <line x1="100" y1="0" x2="0" y2="100" vector-effect="non-scaling-stroke" />
-        </svg>
-      </span>
+      <span class="signature-placement" :style="stamp.style" aria-hidden="true"></span>
       <span
         class="guide-readout signature-region-readout"
         :style="stamp.readoutStyle"
@@ -389,37 +307,36 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
   background: rgb(124 58 237 / 10%);
 }
 .stream-highlight-text {
+  color: #d97706;
   border: 2px solid #d97706;
   background: rgb(245 158 11 / 20%);
 }
 .stream-highlight-image {
+  color: #0891b2;
   border: 2px solid #0891b2;
   background: rgb(6 182 212 / 16%);
 }
 .stream-highlight-line {
+  color: #7c3aed;
   border: 2px solid #7c3aed;
   background: rgb(124 58 237 / 18%);
 }
 .signature-placement {
   border: 2px solid #a32222;
   background: rgb(163 34 34 / 14%);
-  transition: background-color 120ms ease-out;
 }
-.signature-placement.active {
-  background: rgb(163 34 34 / 22%);
-}
-.signature-cross {
+.stream-cross {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   overflow: visible;
 }
-.signature-cross line {
-  stroke: #a32222;
+.stream-cross line {
+  stroke: currentColor;
   stroke-width: 1;
   stroke-dasharray: 5 4;
-  opacity: 0.7;
+  opacity: 0.75;
 }
 .guide-readout {
   position: absolute;
