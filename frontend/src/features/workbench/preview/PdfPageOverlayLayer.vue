@@ -224,7 +224,16 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
       aria-hidden="true"
     ></span>
     <template v-if="stamp">
-      <span class="signature-placement" :style="stamp.style" aria-hidden="true"></span>
+      <span class="signature-placement" :style="stamp.style" aria-hidden="true">
+        <svg
+          class="signature-diagonal"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          focusable="false"
+        >
+          <line x1="0" y1="0" x2="100" y2="100" vector-effect="non-scaling-stroke" />
+        </svg>
+      </span>
       <span
         class="guide-readout signature-region-readout"
         :style="stamp.readoutStyle"
@@ -316,6 +325,18 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
 .signature-placement {
   border: 2px solid #a32222;
   background: rgb(163 34 34 / 14%);
+}
+.signature-diagonal {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.signature-diagonal line {
+  stroke: rgb(163 34 34 / 55%);
+  stroke-width: 1;
+  stroke-dasharray: 5 4;
 }
 .guide-readout {
   position: absolute;
