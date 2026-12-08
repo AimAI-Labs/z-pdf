@@ -196,7 +196,10 @@ const canMockStamp = computed(() =>
 );
 const canPickPlacement = computed(() => supportsPlacement.value || canMockStamp.value);
 const displayedPlacement = computed(() => {
-  if (base64Open.value || tab.value !== "signing") return undefined;
+  if (base64Open.value) return undefined;
+  // 数据流定位时也保留章位框（含对角定位线），便于与定位到的对象区域比对。
+  if (tab.value === "stream") return signaturePlacement.value;
+  if (tab.value !== "signing") return undefined;
   return canPickPlacement.value ? signaturePlacement.value : undefined;
 });
 const displayedMarkers = computed(() => (streamSync.streamSyncEnabled.value ? [] : markers.value));
@@ -418,7 +421,12 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   if (event.isComposing || event.defaultPrevented) return;
   if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
   if (event.key.toLowerCase() !== "k") return;
-  if (busy.value || inspecting.value || Boolean(confirmation.value) || recentPdfs.value.length === 0) {
+  if (
+    busy.value ||
+    inspecting.value ||
+    Boolean(confirmation.value) ||
+    recentPdfs.value.length === 0
+  ) {
     return;
   }
   if (!recentOpen.value && isEditableShortcutTarget(event.target)) {
