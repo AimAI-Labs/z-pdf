@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, FileText, History, Stamp, Upload } from "@lucide/vue";
 import { nextTick, useTemplateRef } from "vue";
+import ScrollingText from "@/components/shared/ScrollingText.vue";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { RecentPdf } from "../api";
@@ -119,7 +120,7 @@ function handleMenuKeydown(event: KeyboardEvent): void {
         ref="menuContainer"
         role="menu"
         aria-label="最近解析的 PDF"
-        class="grid gap-1 outline-none"
+        class="grid grid-cols-1 gap-1 outline-none"
         @keydown="handleMenuKeydown"
       >
         <div class="flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-muted-foreground">
@@ -127,7 +128,7 @@ function handleMenuKeydown(event: KeyboardEvent): void {
           <span aria-hidden="true">↑↓ 选择 · 1-{{ recentPdfs.length }} 直达</span>
         </div>
 
-        <ul class="grid gap-0.5">
+        <ul class="grid grid-cols-1 gap-0.5">
           <li v-for="(pdf, index) in recentPdfs" :key="pdf.sha256">
             <button
               type="button"
@@ -147,11 +148,12 @@ function handleMenuKeydown(event: KeyboardEvent): void {
               </span>
 
               <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5">
+                <div class="flex min-w-0 items-center gap-1.5">
                   <FileText class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span class="truncate font-medium text-foreground" :title="pdf.name">
-                    {{ pdf.name }}
-                  </span>
+                  <ScrollingText
+                    :text="pdf.name"
+                    class="min-w-0 flex-1 font-medium text-foreground"
+                  />
                 </div>
                 <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                   <span class="tabular-nums">{{ pdf.pageCount }} 页 · {{ pdf.format }}</span>
