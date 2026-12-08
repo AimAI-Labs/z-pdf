@@ -2,6 +2,8 @@
 import {
   computed,
   nextTick,
+  onBeforeUnmount,
+  onMounted,
   provide,
   ref,
   shallowRef,
@@ -21,7 +23,7 @@ import type {
 import type { XfaPageField } from "../xfaLocate";
 import PdfPageView from "./PdfPageView.vue";
 import PdfThumbnailRail from "./PdfThumbnailRail.vue";
-import PlacementToolbar from "./PlacementToolbar.vue";
+import PlacementPanel from "./PlacementPanel.vue";
 import PreviewCanvasDock from "./PreviewCanvasDock.vue";
 import PreviewLoadingSkeleton from "./PreviewLoadingSkeleton.vue";
 import { type PageMarker } from "./pdfCoords";
@@ -70,7 +72,10 @@ const emit = defineEmits<{
 
 const scrollArea = useTemplateRef<HTMLElement>("scrollArea");
 const pagesArea = useTemplateRef<HTMLElement>("pagesArea");
-const placementToolbar = useTemplateRef<InstanceType<typeof PlacementToolbar>>("placementToolbar");
+const previewDock = useTemplateRef<InstanceType<typeof PreviewCanvasDock>>("previewDock");
+const placementPanel = useTemplateRef<InstanceType<typeof PlacementPanel>>("placementPanel");
+const placementPanelLayer = useTemplateRef<HTMLElement>("placementPanelLayer");
+const dockHeight = ref(40);
 
 const showGuides = ref(true);
 const pinGuidesEnabled = ref(false);
@@ -116,9 +121,11 @@ const pagePlacement = computed(() =>
 const {
   picking,
   firstCorner,
-  coordinateOpen,
+  panelOpen,
   stopPicking,
   resetPicker,
+  closePanel,
+  togglePanel,
   togglePicking,
   handlePickCorner,
   handleOpenCoordinateForm,
@@ -128,11 +135,13 @@ const {
   pageNumber: toRef(props, "pageNumber"),
   activeViewport,
   activePageReady,
-  focusToggle: () => placementToolbar.value?.focusToggle(),
-  focusCoordinateInput: () => placementToolbar.value?.focusCoordinateInput(),
+  focusTrigger: () => previewDock.value?.focusPlacementTrigger(),
+  focusCoordinateInput: () => placementPanel.value?.focusCoordinateInput(),
   onEmitPlacement: (placement) => emit("placement", placement),
   onSyncPage: emitPickedPage,
 });
+
+const placementPanelBottom = computed(() => Math.round(dockHeight.value + 24));
 
 const {
   pdfDocument,
@@ -183,8 +192,45 @@ provide(PREVIEW_OVERLAY_KEY, {
   onOpenCoordinateForm: handleOpenCoordinateForm,
   onCancelPicking: () => {
     stopPicking();
-    placementToolbar.value?.focusToggle();
+    previewDock.value?.focusPlacementTrigger();
   },
+});
+
+function clearPlacement() {
+  stopPicking();
+  emit("placement", undefined);
+}
+
+function handleDocumentPointerDown(event: PointerEvent) {
+  if (!panelOpen.value) return;
+  const target = event.target as Element | null;
+  if (!target) return;
+  if (placementPanelLayer.value?.contains(target)) return;
+  if (target.closest("[data-placement-trigger]")) return;
+  closePanel();
+}
+
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key !== "Escape") return;
+  if (panelOpen.value) {
+    closePanel();
+    previewDock.value?.focusPlacementTrigger();
+    return;
+  }
+  if (picking.value) {
+    stopPicking();
+    previewDock.value?.focusPlacementTrigger();
+  }
+}
+
+onMounted(() => {
+  document.addEventListener("pointerdown", handleDocumentPointerDown, true);
+  document.addEventListener("keydown", handleDocumentKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("pointerdown", handleDocumentPointerDown, true);
+  document.removeEventListener("keydown", handleDocumentKeydown);
 });
 
 const pdfTypeNotice = computed(() =>
@@ -271,26 +317,6 @@ function toggleGuides() {
 
 <template>
   <section class="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="PDF 预览">
-    <PlacementToolbar
-      v-if="placementEnabled"
-      ref="placementToolbar"
-      v-model:coordinate-open="coordinateOpen"
-      :disabled="!pdfDocument || Boolean(loadError)"
-      :picking="picking"
-      :first-corner="firstCorner"
-      :placement="placement"
-      :page-placement="pagePlacement"
-      :page-number="pageNumber"
-      :has-active-viewport="Boolean(activeViewport)"
-      :active-page-ready="activePageReady"
-      @toggle-picking="togglePicking"
-      @clear-placement="
-        stopPicking();
-        emit('placement', undefined);
-      "
-      @submit-coordinates="submitCoordinates"
-    />
-
     <InfoNotice
       v-if="pdfTypeNotice"
       variant="banner"
@@ -315,6 +341,40 @@ function toggleGuides() {
         class="preview-stage relative flex min-h-0 min-w-0 flex-1 flex-col"
         :class="{ 'has-rail-inset': stageInsetOpen }"
       >
+        <div
+          v-if="placementEnabled && panelOpen"
+          ref="placementPanelLayer"
+          class="absolute right-4 z-30 w-[340px] max-w-[calc(100%-2rem)]"
+          :style="{ bottom: `${placementPanelBottom}px` }"
+        >
+          <PlacementPanel
+            ref="placementPanel"
+            :disabled="!pdfDocument || Boolean(loadError)"
+            :picking="picking"
+            :first-corner="firstCorner"
+            :placement="placement"
+            :page-placement="pagePlacement"
+            :page-number="pageNumber"
+            :has-active-viewport="Boolean(activeViewport)"
+            :active-page-ready="activePageReady"
+            @toggle-picking="togglePicking"
+            @clear-placement="clearPlacement"
+            @submit-coordinates="submitCoordinates"
+            @close="closePanel"
+          />
+        </div>
+
+        <div
+          v-if="placementEnabled && picking"
+          class="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-foreground/90 px-3 py-1 text-[11px] leading-relaxed text-background shadow-sm"
+          role="status"
+        >
+          <template v-if="firstCorner">
+            已在第 {{ firstCorner.pageNumber }} 页选取首个角点 · 请选择同页的另一个角
+          </template>
+          <template v-else>点选矩形的第一个角 · Esc 退出</template>
+        </div>
+
         <div
           ref="scrollArea"
           class="preview-area bg-background focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
@@ -358,15 +418,23 @@ function toggleGuides() {
         </div>
 
         <PreviewCanvasDock
+          ref="previewDock"
           :page-number="pageNumber"
           :page-count="resolvedPageCount"
           :show-guides="showGuides"
           :pin-guides-enabled="pinGuidesEnabled"
           :zoom="zoom"
+          :placement-enabled="placementEnabled"
+          :placement-picking="picking"
+          :placement-selected="Boolean(placement)"
+          :placement-panel-open="panelOpen"
           @jump-page="jumpToPage"
           @toggle-guides="toggleGuides"
           @toggle-pin="pinGuidesEnabled = !pinGuidesEnabled"
           @update:zoom="zoom = $event"
+          @toggle-picking="togglePicking"
+          @toggle-placement-panel="togglePanel"
+          @height="dockHeight = $event"
         />
       </div>
     </div>

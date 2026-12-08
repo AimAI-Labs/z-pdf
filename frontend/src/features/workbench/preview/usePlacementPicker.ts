@@ -8,7 +8,7 @@ export interface UsePlacementPickerOptions {
   pageNumber: Ref<number>;
   activeViewport: Ref<Viewport | undefined>;
   activePageReady: Ref<boolean>;
-  focusToggle: () => void;
+  focusTrigger: () => void;
   focusCoordinateInput: () => void;
   onEmitPlacement: (placement: SignaturePlacement | undefined) => void;
   onSyncPage: (pageNumber: number) => void;
@@ -17,21 +17,34 @@ export interface UsePlacementPickerOptions {
 export function usePlacementPicker(options: UsePlacementPickerOptions) {
   const picking = ref(false);
   const firstCorner = shallowRef<{ pageNumber: number; coords: readonly [number, number] }>();
-  const coordinateOpen = ref(false);
+  const panelOpen = ref(false);
 
   function stopPicking(): void {
     picking.value = false;
     firstCorner.value = undefined;
   }
 
+  function closePanel(): void {
+    panelOpen.value = false;
+  }
+
+  function togglePanel(): void {
+    panelOpen.value = !panelOpen.value;
+  }
+
   function resetPicker(): void {
     stopPicking();
-    coordinateOpen.value = false;
+    panelOpen.value = false;
   }
 
   function togglePicking(): void {
-    if (picking.value) stopPicking();
-    else picking.value = true;
+    if (picking.value) {
+      stopPicking();
+      return;
+    }
+    picking.value = true;
+    // 框选时需要完整画布，面板会遮住页面右上区域，进入框选即收起。
+    panelOpen.value = false;
   }
 
   function acceptPlacement(
@@ -92,13 +105,13 @@ export function usePlacementPicker(options: UsePlacementPickerOptions) {
         payload.y,
       )
     ) {
-      options.focusToggle();
+      options.focusTrigger();
     }
   }
 
   function handleOpenCoordinateForm(targetPage: number): void {
     options.onSyncPage(targetPage);
-    coordinateOpen.value = true;
+    panelOpen.value = true;
     void nextTick(() => {
       options.focusCoordinateInput();
     });
@@ -119,9 +132,11 @@ export function usePlacementPicker(options: UsePlacementPickerOptions) {
   return {
     picking,
     firstCorner,
-    coordinateOpen,
+    panelOpen,
     stopPicking,
     resetPicker,
+    closePanel,
+    togglePanel,
     togglePicking,
     handlePickCorner,
     handleOpenCoordinateForm,

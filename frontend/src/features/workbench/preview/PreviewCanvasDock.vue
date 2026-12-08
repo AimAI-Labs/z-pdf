@@ -1,6 +1,16 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Minus, Pin, Plus, Ruler } from "@lucide/vue";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Minus,
+  Pin,
+  Plus,
+  Ruler,
+} from "@lucide/vue";
 import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from "reka-ui";
+import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
 import {
   Select,
   SelectContent,
@@ -16,6 +26,10 @@ const props = defineProps<{
   showGuides: boolean;
   pinGuidesEnabled: boolean;
   zoom: number;
+  placementEnabled?: boolean;
+  placementPicking?: boolean;
+  placementSelected?: boolean;
+  placementPanelOpen?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -23,7 +37,39 @@ const emit = defineEmits<{
   "toggle-guides": [];
   "toggle-pin": [];
   "update:zoom": [zoom: number];
+  "toggle-picking": [];
+  "toggle-placement-panel": [];
+  height: [height: number];
 }>();
+
+const dockElement = useTemplateRef<HTMLDivElement>("dockElement");
+const placementTrigger = useTemplateRef<HTMLButtonElement>("placementTrigger");
+let dockObserver: ResizeObserver | undefined;
+
+function reportDockHeight() {
+  emit("height", dockElement.value?.offsetHeight ?? 0);
+}
+
+function focusPlacementTrigger() {
+  placementTrigger.value?.focus();
+}
+
+onMounted(() => {
+  if (typeof ResizeObserver === "undefined" || !dockElement.value) {
+    reportDockHeight();
+    return;
+  }
+  dockObserver = new ResizeObserver(reportDockHeight);
+  dockObserver.observe(dockElement.value);
+  reportDockHeight();
+});
+
+onBeforeUnmount(() => {
+  dockObserver?.disconnect();
+  dockObserver = undefined;
+});
+
+defineExpose({ focusPlacementTrigger });
 
 function commitPageInput(input: HTMLInputElement) {
   const value = input.valueAsNumber;
@@ -47,6 +93,7 @@ function updateZoom(value: unknown) {
     class="canvas-dock-wrap pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-end"
   >
     <div
+      ref="dockElement"
       role="toolbar"
       aria-label="PDF 画布控制栏"
       class="canvas-dock apple-frosted-white apple-overlay-shadow pointer-events-auto inline-flex max-w-full flex-wrap items-center justify-end gap-1 rounded-[14px] border border-foreground/[0.08] p-1.5"
@@ -127,6 +174,52 @@ function updateZoom(value: unknown) {
           <span class="dock-label">右击固定</span>
         </button>
       </div>
+
+      <template v-if="placementEnabled">
+        <span class="mx-0.5 h-4 w-px shrink-0 bg-foreground/[0.08]" aria-hidden="true"></span>
+
+        <div class="flex items-center">
+          <button
+            ref="placementTrigger"
+            type="button"
+            data-placement-trigger
+            :aria-pressed="placementPicking"
+            aria-label="章位"
+            :title="placementPicking ? '取消章位框选（Esc）' : '在画布框选章位'"
+            class="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] font-normal tracking-[-0.01em] transition-[color,background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.96] motion-reduce:active:scale-100"
+            :class="
+              placementPicking
+                ? 'bg-primary text-primary-foreground hover:bg-primary-focus'
+                : 'text-foreground hover:bg-foreground/[0.05]'
+            "
+            @click="emit('toggle-picking')"
+          >
+            <Crosshair class="size-3.5 shrink-0" />
+            <span class="dock-label">{{ placementPicking ? "取消框选" : "章位" }}</span>
+            <span
+              v-if="placementSelected && !placementPicking"
+              class="size-1.5 shrink-0 rounded-full bg-primary"
+              aria-hidden="true"
+            ></span>
+          </button>
+          <button
+            type="button"
+            data-placement-trigger
+            :aria-expanded="placementPanelOpen"
+            aria-haspopup="dialog"
+            aria-label="章位坐标面板"
+            title="章位坐标与状态"
+            class="inline-flex size-6 items-center justify-center rounded-[8px] text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.95] motion-reduce:active:scale-100"
+            :class="{ 'bg-foreground/[0.06] text-foreground': placementPanelOpen }"
+            @click="emit('toggle-placement-panel')"
+          >
+            <ChevronDown
+              class="size-3.5 transition-transform duration-150"
+              :class="{ 'rotate-180': placementPanelOpen }"
+            />
+          </button>
+        </div>
+      </template>
 
       <span class="mx-0.5 h-4 w-px shrink-0 bg-foreground/[0.08]" aria-hidden="true"></span>
 
