@@ -315,6 +315,33 @@ export interface BinaryPdfResult {
   cacheHit: boolean;
 }
 
+/** PDF 用户空间矩形（左下/右上两点）。 */
+export interface PdfRect2D {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/** 单条页面文本编辑：命中区域、新文本、目标基线起点与字号。 */
+export interface TextEditChange {
+  pageIndex: number;
+  rects: PdfRect2D[];
+  text: string;
+  x: number;
+  y: number;
+  fontSize: number;
+  removed: boolean;
+}
+
+export interface TextEditResult extends BinaryPdfResult {
+  erased: number;
+  covered: number;
+  drawn: number;
+  coverFallback: boolean;
+  fontFallback: boolean;
+}
+
 export interface MockStampResult extends BinaryPdfResult {
   stampMode: string | null;
   stampPage: number | null;

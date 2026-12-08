@@ -19,6 +19,7 @@ import { useFileDrop } from "@/lib/fileDrop";
 import {
   api,
   editPdf,
+  editPdfText,
   errorText,
   RequestError,
   type BinaryPdfResult,
@@ -34,6 +35,7 @@ import WorkbenchTopBar from "./components/WorkbenchTopBar.vue";
 import { useDiscardGuard } from "./composables/useDiscardGuard";
 import { useResizableSidebar } from "./composables/useResizableSidebar";
 import { useStreamSync } from "./composables/useStreamSync";
+import { useTextEditing } from "./edit/useTextEditing";
 import { useWorkbenchSnapshot } from "./composables/useWorkbenchSnapshot";
 import { useXfaWorkspace } from "./composables/useXfaWorkspace";
 import PdfPreview from "./preview/PdfPreview.vue";
@@ -126,6 +128,8 @@ const {
   askDiscard: (title, description, accept) => askDiscardImpl(title, description, accept),
 });
 
+const textEditing = useTextEditing();
+
 const streamSync = useStreamSync({
   currentSnapshot,
   base64Open,
@@ -157,7 +161,10 @@ const xfaWorkspace = useXfaWorkspace({
   commitBinaryResult: (result, kind) => commitBinaryResult(result, kind),
 });
 
-const dirty = computed(() => draft.value.size > 0 || xfaWorkspace.xfaBindingDraft.value.size > 0);
+const fieldDirty = computed(
+  () => draft.value.size > 0 || xfaWorkspace.xfaBindingDraft.value.size > 0,
+);
+const dirty = computed(() => fieldDirty.value || textEditing.dirty.value);
 const guardBlocked = computed(() => busy.value || inspecting.value);
 
 const { askDiscard } = useDiscardGuard({
@@ -172,6 +179,7 @@ resetEditingStateImpl = () => {
   fieldErrors.value.clear();
   signaturePlacement.value = undefined;
   active.value = null;
+  textEditing.reset();
   streamSync.resetStreamState();
   xfaWorkspace.resetXfaState();
 };
@@ -203,7 +211,9 @@ const displayedPlacement = computed(() => {
   if (tab.value !== "signing") return undefined;
   return canPickPlacement.value ? signaturePlacement.value : undefined;
 });
-const displayedMarkers = computed(() => (streamSync.streamSyncEnabled.value ? [] : markers.value));
+const displayedMarkers = computed(() =>
+  streamSync.streamSyncEnabled.value || tab.value === "edit" ? [] : markers.value,
+);
 const sealRegions = computed(
   () => inspected.value?.signatures?.flatMap((item) => item.regions) ?? [],
 );
@@ -295,7 +305,7 @@ function locateSignature(name: string, targetPage: number) {
 
 async function applyEdits() {
   const snapshot = currentSnapshot.value;
-  if (!snapshot?.inspected?.editable || !dirty.value || busy.value || inspecting.value) {
+  if (!snapshot?.inspected?.editable || !fieldDirty.value || busy.value || inspecting.value) {
     return;
   }
   if (draft.value.size > 100) {
@@ -327,6 +337,36 @@ async function applyEdits() {
         fieldErrors.value.set(item.fullName, item.code);
       }
     }
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** 提交文本改动：后端删除原文字并重绘新文字，返回的 PDF 走与字段编辑相同的快照链路。 */
+async function applyTextEdits() {
+  const snapshot = currentSnapshot.value;
+  if (!snapshot?.inspected || !textEditing.dirty.value || busy.value || inspecting.value) return;
+  busy.value = true;
+  try {
+    const result = await editPdfText(
+      snapshot.bytes,
+      snapshot.filename,
+      textEditing.payload(),
+      lifetime.signal,
+      snapshot.cacheKey,
+    );
+    if (lifetime.signal.aborted) return;
+    const updated = await commitBinaryResult(result, "EDITED");
+    if (!updated) return;
+    textEditing.reset();
+    const notes = [`已改写 ${result.erased} 段原文`];
+    if (result.covered > 0) notes.push(`${result.covered} 段回退为矩形覆盖`);
+    if (result.fontFallback) notes.push("部分文字使用了替代字体");
+    const hitSuffix = result.cacheHit || updated.cacheHit ? "（已读取服务端缓存）" : "";
+    toast.success(`${notes.join(" · ")}，新 PDF 已生成，可直接下载${hitSuffix}。`);
+  } catch (failure) {
+    if (lifetime.signal.aborted) return;
+    toast.error(errorText(failure));
   } finally {
     busy.value = false;
   }
@@ -397,6 +437,10 @@ watch(
 
 watch([tab, base64Open], () => {
   streamSync.hoveredStreamItem.value = undefined;
+});
+
+watch([tab, () => currentSnapshot.value?.key], ([current]) => {
+  textEditing.setEnabled(current === "edit" && Boolean(currentSnapshot.value?.inspected));
 });
 
 watch([streamSync.streamSyncEnabled, () => currentSnapshot.value?.key], ([enabled]) => {
@@ -545,6 +589,7 @@ onBeforeUnmount(() => {
           :xfa-target="
             xfaWorkspace.xfaActive.value ? xfaWorkspace.locatedXfa.value?.field : undefined
           "
+          :text-edit="textEditing"
           @loaded="handlePreviewLoaded"
           @placement="signaturePlacement = $event"
           @page="page = $event"
@@ -588,6 +633,7 @@ onBeforeUnmount(() => {
           :hovered-stream-key="streamSync.hoveredStreamItem.value?.key ?? null"
           :stream-reveal-token="streamSync.streamRevealToken.value"
           :stream-keyword="streamSync.streamKeyword.value"
+          :text-editing="textEditing"
           @update:tab="tab = $event"
           @update:page="page = $event"
           @update:busy="busy = $event"
@@ -613,6 +659,8 @@ onBeforeUnmount(() => {
           @mock-stamped="handleMockStamped"
           @signature-locate="locateSignature"
           @stream-retry="streamSync.retryStream"
+          @text-edit-apply="applyTextEdits"
+          @text-edit-clear="textEditing.reset"
           @stream-select="streamSync.handleSelectStreamEvent"
           @stream-hover="streamSync.handleHoverStreamEvent"
         />

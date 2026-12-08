@@ -1,10 +1,13 @@
 import type { ComputedRef, InjectionKey, Ref } from "vue";
 import type { Viewport } from "@/lib/pdfjs";
 import type { StreamHighlight } from "../api";
+import type { TextEditing } from "../edit/useTextEditing";
 import type { XfaPageField } from "../xfaLocate";
 
 export interface PreviewOverlayContext {
   activeField: ComputedRef<string | null | undefined>;
+  /** 页面文本编辑工作区；仅在编辑标签页启用，未启用时各叠加层不应读取内容。 */
+  textEdit: TextEditing;
   streamHighlight: ComputedRef<(StreamHighlight & { key?: string }) | undefined>;
   streamHover: ComputedRef<(StreamHighlight & { key?: string }) | undefined>;
   streamSyncEnabled: ComputedRef<boolean | undefined>;

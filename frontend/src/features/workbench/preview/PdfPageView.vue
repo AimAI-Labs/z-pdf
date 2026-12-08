@@ -2,6 +2,8 @@
 import { computed, inject, shallowRef, toRef, useTemplateRef, watch } from "vue";
 import type { PdfDocument, Viewport } from "@/lib/pdfjs";
 import type { SignaturePlacement, StreamEvent } from "../api";
+import { extractTextBlocks, type TextBlock } from "../edit/textBlocks";
+import PdfTextEditLayer from "../edit/PdfTextEditLayer.vue";
 import { hitTestStreamEvent } from "../streamSearch";
 import PdfPageGuidesOverlay from "./PdfPageGuidesOverlay.vue";
 import PdfPageOverlayLayer from "./PdfPageOverlayLayer.vue";
@@ -35,6 +37,7 @@ const emit = defineEmits<{
 const overlay = inject(PREVIEW_OVERLAY_KEY)!;
 
 const paper = useTemplateRef<HTMLElement>("paper");
+const textBlocks = shallowRef<TextBlock[]>([]);
 const cursor = shallowRef<{ x: number; y: number; px: number; py: number }>();
 const pinnedPoint = shallowRef<{ x: number; y: number }>();
 let lastHoveredStreamIndex: number | undefined;
@@ -58,6 +61,12 @@ const { viewport, displayViewport, pageReady, renderError, getXfaFieldInfo } = u
   onViewport: (payload) => emit("viewport", payload),
   onBeforeRender: () => {
     cursor.value = undefined;
+    textBlocks.value = [];
+  },
+  textEditEnabled: computed(() => overlay.textEdit.enabled.value),
+  onTextBlocks: (pageNumber, items) => {
+    textBlocks.value = extractTextBlocks(pageNumber - 1, items);
+    overlay.textEdit.registerBlocks(pageNumber - 1, textBlocks.value);
   },
 });
 
@@ -194,6 +203,7 @@ function toggleGuidePin(event: MouseEvent) {
 }
 
 function handlePageClick(event: MouseEvent) {
+  if (overlay.textEdit.enabled.value) return;
   if (overlay.picking.value || !pageReady.value || renderError.value) return;
   const selection = window.getSelection();
   if (selection && !selection.isCollapsed && selection.toString().length > 0) return;
@@ -288,6 +298,14 @@ function handlePageClick(event: MouseEvent) {
           v-if="pageReady && !renderError && overlay.showGuides.value && viewport && guidePoint"
           :viewport="viewport"
           :guide-point="guidePoint"
+        />
+        <PdfTextEditLayer
+          :page-number="pageNumber"
+          :viewport="displayViewport"
+          :page-ready="pageReady"
+          :render-error="renderError"
+          :paper="paper"
+          :blocks="textBlocks"
         />
       </div>
 

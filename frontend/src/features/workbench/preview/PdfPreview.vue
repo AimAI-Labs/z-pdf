@@ -20,6 +20,7 @@ import type {
   StreamHighlight,
   StreamPage,
 } from "../api";
+import type { TextEditing } from "../edit/useTextEditing";
 import type { XfaPageField } from "../xfaLocate";
 import PdfPageView from "./PdfPageView.vue";
 import PdfThumbnailRail from "./PdfThumbnailRail.vue";
@@ -58,6 +59,7 @@ const props = defineProps<{
   streamScrollToken?: number;
   streamFlashToken?: number;
   xfaTarget?: XfaPageField & { token: number };
+  textEdit: TextEditing;
 }>();
 
 const emit = defineEmits<{
@@ -174,6 +176,7 @@ defineExpose({ locateXfaField, locateXfaTemplateField });
 
 provide(PREVIEW_OVERLAY_KEY, {
   activeField: computed(() => props.activeField),
+  textEdit: props.textEdit,
   streamHighlight: computed(() => props.streamHighlight),
   streamHover: computed(() => props.streamHover),
   streamSyncEnabled: computed(() => props.streamSyncEnabled),

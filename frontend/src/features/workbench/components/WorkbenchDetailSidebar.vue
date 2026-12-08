@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeftRight, Code2, FileSearch, SlidersHorizontal, Stamp } from "@lucide/vue";
+import { ArrowLeftRight, Code2, FileSearch, PenLine, SlidersHorizontal, Stamp } from "@lucide/vue";
 import { useTemplateRef } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
@@ -21,6 +21,8 @@ import type {
 } from "../api";
 import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "../composables/useResizableSidebar";
 import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
+import TextEditPanel from "../edit/TextEditPanel.vue";
+import type { TextEditing } from "../edit/useTextEditing";
 import SigningPanel from "../signing/SigningPanel.vue";
 import StreamInspector from "../stream/StreamInspector.vue";
 import XfaInspector from "../xfa/XfaInspector.vue";
@@ -61,6 +63,8 @@ defineProps<{
   hoveredStreamKey: string | null;
   streamRevealToken: number;
   streamKeyword: string;
+  // 文本编辑
+  textEditing: TextEditing;
 }>();
 
 const emit = defineEmits<{
@@ -95,6 +99,9 @@ const emit = defineEmits<{
   "stream-retry": [];
   "stream-select": [payload: StreamHighlight & { eventIndex: number }];
   "stream-hover": [payload: (StreamHighlight & { eventIndex: number }) | undefined];
+  // 文本编辑
+  "text-edit-apply": [];
+  "text-edit-clear": [];
 }>();
 
 const fieldEditor = useTemplateRef<InstanceType<typeof FieldEditor>>("fieldEditor");
@@ -148,6 +155,10 @@ defineExpose({ focusField });
           <TabsTrigger value="signing" class="gap-1 px-2 text-[12px]">
             <Stamp class="size-3.5" />
             签章与验签
+          </TabsTrigger>
+          <TabsTrigger value="edit" class="gap-1 px-2 text-[12px]">
+            <PenLine class="size-3.5" />
+            编辑
           </TabsTrigger>
           <TabsTrigger value="stream" class="gap-1 px-2 text-[12px]">
             <Code2 class="size-3.5" />
@@ -211,6 +222,20 @@ defineExpose({ focusField });
           @signed="emit('signed', $event)"
           @mock-stamped="emit('mock-stamped', $event)"
           @locate-signature="(name, targetPage) => emit('signature-locate', name, targetPage)"
+        />
+      </TabsContent>
+      <TabsContent value="edit" class="detail-panel-flex p-4">
+        <TextEditPanel
+          :editing="textEditing"
+          :page="page"
+          :page-count="snapshot.inspected.pageCount"
+          :busy="busy"
+          :inspecting="inspecting"
+          :write-enabled="health?.features.writeEnabled === true"
+          :has-signature="snapshot.inspected.hasSignature === true"
+          @apply="emit('text-edit-apply')"
+          @clear="emit('text-edit-clear')"
+          @goto-page="emit('update:page', $event)"
         />
       </TabsContent>
       <TabsContent
@@ -281,12 +306,24 @@ defineExpose({ focusField });
   scrollbar-gutter: stable;
 }
 
+/* 文本编辑面板自带滚动区，容器只负责给高度，避免底部操作按钮被内容推出视口。 */
+.detail-panel-flex {
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 @media (max-width: 960px) {
   .details {
     border-left: 0;
     border-top: 1px solid var(--border);
   }
   .detail-panel {
+    max-height: 70dvh;
+  }
+  .detail-panel-flex {
     max-height: 70dvh;
   }
 }

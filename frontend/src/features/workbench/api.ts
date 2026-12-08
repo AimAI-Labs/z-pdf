@@ -10,6 +10,8 @@ import type {
   RecentPdf,
   RecentPdfList,
   SignaturePlacement,
+  TextEditChange,
+  TextEditResult,
   VerificationState,
   VerifyResult,
   XfaBindingChange,
@@ -240,6 +242,45 @@ export async function editPdf(
     },
   );
   return readBinaryResult(response, filename);
+}
+
+export async function editPdfText(
+  bytes: Uint8Array,
+  filename: string,
+  edits: TextEditChange[],
+  signal?: AbortSignal,
+  cacheKey?: string,
+): Promise<TextEditResult> {
+  const response = await requestWithPdf(
+    "/pdf/text-edit",
+    bytes,
+    filename,
+    cacheKey,
+    (form) => {
+      form.append(
+        "edits",
+        new Blob([JSON.stringify({ edits })], { type: "application/json" }),
+        "edits.json",
+      );
+    },
+    {
+      headers: { Accept: "application/pdf, application/problem+json" },
+      signal,
+    },
+  );
+  const base = await readBinaryResult(response, filename);
+  const count = (name: string) => {
+    const value = Number.parseInt(response.headers.get(name) ?? "", 10);
+    return Number.isFinite(value) ? value : 0;
+  };
+  return {
+    ...base,
+    erased: count("X-Pdf-Text-Erased"),
+    covered: count("X-Pdf-Text-Covered"),
+    drawn: count("X-Pdf-Text-Drawn"),
+    coverFallback: response.headers.get("X-Pdf-Text-Cover-Fallback") === "true",
+    fontFallback: response.headers.get("X-Pdf-Text-Font-Fallback") === "true",
+  };
 }
 
 export async function signPdf(

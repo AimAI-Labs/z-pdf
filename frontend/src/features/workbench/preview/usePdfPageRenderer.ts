@@ -4,6 +4,7 @@ import {
   releaseCanvas,
   renderPageToCanvas,
   type PdfDocument,
+  type PdfTextItem,
   type Viewport,
 } from "@/lib/pdfjs";
 import { collectXfaPageFieldMap, type XfaCanvasFieldInfo } from "../xfaLocate";
@@ -25,6 +26,13 @@ export interface UsePdfPageRendererOptions {
     ready: boolean;
   }) => void;
   onBeforeRender?: () => void;
+  /** 文本编辑开启时，额外提取本页文本项并换算成 PDF 用户空间的块。 */
+  textEditEnabled?: Ref<boolean>;
+  onTextBlocks?: (
+    pageNumber: number,
+    items: readonly PdfTextItem[],
+    baseViewport: Viewport,
+  ) => void;
 }
 
 export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
@@ -32,6 +40,8 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
   const pageReady = ref(false);
   const renderError = ref("");
   let xfaFieldMap = new Map<string, XfaCanvasFieldInfo>();
+  // 统一成必然存在的 ref，避免可选依赖让 watch 的解构类型退化为联合类型。
+  const textEditEnabled = computed(() => options.textEditEnabled?.value === true);
   let displayedCanvas: HTMLCanvasElement | undefined;
 
   // 宽度或缩放刚变化、高清画布尚在重绘时，先以目标缩放推算实时视口，保证标尺与叠层立即对齐。
@@ -73,6 +83,7 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
       options.paper,
       options.visible,
       options.showGuides,
+      textEditEnabled,
     ],
     (
       [document, pageNumber, magnification, availableWidth, target, visible, guides],
@@ -196,6 +207,17 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
             text.replaceChildren();
           });
           cancelText = undefined;
+
+          if (textEditEnabled.value && options.onTextBlocks) {
+            try {
+              const content = await page.getTextContent();
+              if (!cancelled) {
+                options.onTextBlocks(pageNumber, content.items, page.getViewport({ scale: 1 }));
+              }
+            } catch {
+              // 文本层提取失败不影响预览，编辑标签页会提示当前页无可编辑文本。
+            }
+          }
         } catch (error) {
           if (!cancelled) {
             if (import.meta.env.DEV) {

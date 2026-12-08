@@ -40,6 +40,9 @@ export interface PdfTextItem {
   transform?: number[];
   width?: number;
   height?: number;
+  fontName?: string;
+  hasEOL?: boolean;
+  dir?: string;
 }
 
 export interface PdfPage {
