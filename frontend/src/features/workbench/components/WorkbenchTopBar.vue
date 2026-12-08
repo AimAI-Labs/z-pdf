@@ -10,6 +10,7 @@ import {
 } from "@lucide/vue";
 import { RouterLink } from "vue-router";
 import AppTopBar from "@/components/shared/AppTopBar.vue";
+import ScrollingText from "@/components/shared/ScrollingText.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/format";
@@ -45,10 +46,9 @@ const emit = defineEmits<{
   <AppTopBar v-if="snapshot">
     <template #left>
       <h2
-        class="min-w-0 max-w-[calc(100vw/3)] shrink truncate text-[16px] font-semibold tracking-[-0.018em] text-foreground"
-        :title="snapshot.filename"
+        class="min-w-0 max-w-[33vw] shrink text-[16px] font-semibold tracking-[-0.018em] text-foreground"
       >
-        {{ snapshot.filename }}
+        <ScrollingText :text="snapshot.filename" />
       </h2>
       <StatusBadge v-if="snapshot.kind === 'SIGNED'" class="shrink-0" tone="ok">已验签</StatusBadge>
       <StatusBadge v-else-if="snapshot.kind === 'MOCK_STAMPED'" class="shrink-0" tone="ok">
