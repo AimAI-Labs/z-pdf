@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, useTemplateRef, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import type { Viewport } from "@/lib/pdfjs";
 import type { SignaturePlacement } from "../api";
 import { formatSignatureRegion } from "../signatureRegion";
@@ -47,6 +47,77 @@ const stamp = computed(() => {
       top: `max(0px, ${style.top} - 2.25rem)`,
     },
   };
+});
+
+const stampHovered = ref(false);
+const stampLocked = ref(false);
+const stampGuideVisible = computed(
+  () => Boolean(stamp.value) && (stampHovered.value || stampLocked.value),
+);
+
+function hitStamp(event: MouseEvent): boolean {
+  const view = props.viewport;
+  const placement = props.placement;
+  const paper = props.paper;
+  if (!view || !placement || !paper || placement.pageIndex !== props.pageNumber - 1) return false;
+  const bounds = paper.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return false;
+  const point = clientPointToPdf(event.clientX, event.clientY, bounds, view);
+  if (!point) return false;
+  const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = placement.rect;
+  return (
+    point.x >= Math.min(x1, x2) &&
+    point.x <= Math.max(x1, x2) &&
+    point.y >= Math.min(y1, y2) &&
+    point.y <= Math.max(y1, y2)
+  );
+}
+
+let detachStampTracking: (() => void) | undefined;
+
+watch(
+  () => props.paper,
+  (paper) => {
+    detachStampTracking?.();
+    detachStampTracking = undefined;
+    stampHovered.value = false;
+    stampLocked.value = false;
+    if (!paper) return;
+
+    const onMove = (event: MouseEvent) => {
+      stampHovered.value = hitStamp(event);
+    };
+    const onLeave = () => {
+      stampHovered.value = false;
+      stampLocked.value = false;
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!hitStamp(event)) return;
+      stampLocked.value = !stampLocked.value;
+    };
+
+    paper.addEventListener("mousemove", onMove);
+    paper.addEventListener("mouseleave", onLeave);
+    paper.addEventListener("click", onClick);
+    detachStampTracking = () => {
+      paper.removeEventListener("mousemove", onMove);
+      paper.removeEventListener("mouseleave", onLeave);
+      paper.removeEventListener("click", onClick);
+    };
+  },
+  { immediate: true },
+);
+
+watch(
+  () => props.placement?.rect,
+  () => {
+    stampLocked.value = false;
+  },
+);
+
+onBeforeUnmount(() => {
+  detachStampTracking?.();
+  detachStampTracking = undefined;
 });
 
 const pickedCorner = computed(() => {
@@ -224,14 +295,21 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
       aria-hidden="true"
     ></span>
     <template v-if="stamp">
-      <span class="signature-placement" :style="stamp.style" aria-hidden="true">
+      <span
+        class="signature-placement"
+        :class="{ active: stampGuideVisible }"
+        :style="stamp.style"
+        aria-hidden="true"
+      >
         <svg
-          class="signature-diagonal"
+          v-if="stampGuideVisible"
+          class="signature-cross"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
           focusable="false"
         >
           <line x1="0" y1="0" x2="100" y2="100" vector-effect="non-scaling-stroke" />
+          <line x1="100" y1="0" x2="0" y2="100" vector-effect="non-scaling-stroke" />
         </svg>
       </span>
       <span
@@ -325,18 +403,23 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
 .signature-placement {
   border: 2px solid #a32222;
   background: rgb(163 34 34 / 14%);
+  transition: background-color 120ms ease-out;
 }
-.signature-diagonal {
+.signature-placement.active {
+  background: rgb(163 34 34 / 22%);
+}
+.signature-cross {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   overflow: visible;
 }
-.signature-diagonal line {
-  stroke: rgb(163 34 34 / 55%);
+.signature-cross line {
+  stroke: #a32222;
   stroke-width: 1;
   stroke-dasharray: 5 4;
+  opacity: 0.7;
 }
 .guide-readout {
   position: absolute;
