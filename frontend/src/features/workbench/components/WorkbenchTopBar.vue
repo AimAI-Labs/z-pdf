@@ -152,16 +152,18 @@ const emit = defineEmits<{
         <Download class="size-3.5" />
         下载当前 PDF
       </Button>
+      <span aria-hidden="true" class="mx-0.5 h-5 w-px shrink-0 bg-foreground/10" />
       <Button
         type="button"
         variant="outline"
-        size="sm"
+        size="icon"
+        class="shrink-0 text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
         aria-label="关闭 PDF，返回首页"
         title="关闭 PDF，返回首页"
         :disabled="busy || inspecting"
         @click="emit('close')"
       >
-        <X class="size-3.5" aria-hidden="true" />
+        <X class="size-4" aria-hidden="true" />
       </Button>
     </template>
   </AppTopBar>
