@@ -55,34 +55,34 @@ const stampGuideVisible = computed(
   () => Boolean(stamp.value) && (stampHovered.value || stampLocked.value),
 );
 
+const stampEl = useTemplateRef<HTMLElement>("stampEl");
+
+// 直接按章位框的 DOM 矩形命中，避免落在重叠的字段标记按钮上时收不到事件。
 function hitStamp(event: MouseEvent): boolean {
-  const view = props.viewport;
-  const placement = props.placement;
-  const paper = props.paper;
-  if (!view || !placement || !paper || placement.pageIndex !== props.pageNumber - 1) return false;
-  const bounds = paper.getBoundingClientRect();
-  if (!bounds.width || !bounds.height) return false;
-  const point = clientPointToPdf(event.clientX, event.clientY, bounds, view);
-  if (!point) return false;
-  const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = placement.rect;
+  const el = stampEl.value;
+  if (!el) return false;
+  const rect = el.getBoundingClientRect();
+  if (!rect.width || !rect.height) return false;
   return (
-    point.x >= Math.min(x1, x2) &&
-    point.x <= Math.max(x1, x2) &&
-    point.y >= Math.min(y1, y2) &&
-    point.y <= Math.max(y1, y2)
+    event.clientX >= rect.left &&
+    event.clientX <= rect.right &&
+    event.clientY >= rect.top &&
+    event.clientY <= rect.bottom
   );
 }
 
 let detachStampTracking: (() => void) | undefined;
 
 watch(
-  () => props.paper,
-  (paper) => {
+  stampEl,
+  (el) => {
     detachStampTracking?.();
     detachStampTracking = undefined;
     stampHovered.value = false;
     stampLocked.value = false;
-    if (!paper) return;
+    const host: HTMLElement | null =
+      el?.closest<HTMLElement>(".preview-page") ?? el?.parentElement ?? null;
+    if (!host) return;
 
     const onMove = (event: MouseEvent) => {
       stampHovered.value = hitStamp(event);
@@ -96,13 +96,13 @@ watch(
       stampLocked.value = !stampLocked.value;
     };
 
-    paper.addEventListener("mousemove", onMove);
-    paper.addEventListener("mouseleave", onLeave);
-    paper.addEventListener("click", onClick);
+    host.addEventListener("mousemove", onMove);
+    host.addEventListener("mouseleave", onLeave);
+    host.addEventListener("click", onClick);
     detachStampTracking = () => {
-      paper.removeEventListener("mousemove", onMove);
-      paper.removeEventListener("mouseleave", onLeave);
-      paper.removeEventListener("click", onClick);
+      host.removeEventListener("mousemove", onMove);
+      host.removeEventListener("mouseleave", onLeave);
+      host.removeEventListener("click", onClick);
     };
   },
   { immediate: true },
@@ -296,6 +296,7 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
     ></span>
     <template v-if="stamp">
       <span
+        ref="stampEl"
         class="signature-placement"
         :class="{ active: stampGuideVisible }"
         :style="stamp.style"
