@@ -56,22 +56,24 @@ const emit = defineEmits<{
     <template #left>
       <RouterLink
         :to="{ name: 'workbench' }"
-        class="inline-flex h-8 items-center gap-1 rounded-sm border border-input bg-card px-2.5 text-[12px] font-medium text-foreground hover:bg-muted"
+        class="inline-flex h-8 shrink-0 items-center gap-1 rounded-sm border border-input bg-card px-2.5 text-[12px] font-medium text-foreground hover:bg-muted"
       >
         <ArrowLeft class="size-3.5" />
         返回工作台
       </RouterLink>
-      <div class="flex items-center gap-2">
-        <h1 class="text-[16px] font-semibold tracking-[-0.018em] text-foreground">
+      <div class="flex min-w-0 shrink items-center gap-2">
+        <h1 class="min-w-0 truncate text-[16px] font-semibold tracking-[-0.018em] text-foreground">
           表单控件拼装器
         </h1>
-        <StatusBadge tone="ok">IndexedDB 复用库</StatusBadge>
+        <StatusBadge class="hidden shrink-0 2xl:inline-flex" tone="ok"
+          >IndexedDB 复用库</StatusBadge
+        >
       </div>
       <input
         v-model="exportFilename"
         type="text"
         aria-label="导出 PDF 文件名"
-        class="h-8 w-44 rounded-sm border border-input bg-card px-2.5 text-[12px] text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        class="h-8 w-40 shrink-0 rounded-sm border border-input bg-card px-2.5 text-[12px] text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       />
     </template>
 

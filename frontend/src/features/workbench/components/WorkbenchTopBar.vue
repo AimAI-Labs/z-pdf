@@ -44,25 +44,35 @@ const emit = defineEmits<{
 <template>
   <AppTopBar v-if="snapshot">
     <template #left>
-      <h2 class="text-[16px] font-semibold tracking-[-0.018em] text-foreground break-words">
+      <h2
+        class="min-w-0 max-w-[calc(100vw/3)] shrink truncate text-[16px] font-semibold tracking-[-0.018em] text-foreground"
+        :title="snapshot.filename"
+      >
         {{ snapshot.filename }}
       </h2>
-      <StatusBadge v-if="snapshot.kind === 'SIGNED'" tone="ok">已验签</StatusBadge>
-      <StatusBadge v-else-if="snapshot.kind === 'MOCK_STAMPED'" tone="ok"> 已模拟盖章 </StatusBadge>
-      <StatusBadge v-else-if="snapshot.inspected?.hasSignature" tone="warn">检测到签名</StatusBadge>
-      <StatusBadge v-else-if="snapshot.kind === 'EDITED'" tone="ok">已编辑</StatusBadge>
-      <StatusBadge v-else-if="snapshot.kind === 'LOCAL_PREVIEW'" tone="ok">
+      <StatusBadge v-if="snapshot.kind === 'SIGNED'" class="shrink-0" tone="ok">已验签</StatusBadge>
+      <StatusBadge v-else-if="snapshot.kind === 'MOCK_STAMPED'" class="shrink-0" tone="ok">
+        已模拟盖章
+      </StatusBadge>
+      <StatusBadge v-else-if="snapshot.inspected?.hasSignature" class="shrink-0" tone="warn">
+        检测到签名
+      </StatusBadge>
+      <StatusBadge v-else-if="snapshot.kind === 'EDITED'" class="shrink-0" tone="ok"
+        >已编辑</StatusBadge
+      >
+      <StatusBadge v-else-if="snapshot.kind === 'LOCAL_PREVIEW'" class="shrink-0" tone="ok">
         仅本地预览
       </StatusBadge>
-      <StatusBadge v-else>本地原件</StatusBadge>
+      <StatusBadge v-else class="shrink-0">本地原件</StatusBadge>
       <StatusBadge
         v-if="snapshot.cacheHit"
+        class="shrink-0"
         tone="ok"
         title="本次解析直接读取服务端缓存，未重复上传文件"
       >
         命中缓存
       </StatusBadge>
-      <small class="text-[12px] tabular-nums text-muted-foreground">
+      <small class="shrink-0 whitespace-nowrap text-[12px] tabular-nums text-muted-foreground">
         {{ snapshot.inspected ? `${snapshot.inspected.format} · ` : "" }}
         {{ snapshot.pageCount ? `${snapshot.pageCount} 页 · ` : "" }}
         {{ formatBytes(snapshot.bytes.byteLength) }}
@@ -158,7 +168,9 @@ const emit = defineEmits<{
 
   <AppTopBar v-else>
     <template #left>
-      <span class="text-[13px] font-semibold tracking-[-0.01em] text-foreground">ZPDF 工作台</span>
+      <span class="truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
+        ZPDF 工作台
+      </span>
     </template>
     <template v-if="recentPdfs.length > 0" #right>
       <RecentPdfQuickOpen
