@@ -62,6 +62,7 @@ const streamBox = computed(() => {
   if (!view || !highlight || highlight.pageNumber !== props.pageNumber) return undefined;
   return {
     kind: highlight.kind,
+    seal: highlight.isSeal === true,
     style: rectangleStyle(view, highlight.rect, 2),
   };
 });
@@ -223,7 +224,13 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
       :style="streamBox.style"
       aria-hidden="true"
     >
-      <svg class="stream-cross" viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false">
+      <svg
+        v-if="streamBox.seal"
+        class="stream-cross"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        focusable="false"
+      >
         <line x1="0" y1="0" x2="100" y2="100" vector-effect="non-scaling-stroke" />
         <line x1="100" y1="0" x2="0" y2="100" vector-effect="non-scaling-stroke" />
       </svg>

@@ -37,6 +37,8 @@ export interface StreamHighlight {
   pageNumber: number;
   rect: readonly [number, number, number, number];
   kind: StreamEvent["type"];
+  /** 定位到的对象是否落在签章区域（仅签章对象显示对角定位线）。 */
+  isSeal?: boolean;
 }
 
 export interface StreamBaseline {

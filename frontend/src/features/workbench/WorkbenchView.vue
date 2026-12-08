@@ -37,6 +37,7 @@ import { useStreamSync } from "./composables/useStreamSync";
 import { useWorkbenchSnapshot } from "./composables/useWorkbenchSnapshot";
 import { useXfaWorkspace } from "./composables/useXfaWorkspace";
 import PdfPreview from "./preview/PdfPreview.vue";
+import { isSealRect } from "./stream/sealRects";
 
 const route = useRoute();
 const router = useRouter();
@@ -197,14 +198,21 @@ const canMockStamp = computed(() =>
 const canPickPlacement = computed(() => supportsPlacement.value || canMockStamp.value);
 const displayedPlacement = computed(() => {
   if (base64Open.value) return undefined;
-  // 数据流定位时也保留章位框（含对角定位线），便于与定位到的对象区域比对。
+  // 数据流定位时也保留章位框，便于与定位到的对象区域比对。
   if (tab.value === "stream") return signaturePlacement.value;
   if (tab.value !== "signing") return undefined;
   return canPickPlacement.value ? signaturePlacement.value : undefined;
 });
 const displayedMarkers = computed(() => (streamSync.streamSyncEnabled.value ? [] : markers.value));
+const sealRegions = computed(
+  () => inspected.value?.signatures?.flatMap((item) => item.regions) ?? [],
+);
 const displayedStreamHighlight = computed(() => {
-  if (streamSync.streamSyncEnabled.value) return streamSync.activeStreamItem.value;
+  if (streamSync.streamSyncEnabled.value) {
+    const item = streamSync.activeStreamItem.value;
+    if (!item) return undefined;
+    return { ...item, isSeal: isSealRect(sealRegions.value, item.pageNumber, item.rect) };
+  }
   if (xfaWorkspace.xfaActive.value) return xfaWorkspace.locatedXfa.value?.highlight;
   return undefined;
 });
