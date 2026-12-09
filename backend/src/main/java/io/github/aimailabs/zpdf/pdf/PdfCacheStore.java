@@ -79,6 +79,12 @@ public class PdfCacheStore {
             throw new IllegalStateException("PDF cache reserve bytes must not be negative");
         }
 
+        meters.gauge("zpdf.pdf.cache.entries", cachedEntries, AtomicLong::get);
+        meters.gauge("zpdf.pdf.cache.bytes", cachedBytes, AtomicLong::get);
+        this.hits = meters.counter("zpdf.pdf.cache.hits");
+        this.misses = meters.counter("zpdf.pdf.cache.misses");
+        this.evictions = meters.counter("zpdf.pdf.cache.evictions");
+
         if (this.enabled) {
             String configuredDir = cacheProperties.dir();
             Path base = (configuredDir == null || configuredDir.isBlank())
@@ -99,12 +105,6 @@ public class PdfCacheStore {
             this.root = null;
             log.info("pdf_cache_store enabled=false");
         }
-
-        meters.gauge("zpdf.pdf.cache.entries", cachedEntries, AtomicLong::get);
-        meters.gauge("zpdf.pdf.cache.bytes", cachedBytes, AtomicLong::get);
-        this.hits = meters.counter("zpdf.pdf.cache.hits");
-        this.misses = meters.counter("zpdf.pdf.cache.misses");
-        this.evictions = meters.counter("zpdf.pdf.cache.evictions");
     }
 
     public static boolean isValidKey(String key) {
