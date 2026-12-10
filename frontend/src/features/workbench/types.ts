@@ -356,6 +356,19 @@ export interface PdfVersionInfo {
   creator: string | null;
   crossRefType: string | null;
   linearized: boolean;
+  title?: string | null;
+  author?: string | null;
+  subject?: string | null;
+  keywords?: string | null;
+  creationDate?: string | null;
+  modDate?: string | null;
+  trapped?: string | null;
+  language?: string | null;
+  tagged?: boolean;
+  hasXmpMetadata?: boolean;
+  hasOutlines?: boolean;
+  hasOptionalContent?: boolean;
+  objectCount?: number;
 }
 
 export interface InspectResult {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, Layers, RotateCcw } from "@lucide/vue";
+import { ChevronRight, Download, Layers, RotateCcw } from "@lucide/vue";
 import {
   computed,
   nextTick,
@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/format";
 import type { Viewport } from "@/lib/pdfjs";
 import type {
+  InspectResult,
   PdfFormat,
   PdfRevisionLayer,
   PdfVersionInfo,
@@ -27,6 +28,7 @@ import type {
 } from "../api";
 import type { TextEditing } from "../edit/useTextEditing";
 import type { XfaPageField } from "../xfaLocate";
+import PdfDocumentInfoDialog from "./PdfDocumentInfoDialog.vue";
 import PdfPageView from "./PdfPageView.vue";
 import PdfThumbnailRail from "./PdfThumbnailRail.vue";
 import PlacementPanel from "./PlacementPanel.vue";
@@ -47,10 +49,12 @@ interface PageRenderState {
 const props = defineProps<{
   bytes: Uint8Array;
   snapshotKey: string;
+  filename?: string;
   pageNumber: number;
   pageCount?: number;
   pdfFormat?: PdfFormat;
   versionInfo?: PdfVersionInfo | null;
+  inspectedResult?: InspectResult | null;
   inspected?: boolean;
   hasSignature?: boolean;
   editable?: boolean;
@@ -91,6 +95,7 @@ const dockHeight = ref(40);
 
 const showGuides = ref(true);
 const pinGuidesEnabled = ref(false);
+const infoDialogOpen = ref(false);
 const thumbnailsOpen = ref(
   typeof window === "undefined" ? true : window.matchMedia("(min-width: 961px)").matches,
 );
@@ -162,12 +167,14 @@ const {
   hasAcroForm,
   hasXfa,
   pdfVersion,
+  pdfMetadataInfo,
   locateXfaField,
   locateXfaTemplateField,
 } = usePdfDocument({
   bytes: toRef(props, "bytes"),
   snapshotKey: toRef(props, "snapshotKey"),
   onBeforeReset: () => {
+    infoDialogOpen.value = false;
     pageStates.value = new Map();
     fallbackAspectRatio.value = 1.414;
     hasMeasuredAspect.value = false;
@@ -335,9 +342,32 @@ function toggleGuides() {
     <InfoNotice
       v-if="pdfTypeNotice"
       variant="banner"
+      interactive
       :tone="pdfTypeNotice.tone"
       :title="pdfTypeNotice.title"
       :description="pdfTypeNotice.description"
+      aria-label="查看 PDF 文档详细信息"
+      @click="infoDialogOpen = true"
+    >
+      <template #trailing>
+        <span class="inline-flex items-center gap-0.5 text-[11px] font-medium opacity-75">
+          <span>详情</span>
+          <ChevronRight class="size-3.5" aria-hidden="true" />
+        </span>
+      </template>
+    </InfoNotice>
+
+    <PdfDocumentInfoDialog
+      v-if="pdfTypeNotice"
+      v-model:open="infoDialogOpen"
+      :notice="pdfTypeNotice"
+      :filename="filename"
+      :byte-length="bytes.byteLength"
+      :page-count="resolvedPageCount"
+      :pdf-version="pdfVersion"
+      :version-info="versionInfo"
+      :local-metadata="pdfMetadataInfo"
+      :inspected="inspectedResult"
     />
 
     <div

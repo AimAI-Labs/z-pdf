@@ -21,8 +21,32 @@ const noticeVariants = cva("flex items-start gap-2 text-[12px] leading-relaxed",
       warn: "",
       danger: "",
     },
+    interactive: {
+      true: "w-full cursor-pointer text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
+      false: "",
+    },
   },
   compoundVariants: [
+    {
+      interactive: true,
+      tone: "neutral",
+      class: "hover:bg-foreground/[0.04]",
+    },
+    {
+      interactive: true,
+      tone: "info",
+      class: "hover:bg-primary/[0.08]",
+    },
+    {
+      interactive: true,
+      tone: "warn",
+      class: "hover:bg-amber-100/80 dark:hover:bg-amber-500/18",
+    },
+    {
+      interactive: true,
+      tone: "danger",
+      class: "hover:bg-destructive/[0.09]",
+    },
     {
       variant: "banner",
       tone: "neutral",
@@ -69,6 +93,7 @@ const noticeVariants = cva("flex items-start gap-2 text-[12px] leading-relaxed",
   defaultVariants: {
     variant: "box",
     tone: "neutral",
+    interactive: false,
   },
 });
 
@@ -92,11 +117,13 @@ const props = withDefaults(
     variant?: InfoNoticeVariant;
     title?: string;
     description?: string;
+    interactive?: boolean;
     class?: HTMLAttributes["class"];
   }>(),
   {
     tone: "neutral",
     variant: "box",
+    interactive: false,
   },
 );
 
@@ -109,9 +136,20 @@ const titleEmphasis = computed(() =>
 </script>
 
 <template>
-  <div
-    :class="cn(noticeVariants({ variant: props.variant, tone: props.tone }), props.class)"
-    :role="resolvedRole"
+  <component
+    :is="props.interactive ? 'button' : 'div'"
+    :type="props.interactive ? 'button' : undefined"
+    :class="
+      cn(
+        noticeVariants({
+          variant: props.variant,
+          tone: props.tone,
+          interactive: props.interactive,
+        }),
+        props.class,
+      )
+    "
+    :role="props.interactive ? undefined : resolvedRole"
     :data-tone="props.tone"
     :data-variant="props.variant"
   >
@@ -146,5 +184,9 @@ const titleEmphasis = computed(() =>
         </div>
       </template>
     </div>
-  </div>
+
+    <div v-if="slots.trailing" class="ml-auto flex shrink-0 items-center self-center pl-2">
+      <slot name="trailing" />
+    </div>
+  </component>
 </template>

@@ -84,6 +84,19 @@ export interface PdfDocument {
       IsAcroFormPresent?: boolean;
       IsXFAPresent?: boolean;
       PDFFormatVersion?: string;
+      Title?: string;
+      Author?: string;
+      Subject?: string;
+      Keywords?: string;
+      Creator?: string;
+      Producer?: string;
+      CreationDate?: string;
+      ModDate?: string;
+      Trapped?: string | { name?: string };
+      IsLinearized?: boolean;
+      IsSignaturesPresent?: boolean;
+      IsTagged?: boolean;
+      Language?: string;
     };
   }>;
 }

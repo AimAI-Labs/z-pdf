@@ -9,6 +9,36 @@ import {
 import type { XfaEntry } from "../api";
 import { findXfaPageField, findXfaTemplatePageField } from "../xfaLocate";
 
+export interface PdfLocalMetadataInfo {
+  title?: string | null;
+  author?: string | null;
+  subject?: string | null;
+  keywords?: string | null;
+  creator?: string | null;
+  producer?: string | null;
+  creationDate?: string | null;
+  modDate?: string | null;
+  trapped?: string | null;
+  linearized?: boolean;
+  hasSignature?: boolean;
+  tagged?: boolean;
+  language?: string | null;
+}
+
+function cleanLocalMetaString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function cleanTrappedValue(value: unknown): string | null {
+  if (typeof value === "string") return cleanLocalMetaString(value);
+  if (value && typeof value === "object" && "name" in value) {
+    return cleanLocalMetaString((value as { name?: unknown }).name);
+  }
+  return null;
+}
+
 export interface UsePdfDocumentOptions {
   bytes: Ref<Uint8Array>;
   snapshotKey: Ref<string>;
@@ -23,6 +53,7 @@ export function usePdfDocument(options: UsePdfDocumentOptions) {
   const hasAcroForm = ref(false);
   const hasXfa = ref(false);
   const pdfVersion = ref("");
+  const pdfMetadataInfo = shallowRef<PdfLocalMetadataInfo | null>(null);
 
   watch(
     () => options.snapshotKey.value,
@@ -33,6 +64,7 @@ export function usePdfDocument(options: UsePdfDocumentOptions) {
       hasAcroForm.value = false;
       hasXfa.value = false;
       pdfVersion.value = "";
+      pdfMetadataInfo.value = null;
       options.onBeforeReset?.();
 
       const bytes = options.bytes.value;
@@ -91,6 +123,30 @@ export function usePdfDocument(options: UsePdfDocumentOptions) {
                   typeof meta?.info?.PDFFormatVersion === "string"
                     ? meta.info.PDFFormatVersion.trim()
                     : "";
+                pdfMetadataInfo.value = meta?.info
+                  ? {
+                      title: cleanLocalMetaString(meta.info.Title),
+                      author: cleanLocalMetaString(meta.info.Author),
+                      subject: cleanLocalMetaString(meta.info.Subject),
+                      keywords: cleanLocalMetaString(meta.info.Keywords),
+                      creator: cleanLocalMetaString(meta.info.Creator),
+                      producer: cleanLocalMetaString(meta.info.Producer),
+                      creationDate: cleanLocalMetaString(meta.info.CreationDate),
+                      modDate: cleanLocalMetaString(meta.info.ModDate),
+                      trapped: cleanTrappedValue(meta.info.Trapped),
+                      linearized:
+                        typeof meta.info.IsLinearized === "boolean"
+                          ? meta.info.IsLinearized
+                          : undefined,
+                      hasSignature:
+                        typeof meta.info.IsSignaturesPresent === "boolean"
+                          ? meta.info.IsSignaturesPresent
+                          : undefined,
+                      tagged:
+                        typeof meta.info.IsTagged === "boolean" ? meta.info.IsTagged : undefined,
+                      language: cleanLocalMetaString(meta.info.Language),
+                    }
+                  : null;
                 if (
                   import.meta.env.DEV &&
                   !loaded.isPureXfa &&
@@ -150,6 +206,7 @@ export function usePdfDocument(options: UsePdfDocumentOptions) {
     hasAcroForm,
     hasXfa,
     pdfVersion,
+    pdfMetadataInfo,
     locateXfaField,
     locateXfaTemplateField,
   };

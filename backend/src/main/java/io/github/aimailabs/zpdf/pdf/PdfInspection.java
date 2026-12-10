@@ -50,10 +50,15 @@ public class PdfInspection {
     private static final Logger log = LoggerFactory.getLogger(PdfInspection.class);
     private static final int MAX_FORM_NODES = 5_000;
     private static final int HEADER_PROBE_BYTES = 1024;
-    private static final int MAX_METADATA_CHARS = 120;
+    private static final int MAX_METADATA_CHARS = 512;
     private static final PdfName USAGE_RIGHTS = new PdfName("UR");
     private static final PdfName EXTENSIONS = new PdfName("Extensions");
     private static final PdfName EXTENSION_LEVEL = new PdfName("ExtensionLevel");
+    private static final PdfName MARK_INFO = new PdfName("MarkInfo");
+    private static final PdfName MARKED = new PdfName("Marked");
+    private static final PdfName LANG = new PdfName("Lang");
+    private static final PdfName OUTLINES = new PdfName("Outlines");
+    private static final PdfName OC_PROPERTIES = new PdfName("OCProperties");
     private static final Pattern HEADER_VERSION_PATTERN = Pattern.compile("%PDF-(\\d+\\.\\d+)");
     private static final Pattern XFA_TEMPLATE_VERSION_PATTERN =
             Pattern.compile("xfa-template/(\\d+\\.\\d+)");
@@ -105,7 +110,20 @@ public class PdfInspection {
             String producer,
             String creator,
             String crossRefType,
-            boolean linearized) {
+            boolean linearized,
+            String title,
+            String author,
+            String subject,
+            String keywords,
+            String creationDate,
+            String modDate,
+            String trapped,
+            String language,
+            boolean tagged,
+            boolean hasXmpMetadata,
+            boolean hasOutlines,
+            boolean hasOptionalContent,
+            int objectCount) {
         public VersionInfo {
             extensions = extensions == null ? List.of() : List.copyOf(extensions);
         }
@@ -197,12 +215,39 @@ public class PdfInspection {
         }
         String standardLabel = resolveStandardLabel(effectiveVersion);
         List<String> extensions = extractExtensions(catalog);
-        String conformance = extractConformance(document);
+        byte[] xmpBytes = readXmpBytes(document);
+        boolean hasXmpMetadata = xmpBytes != null && xmpBytes.length > 0;
+        String conformance = extractConformance(document, xmpBytes);
         String xfaVersion = extractXfaVersion(form);
 
         PdfDocumentInfo info = document.getDocumentInfo();
         String producer = cleanMetaString(info == null ? null : info.getProducer());
         String creator = cleanMetaString(info == null ? null : info.getCreator());
+        String title = cleanMetaString(info == null ? null : info.getTitle());
+        String author = cleanMetaString(info == null ? null : info.getAuthor());
+        String subject = cleanMetaString(info == null ? null : info.getSubject());
+        String keywords = cleanMetaString(info == null ? null : info.getKeywords());
+        String creationDate = cleanMetaString(info == null ? null : info.getMoreInfo("CreationDate"));
+        String modDate = cleanMetaString(info == null ? null : info.getMoreInfo("ModDate"));
+        PdfName trappedName = info == null ? null : info.getTrapped();
+        String trapped = cleanMetaString(trappedName == null ? null : trappedName.getValue());
+        if (trapped == null && info != null) {
+            trapped = cleanMetaString(info.getMoreInfo("Trapped"));
+        }
+
+        PdfString langStr = catalog.getAsString(LANG);
+        String language = cleanMetaString(langStr == null ? null : langStr.toUnicodeString());
+        PdfDictionary markInfo = catalog.getAsDictionary(MARK_INFO);
+        var marked = markInfo == null ? null : markInfo.getAsBoolean(MARKED);
+        boolean tagged = marked != null && marked.getValue();
+        boolean hasOutlines = catalog.containsKey(OUTLINES);
+        boolean hasOptionalContent = catalog.containsKey(OC_PROPERTIES);
+        int objectCount = 0;
+        try {
+            objectCount = Math.max(0, document.getNumberOfPdfObjects());
+        } catch (RuntimeException ignored) {
+            objectCount = 0;
+        }
         String crossRefType = resolveCrossRefType(document);
 
         return new VersionInfo(
@@ -216,7 +261,20 @@ public class PdfInspection {
                 producer,
                 creator,
                 crossRefType,
-                headerProbe.linearized());
+                headerProbe.linearized(),
+                title,
+                author,
+                subject,
+                keywords,
+                creationDate,
+                modDate,
+                trapped,
+                language,
+                tagged,
+                hasXmpMetadata,
+                hasOutlines,
+                hasOptionalContent,
+                objectCount);
     }
 
     private static String cleanVersionNumber(String raw) {
@@ -272,14 +330,16 @@ public class PdfInspection {
         return List.copyOf(result);
     }
 
-    private static String extractConformance(PdfDocument document) {
-        List<String> tags = new ArrayList<>();
-        byte[] xmpBytes = null;
+    private static byte[] readXmpBytes(PdfDocument document) {
         try {
-            xmpBytes = document.getXmpMetadataBytes();
+            return document.getXmpMetadataBytes();
         } catch (RuntimeException ignored) {
-            xmpBytes = null;
+            return null;
         }
+    }
+
+    private static String extractConformance(PdfDocument document, byte[] xmpBytes) {
+        List<String> tags = new ArrayList<>();
         String xmp = (xmpBytes == null || xmpBytes.length == 0)
                 ? ""
                 : new String(xmpBytes, StandardCharsets.UTF_8);
