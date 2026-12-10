@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { editor } from "monaco-editor";
 import { SwitchRoot, SwitchThumb } from "reka-ui";
-import { computed, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
 import { Button } from "@/components/ui/button";
 import type { PdfRevisionLayer } from "../api";
+import { formatRevisionStream } from "./revisionStreamFormatter";
 
 const props = defineProps<{
   bytes: Uint8Array;
@@ -14,41 +15,59 @@ const props = defineProps<{
 
 // Limit the editor model size while keeping the entire byte range available.
 const BYTES_PER_SEGMENT = 256 * 1024;
-const BYTE_TEXT = Array.from({ length: 256 }, (_, byte) => {
-  if (byte === 0x5c) return "\\\\";
-  if (byte === 9 || byte === 10 || (byte >= 32 && byte <= 126)) return String.fromCharCode(byte);
-  return `\\x${byte.toString(16).padStart(2, "0").toUpperCase()}`;
-});
 
-const inline = ref(false);
+const modes = reactive({ inline: false, annotated: false, incrementalOnly: false });
+const switches = [
+  { key: "inline", label: "内联显示" },
+  { key: "annotated", label: "带注释" },
+  { key: "incrementalOnly", label: "只看增量" },
+] as const;
+
+function updateMode(mode: keyof typeof modes, value: boolean) {
+  modes[mode] = value;
+  if (mode === "inline" && !value) modes.incrementalOnly = false;
+  if (mode === "incrementalOnly" && value) modes.inline = true;
+}
+
 const segment = ref(0);
-const scopeStart = computed(() => (inline.value ? 0 : props.selectedLayer.byteStart));
-const scopeEnd = computed(() => (inline.value ? props.bytes.length : props.selectedLayer.byteEnd));
+const firstIncrement = computed(() => props.revisions[1]);
+const scopeStart = computed(() => {
+  if (!modes.inline) return props.selectedLayer.byteStart;
+  return modes.incrementalOnly ? (firstIncrement.value?.byteStart ?? 0) : 0;
+});
+const scopeEnd = computed(() => {
+  if (!modes.inline) return props.selectedLayer.byteEnd;
+  return modes.incrementalOnly
+    ? (props.revisions.at(-1)?.byteEnd ?? props.bytes.length)
+    : props.bytes.length;
+});
 const segmentCount = computed(() =>
   Math.ceil((scopeEnd.value - scopeStart.value) / BYTES_PER_SEGMENT),
 );
 const segmentStart = computed(() => scopeStart.value + segment.value * BYTES_PER_SEGMENT);
 const segmentEnd = computed(() => Math.min(segmentStart.value + BYTES_PER_SEGMENT, scopeEnd.value));
-const title = computed(() =>
-  inline.value ? "整份 PDF 原始文件流（内联）" : `第 ${props.selectedLayer.revision} 层完整文件流`,
-);
-
-watch([inline, () => props.selectedLayer.revision], () => {
-  segment.value = inline.value ? Math.floor(props.selectedLayer.byteStart / BYTES_PER_SEGMENT) : 0;
+const title = computed(() => {
+  if (!modes.inline) return `第 ${props.selectedLayer.revision} 层完整文件流`;
+  return modes.incrementalOnly ? "增量修订文件流（内联）" : "整份 PDF 原始文件流（内联）";
 });
 
-function displayBytes(start: number, end: number) {
-  let text = "";
-  for (const byte of props.bytes.subarray(start, end)) text += BYTE_TEXT[byte];
-  return text;
-}
+watch([scopeStart, scopeEnd, () => props.selectedLayer.revision], () => {
+  const offsetFromStart = Math.max(0, props.selectedLayer.byteStart - scopeStart.value);
+  segment.value = Math.floor(offsetFromStart / BYTES_PER_SEGMENT);
+});
 
 const display = computed(() => {
   const start = segmentStart.value;
   const end = segmentEnd.value;
   const decorations: editor.IModelDeltaDecoration[] = [];
   let revealLine: number | undefined;
-  if (!inline.value) return { text: displayBytes(start, end), decorations, revealLine };
+  if (!modes.inline) {
+    return {
+      text: formatRevisionStream(props.bytes, start, end, modes.annotated),
+      decorations,
+      revealLine,
+    };
+  }
 
   const sections: string[] = [];
   let nextLine = 1;
@@ -58,7 +77,7 @@ const display = computed(() => {
     if (stop <= cursor) return;
     const selected = layer?.revision === props.selectedLayer.revision;
     const label = layer ? `第 ${layer.revision} 层 · ${layer.label}` : "未识别修订层";
-    const section = `── ${label} ──\n${displayBytes(cursor, stop)}`;
+    const section = `── ${label} ──\n${formatRevisionStream(props.bytes, cursor, stop, modes.annotated)}`;
     const lineCount = section.split("\n").length;
     const className = selected
       ? "zpdf-revision-stream-selected"
@@ -108,18 +127,25 @@ const display = computed(() => {
       :reveal-line="display.revealLine"
     >
       <label
-        class="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+        v-for="{ key, label } in switches"
+        :key="key"
+        class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground has-[:enabled]:cursor-pointer has-[:enabled]:hover:text-foreground"
+        :title="
+          key === 'incrementalOnly' && !firstIncrement ? '当前 PDF 没有增量修订层' : undefined
+        "
       >
         <SwitchRoot
-          v-model="inline"
-          aria-label="内联显示整份 PDF 文件流"
-          class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border border-foreground/15 bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[state=checked]:border-primary data-[state=checked]:bg-primary"
+          :model-value="modes[key]"
+          :disabled="key === 'incrementalOnly' && !firstIncrement"
+          :aria-label="label"
+          class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border border-foreground/15 bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
+          @update:model-value="updateMode(key, $event)"
         >
           <SwitchThumb
             class="block size-3 translate-x-0.5 rounded-full bg-background shadow-xs data-[state=checked]:translate-x-3.5"
           />
         </SwitchRoot>
-        内联显示
+        {{ label }}
       </label>
       <div
         v-if="segmentCount > 1"
