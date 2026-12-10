@@ -32,6 +32,7 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -48,10 +49,15 @@ import javax.net.ssl.X509TrustManager;
 import javax.security.auth.x500.X500Principal;
 
 import com.itextpdf.kernel.pdf.PdfArray;
+import com.itextpdf.kernel.pdf.PdfBoolean;
 import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfIndirectReference;
+import com.itextpdf.kernel.pdf.PdfLiteral;
 import com.itextpdf.kernel.pdf.PdfName;
+import com.itextpdf.kernel.pdf.PdfNull;
 import com.itextpdf.kernel.pdf.PdfNumber;
+import com.itextpdf.kernel.pdf.PdfObject;
+import com.itextpdf.kernel.pdf.PdfStream;
 import com.itextpdf.kernel.pdf.PdfString;
 import com.itextpdf.signatures.PdfPKCS7;
 import com.itextpdf.signatures.SignatureUtil;
@@ -415,6 +421,8 @@ public class LocalPdfSignatureVerifier {
         List<Long> byteRange = List.of();
         Integer contentsBytes = null;
         Integer contentsSlotBytes = null;
+        String contentsHexPreview = null;
+        String rawSigDictionary = null;
         Integer docMdpPermission = null;
 
         if (sigDict != null) {
@@ -441,9 +449,12 @@ public class LocalPdfSignatureVerifier {
                         trimmed--;
                     }
                     contentsBytes = trimmed;
+                    contentsHexPreview = formatContentsHexPreview(rawContents, trimmed);
                 }
             }
             docMdpPermission = extractDocMdpPermission(sigDict);
+            rawSigDictionary = formatRawSignatureDictionary(sigDict, contentsHexPreview, contentsBytes,
+                    contentsSlotBytes);
         }
 
         if (pkcs7 == null) {
@@ -471,7 +482,9 @@ public class LocalPdfSignatureVerifier {
                     0,
                     0,
                     null,
-                    List.of());
+                    List.of(),
+                    rawSigDictionary,
+                    contentsHexPreview);
         }
 
         if (subFilter == null) {
@@ -545,7 +558,9 @@ public class LocalPdfSignatureVerifier {
                 ocspCount,
                 crlCount,
                 signingCertInfo,
-                chainInfos);
+                chainInfos,
+                rawSigDictionary,
+                contentsHexPreview);
     }
 
     private static List<Long> extractByteRange(PdfArray array) {
@@ -670,7 +685,9 @@ public class LocalPdfSignatureVerifier {
         String fingerprint = sha256Fingerprint(cert);
         List<String> keyUsage = extractKeyUsage(cert);
         List<String> eku = extractExtendedKeyUsage(cert);
-        boolean isCa = cert.getBasicConstraints() >= 0;
+        List<String> ekuOids = extractExtendedKeyUsageOids(cert);
+        int basicConstraints = cert.getBasicConstraints();
+        boolean isCa = basicConstraints >= 0;
         boolean selfSigned = subject != null && subject.equals(issuer);
 
         return new CertificateInfo(
@@ -690,7 +707,9 @@ public class LocalPdfSignatureVerifier {
                 keyUsage,
                 eku,
                 isCa,
-                selfSigned);
+                selfSigned,
+                basicConstraints,
+                ekuOids);
     }
 
     private static Integer resolvePublicKeyBits(PublicKey key) {
@@ -780,6 +799,205 @@ public class LocalPdfSignatureVerifier {
         } catch (CertificateParsingException | RuntimeException ignored) {
             return List.of();
         }
+    }
+
+    private static List<String> extractExtendedKeyUsageOids(X509Certificate cert) {
+        try {
+            List<String> oids = cert.getExtendedKeyUsage();
+            if (oids == null || oids.isEmpty()) {
+                return List.of();
+            }
+            return List.copyOf(oids);
+        } catch (CertificateParsingException | RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    private static final char[] HEX = "0123456789ABCDEF".toCharArray();
+    private static final int MAX_RAW_SIG_DICT_CHARS = 4096;
+
+    private static String formatContentsHexPreview(byte[] raw, int effectiveLen) {
+        if (raw == null || effectiveLen <= 0) {
+            return null;
+        }
+        int previewLen = Math.min(effectiveLen, 32);
+        StringBuilder out = new StringBuilder(previewLen * 2 + 3);
+        for (int i = 0; i < previewLen; i++) {
+            int b = raw[i] & 0xFF;
+            out.append(HEX[(b >>> 4) & 0x0F]).append(HEX[b & 0x0F]);
+        }
+        if (effectiveLen > previewLen) {
+            out.append("...");
+        }
+        return out.toString();
+    }
+
+    private static String formatRawSignatureDictionary(
+            PdfDictionary sigDict,
+            String contentsHexPreview,
+            Integer contentsBytes,
+            Integer contentsSlotBytes) {
+        if (sigDict == null) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder();
+        PdfIndirectReference selfRef = sigDict.getIndirectReference();
+        if (selfRef != null) {
+            out.append(selfRef.getObjNumber()).append(' ').append(selfRef.getGenNumber()).append(" obj\n");
+        }
+        out.append("<<\n");
+        Set<PdfObject> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        visited.add(sigDict);
+        int count = 0;
+        for (PdfName key : sigDict.keySet()) {
+            if (count++ >= 48 || out.length() >= MAX_RAW_SIG_DICT_CHARS) {
+                out.append("  ...\n");
+                break;
+            }
+            out.append("  ").append(key).append(' ');
+            if (PdfName.Contents.equals(key)) {
+                out.append('<').append(contentsHexPreview == null ? "" : contentsHexPreview).append('>');
+                if (contentsBytes != null || contentsSlotBytes != null) {
+                    out.append(" % (effective=").append(contentsBytes == null ? 0 : contentsBytes)
+                            .append(" B, slot=").append(contentsSlotBytes == null ? 0 : contentsSlotBytes)
+                            .append(" B)");
+                }
+            } else {
+                appendRawPdfObject(out, sigDict.get(key, false), 1, visited);
+            }
+            out.append('\n');
+        }
+        out.append(">>");
+        if (selfRef != null) {
+            out.append("\nendobj");
+        }
+        if (out.length() > MAX_RAW_SIG_DICT_CHARS) {
+            return out.substring(0, MAX_RAW_SIG_DICT_CHARS - 1) + "…";
+        }
+        return out.toString();
+    }
+
+    private static void appendRawPdfObject(StringBuilder out, PdfObject obj, int depth, Set<PdfObject> visited) {
+        if (out.length() >= MAX_RAW_SIG_DICT_CHARS) {
+            return;
+        }
+        if (obj == null || obj instanceof PdfNull) {
+            out.append("null");
+            return;
+        }
+        if (obj instanceof PdfIndirectReference ref) {
+            out.append(ref.getObjNumber()).append(' ').append(ref.getGenNumber()).append(" R");
+            return;
+        }
+        if (obj instanceof PdfName || obj instanceof PdfNumber || obj instanceof PdfBoolean || obj instanceof PdfLiteral) {
+            out.append(obj);
+            return;
+        }
+        if (obj instanceof PdfString str) {
+            appendRawPdfString(out, str);
+            return;
+        }
+        if (depth >= 2 && obj.getIndirectReference() != null) {
+            PdfIndirectReference ref = obj.getIndirectReference();
+            out.append(ref.getObjNumber()).append(' ').append(ref.getGenNumber()).append(" R");
+            return;
+        }
+        if (!visited.add(obj)) {
+            out.append("...");
+            return;
+        }
+        try {
+            if (obj instanceof PdfArray array) {
+                if (depth >= 4) {
+                    out.append("[...]");
+                    return;
+                }
+                out.append('[');
+                int limit = Math.min(array.size(), 32);
+                for (int i = 0; i < limit; i++) {
+                    if (i > 0) {
+                        out.append(' ');
+                    }
+                    appendRawPdfObject(out, array.get(i, false), depth + 1, visited);
+                }
+                if (array.size() > limit) {
+                    out.append(" ...");
+                }
+                out.append(']');
+                return;
+            }
+            if (obj instanceof PdfStream stream) {
+                out.append("<<...>> stream(").append(stream.getLength()).append(" B)");
+                return;
+            }
+            if (obj instanceof PdfDictionary dict) {
+                if (depth >= 4) {
+                    out.append("<<...>>");
+                    return;
+                }
+                out.append("<<");
+                int count = 0;
+                for (PdfName key : dict.keySet()) {
+                    if (count++ >= 24) {
+                        out.append(" ...");
+                        break;
+                    }
+                    if (count > 1) {
+                        out.append(' ');
+                    }
+                    out.append(key).append(' ');
+                    appendRawPdfObject(out, dict.get(key, false), depth + 1, visited);
+                }
+                out.append(">>");
+                return;
+            }
+            out.append(obj);
+        } finally {
+            visited.remove(obj);
+        }
+    }
+
+    private static void appendRawPdfString(StringBuilder out, PdfString str) {
+        byte[] bytes = str.getValueBytes();
+        if (bytes == null) {
+            out.append("()");
+            return;
+        }
+        if (str.isHexWriting()) {
+            out.append('<');
+            int limit = Math.min(bytes.length, 64);
+            for (int i = 0; i < limit; i++) {
+                int b = bytes[i] & 0xFF;
+                out.append(HEX[(b >>> 4) & 0x0F]).append(HEX[b & 0x0F]);
+            }
+            if (bytes.length > limit) {
+                out.append("...");
+            }
+            out.append('>');
+            return;
+        }
+        out.append('(');
+        int limit = Math.min(bytes.length, 256);
+        for (int i = 0; i < limit; i++) {
+            int value = bytes[i] & 0xFF;
+            if (value == '(' || value == ')' || value == '\\') {
+                out.append('\\').append((char) value);
+            } else if (value == '\r') {
+                out.append("\\r");
+            } else if (value == '\n') {
+                out.append("\\n");
+            } else if (value == '\t') {
+                out.append("\\t");
+            } else if (value >= 0x20 && value <= 0x7E) {
+                out.append((char) value);
+            } else {
+                out.append("\\x").append(HEX[(value >>> 4) & 0x0F]).append(HEX[value & 0x0F]);
+            }
+        }
+        if (bytes.length > limit) {
+            out.append("...");
+        }
+        out.append(')');
     }
 
     private static <T> T safeInvoke(java.util.function.Supplier<T> supplier) {

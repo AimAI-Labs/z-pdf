@@ -309,10 +309,13 @@ public class SigningService {
             List<String> keyUsage,
             List<String> extendedKeyUsage,
             boolean isCa,
-            boolean selfSigned) {
+            boolean selfSigned,
+            Integer basicConstraints,
+            List<String> extendedKeyUsageOids) {
         public CertificateInfo {
             keyUsage = keyUsage == null ? List.of() : List.copyOf(keyUsage);
             extendedKeyUsage = extendedKeyUsage == null ? List.of() : List.copyOf(extendedKeyUsage);
+            extendedKeyUsageOids = extendedKeyUsageOids == null ? List.of() : List.copyOf(extendedKeyUsageOids);
         }
     }
 
@@ -340,7 +343,9 @@ public class SigningService {
             int ocspCount,
             int crlCount,
             CertificateInfo signingCertificate,
-            List<CertificateInfo> certificateChain) {
+            List<CertificateInfo> certificateChain,
+            String rawSigDictionary,
+            String contentsHexPreview) {
         public SignatureRawDetails {
             byteRange = byteRange == null ? List.of() : List.copyOf(byteRange);
             certificateChain = certificateChain == null ? List.of() : List.copyOf(certificateChain);

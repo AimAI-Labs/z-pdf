@@ -20,6 +20,23 @@ import {
   SIGNATURE_KIND_LABELS,
   signatureAppearanceLabel,
 } from "./signatureLocateLabels";
+import {
+  explainBasicConstraints,
+  explainByteRange,
+  explainCertValidity,
+  explainCertVersion,
+  explainCmsVersion,
+  explainDigestAlgorithm,
+  explainDocMdp,
+  explainFilter,
+  explainKeyUsage,
+  explainPdfDate,
+  explainSignatureMechanism,
+  explainSignerInfoVersion,
+  explainSigningTimeSource,
+  explainSubFilter,
+  normalizeEkuRawAndExplain,
+} from "./signatureRawLabels";
 import { VERIFICATION_LABELS } from "./verificationLabels";
 
 const props = defineProps<{
@@ -33,11 +50,13 @@ const emit = defineEmits<{
 
 const { copy } = useClipboardCopy({ errorMessage: "复制失败，请手动选中复制。" });
 const expandedRawIndexes = ref<Set<number>>(new Set());
+const expandedRawDictIndexes = ref<Set<number>>(new Set());
 
 watch(
   () => props.verification,
   () => {
     expandedRawIndexes.value = new Set();
+    expandedRawDictIndexes.value = new Set();
   },
 );
 
@@ -46,6 +65,13 @@ function toggleRawDetails(index: number) {
   if (next.has(index)) next.delete(index);
   else next.add(index);
   expandedRawIndexes.value = next;
+}
+
+function toggleRawDict(index: number) {
+  const next = new Set(expandedRawDictIndexes.value);
+  if (next.has(index)) next.delete(index);
+  else next.add(index);
+  expandedRawDictIndexes.value = next;
 }
 
 const modeLabel: Record<VerificationMode, string | null> = {
@@ -65,18 +91,6 @@ const failureReasonLabel: Record<string, string> = {
   INTEGRITY_FAILED: "摘要或签名值校验失败，文档可能已被篡改。",
   INVALID_SIGNATURE_DATA: "签名数据格式无效或无法解析。",
   DOCUMENT_MODIFIED_AFTER_SIGN: "签名后文档存在未受保护的增量修改。",
-};
-
-const signingTimeSourceLabel: Record<string, string> = {
-  TIMESTAMP: "可信时间戳（TSA）",
-  SIGNER_CLOCK: "签名者本机时间（/M）",
-  NONE: "未提供时间",
-};
-
-const docMdpLabels: Record<number, string> = {
-  1: "P=1（禁止任何修改）",
-  2: "P=2（仅允许填写表单与签名）",
-  3: "P=3（允许批注、填表与签名）",
 };
 
 const inspectedLocationMap = computed(() => {
@@ -130,6 +144,30 @@ function formatPublicKey(cert: SignatureCertificateInfo) {
   return cert.publicKeyBits
     ? `${cert.publicKeyAlgorithm} (${cert.publicKeyBits} bit)`
     : cert.publicKeyAlgorithm;
+}
+
+function explainPublicKey(cert: SignatureCertificateInfo): string {
+  if (!cert.publicKeyAlgorithm) return "未读取到公钥参数";
+  const algo = cert.publicKeyAlgorithm.toUpperCase();
+  const bits = cert.publicKeyBits;
+  if (algo.includes("RSA")) {
+    return bits ? `RSA 非对称公钥（密钥模长 ${bits} 位）` : "RSA 非对称公钥";
+  }
+  if (algo.includes("EC")) {
+    return bits ? `椭圆曲线（ECC）公钥（曲线位宽 ${bits} 位）` : "椭圆曲线（ECC）公钥";
+  }
+  if (algo.includes("DSA")) {
+    return bits ? `DSA 公钥（${bits} 位）` : "DSA 公钥";
+  }
+  return bits ? `${cert.publicKeyAlgorithm} 公钥（${bits} 位）` : `${cert.publicKeyAlgorithm} 公钥`;
+}
+
+function certEkuPairs(cert: SignatureCertificateInfo) {
+  const source =
+    cert.extendedKeyUsageOids && cert.extendedKeyUsageOids.length > 0
+      ? cert.extendedKeyUsageOids
+      : cert.extendedKeyUsage;
+  return source.map((item) => normalizeEkuRawAndExplain(item));
 }
 </script>
 
@@ -286,51 +324,223 @@ function formatPublicKey(cert: SignatureCertificateInfo) {
 
           <CollapsibleContent>
             <div class="mt-2 grid gap-2.5 text-[11px]">
+              <div
+                class="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-background/70 px-2 py-1 text-[10px] text-muted-foreground"
+              >
+                <span class="font-medium text-foreground">原始值 ↔ 解释对照</span>
+                <span>每项均保留 PDF / ASN.1 / OID 原始值并附对应中文解析</span>
+              </div>
+
               <section
-                class="grid gap-1 rounded-sm border border-foreground/[0.07] bg-background p-2"
+                class="grid gap-1.5 rounded-sm border border-foreground/[0.07] bg-background p-2"
               >
                 <h4 class="font-semibold text-foreground">PDF 签名字典</h4>
-                <dl class="grid gap-1 text-muted-foreground">
-                  <div class="flex flex-wrap gap-1">
-                    <dt class="text-apple-ink-80">签名域：</dt>
-                    <dd class="font-mono break-all">{{ sig.fieldName }}</dd>
+                <dl class="grid gap-1.5 text-muted-foreground">
+                  <div class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5">
+                    <dt class="text-[10px] font-medium text-apple-ink-80">签名域（/T）</dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono break-all text-foreground">{{ sig.fieldName }}</span>
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        AcroForm 签名字段全限定名
+                      </div>
+                    </dd>
                   </div>
-                  <div v-if="sig.rawDetails.signatureObjRef" class="flex flex-wrap gap-1">
-                    <dt class="text-apple-ink-80">签名字典对象：</dt>
-                    <dd class="font-mono">{{ sig.rawDetails.signatureObjRef }}</dd>
-                  </div>
+
                   <div
-                    v-if="sig.rawDetails.filter || sig.rawDetails.subFilter"
-                    class="flex flex-wrap gap-1"
+                    v-if="sig.rawDetails.signatureObjRef"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
                   >
-                    <dt class="text-apple-ink-80">Filter / SubFilter：</dt>
-                    <dd class="font-mono break-all">
-                      {{ sig.rawDetails.filter ?? "-" }} / {{ sig.rawDetails.subFilter ?? "-" }}
+                    <dt class="text-[10px] font-medium text-apple-ink-80">签名字典对象（/V）</dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono text-foreground">{{
+                          sig.rawDetails.signatureObjRef
+                        }}</span>
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        PDF 间接对象引用（对象号 + 代数）
+                      </div>
                     </dd>
                   </div>
-                  <div v-if="sig.rawDetails.rawSignDate" class="flex flex-wrap gap-1">
-                    <dt class="text-apple-ink-80">原始时间（/M）：</dt>
-                    <dd class="font-mono break-all">{{ sig.rawDetails.rawSignDate }}</dd>
-                  </div>
-                  <div v-if="sig.rawDetails.contactInfo" class="flex flex-wrap gap-1">
-                    <dt class="text-apple-ink-80">联系方式：</dt>
-                    <dd class="break-all">{{ sig.rawDetails.contactInfo }}</dd>
-                  </div>
-                  <div v-if="sig.rawDetails.docMdpPermission !== null" class="flex flex-wrap gap-1">
-                    <dt class="text-apple-ink-80">DocMDP 权限：</dt>
-                    <dd>
-                      {{
-                        docMdpLabels[sig.rawDetails.docMdpPermission] ??
-                        `P=${sig.rawDetails.docMdpPermission}`
-                      }}
+
+                  <div
+                    v-if="sig.rawDetails.filter"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
+                  >
+                    <dt class="text-[10px] font-medium text-apple-ink-80">签名处理器（/Filter）</dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono break-all text-foreground"
+                          >/{{ sig.rawDetails.filter }}</span
+                        >
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{ explainFilter(sig.rawDetails.filter) }}
+                      </div>
                     </dd>
                   </div>
-                  <div v-if="sig.rawDetails.byteRange.length" class="flex flex-wrap gap-1">
-                    <dt class="text-apple-ink-80">ByteRange：</dt>
-                    <dd class="font-mono tabular-nums break-all">
-                      {{ formatByteRange(sig.rawDetails.byteRange) }}
+
+                  <div
+                    v-if="sig.rawDetails.subFilter"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
+                  >
+                    <dt class="text-[10px] font-medium text-apple-ink-80">
+                      编码子类型（/SubFilter）
+                    </dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono break-all text-foreground"
+                          >/{{ sig.rawDetails.subFilter }}</span
+                        >
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{ explainSubFilter(sig.rawDetails.subFilter) }}
+                      </div>
                     </dd>
                   </div>
+
+                  <div
+                    v-if="sig.rawDetails.rawSignDate"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
+                  >
+                    <dt class="text-[10px] font-medium text-apple-ink-80">声明签名时间（/M）</dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono break-all text-foreground">{{
+                          sig.rawDetails.rawSignDate
+                        }}</span>
+                      </div>
+                      <div class="text-[10px] tabular-nums">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{ explainPdfDate(sig.rawDetails.rawSignDate) }}
+                      </div>
+                    </dd>
+                  </div>
+
+                  <div
+                    v-if="sig.reason || sig.location || sig.rawDetails.contactInfo"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
+                  >
+                    <dt class="text-[10px] font-medium text-apple-ink-80">
+                      字典声明属性（/Reason · /Location · /ContactInfo）
+                    </dt>
+                    <dd class="grid gap-0.5">
+                      <div class="font-mono text-[10px] break-all text-foreground">
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 font-sans text-[9px]">
+                          原始
+                        </span>
+                        <template v-if="sig.reason">/Reason={{ sig.reason }} </template>
+                        <template v-if="sig.location">/Location={{ sig.location }} </template>
+                        <template v-if="sig.rawDetails.contactInfo">
+                          /ContactInfo={{ sig.rawDetails.contactInfo }}
+                        </template>
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        签章声明的签署原因、地点或联系信息（未受密码学证书强绑定，由签章软件写入）
+                      </div>
+                    </dd>
+                  </div>
+
+                  <div
+                    v-if="sig.rawDetails.docMdpPermission !== null"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
+                  >
+                    <dt class="text-[10px] font-medium text-apple-ink-80">
+                      认证权限（/Reference /DocMDP /P）
+                    </dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono text-foreground"
+                          >/P {{ sig.rawDetails.docMdpPermission }}</span
+                        >
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{ explainDocMdp(sig.rawDetails.docMdpPermission) }}
+                      </div>
+                    </dd>
+                  </div>
+
+                  <div
+                    v-if="sig.rawDetails.byteRange.length"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
+                  >
+                    <dt class="text-[10px] font-medium text-apple-ink-80">
+                      签名字节范围（/ByteRange）
+                    </dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono tabular-nums break-all text-foreground">
+                          {{ formatByteRange(sig.rawDetails.byteRange) }}
+                        </span>
+                      </div>
+                      <div class="text-[10px] tabular-nums">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{ explainByteRange(sig.rawDetails.byteRange) }}
+                      </div>
+                    </dd>
+                  </div>
+
                   <div
                     v-if="
                       formatContentsSize(
@@ -338,99 +548,290 @@ function formatPublicKey(cert: SignatureCertificateInfo) {
                         sig.rawDetails.contentsSlotBytes,
                       )
                     "
-                    class="flex flex-wrap gap-1"
+                    class="grid gap-0.5"
                   >
-                    <dt class="text-apple-ink-80">/Contents 大小：</dt>
-                    <dd class="font-mono tabular-nums">
-                      {{
-                        formatContentsSize(
-                          sig.rawDetails.contentsBytes,
-                          sig.rawDetails.contentsSlotBytes,
-                        )
-                      }}
+                    <dt class="text-[10px] font-medium text-apple-ink-80">CMS 载荷（/Contents）</dt>
+                    <dd class="grid gap-0.5">
+                      <div class="font-mono text-[10px] break-all text-foreground">
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 font-sans text-[9px]">
+                          原始
+                        </span>
+                        <template v-if="sig.rawDetails.contentsHexPreview">
+                          &lt;{{ sig.rawDetails.contentsHexPreview }}&gt;
+                        </template>
+                        <template v-else>
+                          effective={{ sig.rawDetails.contentsBytes ?? 0 }} B, slot={{
+                            sig.rawDetails.contentsSlotBytes ?? 0
+                          }}
+                          B
+                        </template>
+                      </div>
+                      <div class="text-[10px] tabular-nums">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{
+                          formatContentsSize(
+                            sig.rawDetails.contentsBytes,
+                            sig.rawDetails.contentsSlotBytes,
+                          )
+                        }}（DER 编码的 PKCS#7 / CMS 签名二进制流；末尾 00 为预留补零槽位）
+                      </div>
                     </dd>
                   </div>
                 </dl>
+
+                <div
+                  v-if="sig.rawDetails.rawSigDictionary"
+                  class="mt-1 border-t border-foreground/[0.06] pt-1.5"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      class="flex items-center gap-1 text-[10px] font-medium text-muted-foreground hover:text-foreground"
+                      :aria-expanded="expandedRawDictIndexes.has(index)"
+                      @click="toggleRawDict(index)"
+                    >
+                      <ChevronDown
+                        class="size-3 transition-transform duration-200 motion-reduce:transition-none"
+                        :class="{ 'rotate-180': expandedRawDictIndexes.has(index) }"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {{
+                          expandedRawDictIndexes.has(index)
+                            ? "收起原始 PDF 签名字典源码"
+                            : "查看原始 PDF 签名字典源码"
+                        }}
+                      </span>
+                    </button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      class="h-5 px-1.5 text-[10px]"
+                      @click="
+                        void copy(
+                          sig.rawDetails.rawSigDictionary!,
+                          undefined,
+                          '已复制原始签名字典。',
+                        )
+                      "
+                    >
+                      <Copy class="size-2.5" />
+                      复制源码
+                    </Button>
+                  </div>
+                  <pre
+                    v-if="expandedRawDictIndexes.has(index)"
+                    class="mt-1.5 max-h-48 overflow-auto rounded-sm border border-foreground/[0.06] bg-card p-2 font-mono text-[10px] leading-relaxed text-foreground"
+                    >{{ sig.rawDetails.rawSigDictionary }}</pre>
+                </div>
               </section>
 
               <section
-                class="grid gap-1 rounded-sm border border-foreground/[0.07] bg-background p-2"
+                class="grid gap-1.5 rounded-sm border border-foreground/[0.07] bg-background p-2"
               >
                 <h4 class="font-semibold text-foreground">CMS / 密码学与时间戳</h4>
-                <dl class="grid gap-1 text-muted-foreground">
+                <dl class="grid gap-1.5 text-muted-foreground">
                   <div
                     v-if="
                       sig.rawDetails.cmsVersion !== null ||
                       sig.rawDetails.signerInfoVersion !== null
                     "
-                    class="flex flex-wrap gap-1"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
                   >
-                    <dt class="text-apple-ink-80">CMS / SignerInfo 版本：</dt>
-                    <dd class="font-mono tabular-nums">
-                      v{{ sig.rawDetails.cmsVersion ?? "-" }} / v{{
-                        sig.rawDetails.signerInfoVersion ?? "-"
-                      }}
+                    <dt class="text-[10px] font-medium text-apple-ink-80">CMS / SignerInfo 版本</dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono tabular-nums text-foreground">
+                          SignedData.version={{ sig.rawDetails.cmsVersion ?? "-" }} ·
+                          SignerInfo.version={{ sig.rawDetails.signerInfoVersion ?? "-" }}
+                        </span>
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{ explainCmsVersion(sig.rawDetails.cmsVersion) }}；{{
+                          explainSignerInfoVersion(sig.rawDetails.signerInfoVersion)
+                        }}
+                      </div>
                     </dd>
                   </div>
+
                   <div
                     v-if="sig.digestAlgorithm || sig.rawDetails.digestAlgorithmOid"
-                    class="flex flex-wrap gap-1"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
                   >
-                    <dt class="text-apple-ink-80">摘要算法：</dt>
-                    <dd class="font-mono break-all">
-                      {{ sig.digestAlgorithm ?? "-" }}
-                      <template v-if="sig.rawDetails.digestAlgorithmOid">
-                        ({{ sig.rawDetails.digestAlgorithmOid }})
-                      </template>
+                    <dt class="text-[10px] font-medium text-apple-ink-80">摘要算法（Digest）</dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono break-all text-foreground">
+                          OID={{ sig.rawDetails.digestAlgorithmOid ?? "-" }}
+                          <template v-if="sig.digestAlgorithm">
+                            ({{ sig.digestAlgorithm }})
+                          </template>
+                        </span>
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{
+                          explainDigestAlgorithm(
+                            sig.rawDetails.digestAlgorithmOid,
+                            sig.digestAlgorithm,
+                          )
+                        }}
+                      </div>
                     </dd>
                   </div>
+
                   <div
                     v-if="
-                      sig.rawDetails.signatureMechanismName || sig.rawDetails.signatureMechanismOid
+                      sig.rawDetails.signatureMechanismName ||
+                      sig.rawDetails.signatureMechanismOid ||
+                      sig.encryptionAlgorithm
                     "
-                    class="flex flex-wrap gap-1"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
                   >
-                    <dt class="text-apple-ink-80">签名机制：</dt>
-                    <dd class="font-mono break-all">
-                      {{ sig.rawDetails.signatureMechanismName ?? sig.encryptionAlgorithm ?? "-" }}
-                      <template v-if="sig.rawDetails.signatureMechanismOid">
-                        ({{ sig.rawDetails.signatureMechanismOid }})
-                      </template>
-                    </dd>
-                  </div>
-                  <div class="flex flex-wrap gap-1">
-                    <dt class="text-apple-ink-80">时间来源：</dt>
-                    <dd>
-                      {{
-                        signingTimeSourceLabel[sig.rawDetails.signingTimeSource] ??
-                        sig.rawDetails.signingTimeSource
-                      }}
-                      <template v-if="sig.rawDetails.timestampSignature">
-                        · 文档级时间戳签名</template
-                      >
-                    </dd>
-                  </div>
-                  <div v-if="sig.rawDetails.hasTimestamp" class="flex flex-wrap gap-1">
-                    <dt class="text-apple-ink-80">TSA 时间戳：</dt>
-                    <dd class="break-all">
-                      {{ formatDateTime(sig.rawDetails.timestampAt) ?? "已嵌入" }}
-                      <template v-if="sig.rawDetails.timestampAuthority">
-                        · {{ sig.rawDetails.timestampAuthority }}
-                      </template>
-                      <template v-if="sig.rawDetails.timestampImprintValid !== null">
-                        ·
+                    <dt class="text-[10px] font-medium text-apple-ink-80">
+                      签名机制（SignatureAlgorithm）
+                    </dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono break-all text-foreground">
+                          OID={{ sig.rawDetails.signatureMechanismOid ?? "-" }} ·
+                          {{
+                            sig.rawDetails.signatureMechanismName ?? sig.encryptionAlgorithm ?? "-"
+                          }}
+                        </span>
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
                         {{
-                          sig.rawDetails.timestampImprintValid
-                            ? "摘要印记校验通过"
-                            : "摘要印记校验失败"
+                          explainSignatureMechanism(
+                            sig.rawDetails.signatureMechanismOid,
+                            sig.rawDetails.signatureMechanismName ?? sig.encryptionAlgorithm,
+                          )
                         }}
-                      </template>
+                      </div>
                     </dd>
                   </div>
-                  <div class="flex flex-wrap gap-1">
-                    <dt class="text-apple-ink-80">嵌入吊销证据（LTV）：</dt>
-                    <dd class="font-mono tabular-nums">
-                      OCSP {{ sig.rawDetails.ocspCount }} · CRL {{ sig.rawDetails.crlCount }}
+
+                  <div class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5">
+                    <dt class="text-[10px] font-medium text-apple-ink-80">签名时间来源</dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono text-foreground">
+                          source={{ sig.rawDetails.signingTimeSource }}, isTsp={{
+                            sig.rawDetails.timestampSignature
+                          }}
+                        </span>
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{
+                          explainSigningTimeSource(
+                            sig.rawDetails.signingTimeSource,
+                            sig.rawDetails.timestampSignature,
+                          )
+                        }}
+                      </div>
+                    </dd>
+                  </div>
+
+                  <div
+                    v-if="sig.rawDetails.hasTimestamp"
+                    class="grid gap-0.5 border-b border-foreground/[0.05] pb-1.5"
+                  >
+                    <dt class="text-[10px] font-medium text-apple-ink-80">
+                      TSA 时间戳令牌（RFC 3161）
+                    </dt>
+                    <dd class="grid gap-0.5">
+                      <div class="font-mono text-[10px] break-all text-foreground">
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 font-sans text-[9px]">
+                          原始
+                        </span>
+                        genTime={{ sig.rawDetails.timestampAt ?? "embedded" }}
+                        <template v-if="sig.rawDetails.timestampImprintValid !== null">
+                          · imprintValid={{ sig.rawDetails.timestampImprintValid }}
+                        </template>
+                      </div>
+                      <div class="text-[10px] break-all">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{ formatDateTime(sig.rawDetails.timestampAt) ?? "已嵌入时间戳" }}
+                        <template v-if="sig.rawDetails.timestampAuthority">
+                          · 授时机构：{{ sig.rawDetails.timestampAuthority }}
+                        </template>
+                        <template v-if="sig.rawDetails.timestampImprintValid !== null">
+                          ·
+                          {{
+                            sig.rawDetails.timestampImprintValid
+                              ? "时间戳摘要印记（MessageImprint）校验通过"
+                              : "时间戳摘要印记校验失败"
+                          }}
+                        </template>
+                      </div>
+                    </dd>
+                  </div>
+
+                  <div class="grid gap-0.5">
+                    <dt class="text-[10px] font-medium text-apple-ink-80">嵌入吊销证据（LTV）</dt>
+                    <dd class="grid gap-0.5">
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始
+                        </span>
+                        <span class="font-mono tabular-nums text-foreground">
+                          ocspCount={{ sig.rawDetails.ocspCount }}, crlCount={{
+                            sig.rawDetails.crlCount
+                          }}
+                        </span>
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{
+                          sig.rawDetails.ocspCount > 0 || sig.rawDetails.crlCount > 0
+                            ? `签章内部已嵌入 ${sig.rawDetails.ocspCount} 份 OCSP 响应与 ${sig.rawDetails.crlCount} 份 CRL 吊销列表，支持离线长期验证`
+                            : "签章内未嵌入 OCSP / CRL 离线吊销证据（需依赖外网或 /DSS 字典补充）"
+                        }}
+                      </div>
                     </dd>
                   </div>
                 </dl>
@@ -452,13 +853,13 @@ function formatPublicKey(cert: SignatureCertificateInfo) {
                   </span>
                 </div>
 
-                <ol class="grid gap-1.5">
+                <ol class="grid gap-2">
                   <li
                     v-for="(cert, certIdx) in sig.rawDetails.certificateChain.length
                       ? sig.rawDetails.certificateChain
                       : [sig.rawDetails.signingCertificate!]"
                     :key="`${cert.serialNumber ?? certIdx}-${certIdx}`"
-                    class="grid gap-1 rounded-sm border border-foreground/[0.06] bg-card p-2 text-muted-foreground"
+                    class="grid gap-1.5 rounded-sm border border-foreground/[0.06] bg-card p-2 text-muted-foreground"
                   >
                     <div class="flex flex-wrap items-center justify-between gap-1">
                       <span class="font-medium text-foreground">
@@ -486,54 +887,210 @@ function formatPublicKey(cert: SignatureCertificateInfo) {
                       </div>
                     </div>
 
-                    <div v-if="cert.subjectDn" class="flex items-start justify-between gap-1">
-                      <span class="font-mono text-[10px] break-all"
-                        >主体 DN：{{ cert.subjectDn }}</span
-                      >
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        class="h-5 shrink-0 px-1"
-                        title="复制主体 DN"
-                        @click="void copy(cert.subjectDn, undefined, '已复制证书主体 DN。')"
-                      >
-                        <Copy class="size-2.5" />
-                      </Button>
-                    </div>
-                    <div v-if="cert.issuerDn" class="font-mono text-[10px] break-all">
-                      颁发者 DN：{{ cert.issuerDn }}
-                    </div>
-                    <div class="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px]">
-                      <span v-if="cert.serialNumber">序列号：{{ cert.serialNumber }}</span>
-                      <span>X.509 v{{ cert.version }}</span>
-                      <span v-if="formatPublicKey(cert)">公钥：{{ formatPublicKey(cert) }}</span>
-                      <span v-if="cert.signatureAlgorithm">
-                        算法：{{ cert.signatureAlgorithm }}
-                        <template v-if="cert.signatureAlgorithmOid">
-                          ({{ cert.signatureAlgorithmOid }})
-                        </template>
-                      </span>
-                    </div>
-                    <div v-if="cert.notBefore || cert.notAfter" class="tabular-nums text-[10px]">
-                      有效期：{{ formatDateTime(cert.notBefore) ?? "-" }} 至
-                      {{ formatDateTime(cert.notAfter) ?? "-" }}
-                    </div>
-                    <div v-if="cert.keyUsage.length" class="font-mono text-[10px] break-all">
-                      密钥用途：{{ cert.keyUsage.join(", ") }}
-                    </div>
                     <div
-                      v-if="cert.extendedKeyUsage.length"
-                      class="font-mono text-[10px] break-all"
+                      v-if="cert.subjectDn"
+                      class="grid gap-0.5 border-b border-foreground/[0.05] pb-1"
                     >
-                      扩展用途：{{ cert.extendedKeyUsage.join(", ") }}
+                      <div class="flex items-start justify-between gap-1">
+                        <div class="text-[10px] break-all">
+                          <span
+                            class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground"
+                          >
+                            原始 Subject DN
+                          </span>
+                          <span class="font-mono text-foreground">{{ cert.subjectDn }}</span>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          class="h-5 shrink-0 px-1"
+                          title="复制主体 DN"
+                          @click="void copy(cert.subjectDn, undefined, '已复制证书主体 DN。')"
+                        >
+                          <Copy class="size-2.5" />
+                        </Button>
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        主体识别名：{{ cert.subjectName ?? cert.subjectDn }}
+                      </div>
                     </div>
+
+                    <div
+                      v-if="cert.issuerDn"
+                      class="grid gap-0.5 border-b border-foreground/[0.05] pb-1"
+                    >
+                      <div class="text-[10px] break-all">
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始 Issuer DN
+                        </span>
+                        <span class="font-mono text-foreground">{{ cert.issuerDn }}</span>
+                      </div>
+                      <div class="text-[10px]">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        签发机构：{{ cert.issuerName ?? cert.issuerDn }}
+                      </div>
+                    </div>
+
+                    <div class="grid gap-1 border-b border-foreground/[0.05] pb-1 text-[10px]">
+                      <div v-if="cert.serialNumber" class="break-all">
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始 Serial (Hex)
+                        </span>
+                        <span class="font-mono text-foreground">{{ cert.serialNumber }}</span>
+                      </div>
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始版本
+                        </span>
+                        <span class="font-mono text-foreground">{{
+                          explainCertVersion(cert.version).raw
+                        }}</span>
+                        <span class="mx-1 text-muted-foreground">→</span>
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{ explainCertVersion(cert.version).label }}
+                      </div>
+                      <div>
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始基本约束
+                        </span>
+                        <span class="font-mono text-foreground">{{
+                          explainBasicConstraints(cert.basicConstraints, cert.isCa, cert.selfSigned)
+                            .raw
+                        }}</span>
+                        <span class="mx-1 text-muted-foreground">→</span>
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{
+                          explainBasicConstraints(cert.basicConstraints, cert.isCa, cert.selfSigned)
+                            .label
+                        }}
+                      </div>
+                    </div>
+
+                    <div class="grid gap-1 border-b border-foreground/[0.05] pb-1 text-[10px]">
+                      <div v-if="formatPublicKey(cert)">
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始公钥
+                        </span>
+                        <span class="font-mono text-foreground">{{ formatPublicKey(cert) }}</span>
+                        <span class="mx-1 text-muted-foreground">→</span>
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{ explainPublicKey(cert) }}
+                      </div>
+                      <div
+                        v-if="cert.signatureAlgorithm || cert.signatureAlgorithmOid"
+                        class="break-all"
+                      >
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          原始签名算法
+                        </span>
+                        <span class="font-mono text-foreground">
+                          OID={{ cert.signatureAlgorithmOid ?? "-" }}
+                          <template v-if="cert.signatureAlgorithm">
+                            ({{ cert.signatureAlgorithm }})
+                          </template>
+                        </span>
+                        <span class="mx-1 text-muted-foreground">→</span>
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{
+                          explainSignatureMechanism(
+                            cert.signatureAlgorithmOid,
+                            cert.signatureAlgorithm,
+                          )
+                        }}
+                      </div>
+                    </div>
+
+                    <div
+                      v-if="cert.notBefore || cert.notAfter"
+                      class="grid gap-0.5 border-b border-foreground/[0.05] pb-1 text-[10px]"
+                    >
+                      <div class="font-mono break-all text-foreground">
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 font-sans text-[9px]">
+                          原始 UTC
+                        </span>
+                        {{ cert.notBefore ?? "-" }} ~ {{ cert.notAfter ?? "-" }}
+                      </div>
+                      <div class="tabular-nums">
+                        <span
+                          class="mr-1 rounded bg-primary/10 px-1 py-0.5 text-[9px] text-primary"
+                        >
+                          解释
+                        </span>
+                        {{ explainCertValidity(cert.notBefore, cert.notAfter) }}
+                      </div>
+                    </div>
+
+                    <div
+                      v-if="cert.keyUsage.length"
+                      class="grid gap-0.5 border-b border-foreground/[0.05] pb-1 text-[10px]"
+                    >
+                      <span class="font-medium text-apple-ink-80">密钥用途（KeyUsage）对照</span>
+                      <ul class="grid gap-0.5">
+                        <li
+                          v-for="usage in cert.keyUsage"
+                          :key="usage"
+                          class="flex flex-wrap items-baseline gap-1"
+                        >
+                          <span class="font-mono text-foreground">{{ usage }}</span>
+                          <span>→ {{ explainKeyUsage(usage) }}</span>
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div
+                      v-if="certEkuPairs(cert).length"
+                      class="grid gap-0.5 border-b border-foreground/[0.05] pb-1 text-[10px]"
+                    >
+                      <span class="font-medium text-apple-ink-80"
+                        >扩展密钥用途（ExtendedKeyUsage）对照</span
+                      >
+                      <ul class="grid gap-0.5">
+                        <li
+                          v-for="eku in certEkuPairs(cert)"
+                          :key="eku.raw"
+                          class="flex flex-wrap items-baseline gap-1"
+                        >
+                          <span class="font-mono text-foreground">{{ eku.raw }}</span>
+                          <span>→ {{ eku.label }}</span>
+                        </li>
+                      </ul>
+                    </div>
+
                     <div
                       v-if="cert.sha256Fingerprint"
-                      class="flex items-start justify-between gap-1"
+                      class="flex items-start justify-between gap-1 text-[10px]"
                     >
-                      <span class="font-mono text-[10px] break-all">
-                        SHA-256 指纹：{{ cert.sha256Fingerprint }}
+                      <span class="break-all">
+                        <span class="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] text-foreground">
+                          SHA-256 指纹
+                        </span>
+                        <span class="font-mono text-foreground">{{ cert.sha256Fingerprint }}</span>
                       </span>
                       <Button
                         type="button"

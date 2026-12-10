@@ -411,6 +411,8 @@ export interface SignatureCertificateInfo {
   extendedKeyUsage: string[];
   isCa: boolean;
   selfSigned: boolean;
+  basicConstraints?: number | null;
+  extendedKeyUsageOids?: string[];
 }
 
 export interface SignatureRawDetails {
@@ -438,6 +440,8 @@ export interface SignatureRawDetails {
   crlCount: number;
   signingCertificate: SignatureCertificateInfo | null;
   certificateChain: SignatureCertificateInfo[];
+  rawSigDictionary?: string | null;
+  contentsHexPreview?: string | null;
 }
 
 export interface SignatureDetail {
