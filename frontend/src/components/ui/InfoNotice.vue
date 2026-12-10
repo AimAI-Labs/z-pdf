@@ -13,7 +13,7 @@ const noticeVariants = cva("flex items-start gap-2 text-[12px] leading-relaxed",
   variants: {
     variant: {
       box: "rounded-md border px-3 py-2.5",
-      banner: "shrink-0 border-b px-4 py-2",
+      banner: "min-w-0 shrink-0 items-center border-b px-4 py-2",
     },
     tone: {
       neutral: "",
@@ -97,8 +97,12 @@ const noticeVariants = cva("flex items-start gap-2 text-[12px] leading-relaxed",
   },
 });
 
-const iconVariants = cva("mt-[2px] size-3.5 shrink-0", {
+const iconVariants = cva("size-3.5 shrink-0", {
   variants: {
+    variant: {
+      box: "mt-[2px]",
+      banner: "",
+    },
     tone: {
       neutral: "text-muted-foreground",
       info: "text-primary",
@@ -107,6 +111,7 @@ const iconVariants = cva("mt-[2px] size-3.5 shrink-0", {
     },
   },
   defaultVariants: {
+    variant: "box",
     tone: "neutral",
   },
 });
@@ -155,17 +160,23 @@ const titleEmphasis = computed(() =>
   >
     <CircleAlert
       v-if="props.tone === 'danger'"
-      :class="iconVariants({ tone: props.tone })"
+      :class="iconVariants({ variant: props.variant, tone: props.tone })"
       aria-hidden="true"
     />
     <TriangleAlert
       v-else-if="props.tone === 'warn'"
-      :class="iconVariants({ tone: props.tone })"
+      :class="iconVariants({ variant: props.variant, tone: props.tone })"
       aria-hidden="true"
     />
-    <Info v-else :class="iconVariants({ tone: props.tone })" aria-hidden="true" />
+    <Info
+      v-else
+      :class="iconVariants({ variant: props.variant, tone: props.tone })"
+      aria-hidden="true"
+    />
 
-    <div class="min-w-0 flex-1 break-words">
+    <div
+      :class="props.variant === 'banner' ? 'min-w-0 flex-1 truncate' : 'min-w-0 flex-1 break-words'"
+    >
       <template v-if="props.variant === 'banner'">
         <span v-if="props.title" :class="['font-medium', titleEmphasis]">
           {{ props.title }}
