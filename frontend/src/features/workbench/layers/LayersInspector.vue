@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, Download, Eye, EyeOff, Layers, RefreshCw, RotateCcw } from "@lucide/vue";
+import { ChevronDown, Download, Eye, EyeOff, RefreshCw, RotateCcw } from "@lucide/vue";
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
@@ -195,18 +195,18 @@ function formatDateTime(value: string | null) {
       v-else-if="layers"
       class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
     >
-      <div
-        class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-foreground/[0.08] bg-background px-3 py-2 text-[12px]"
+      <section
+        ref="revisionSection"
+        class="flex min-w-0 flex-[1_0_auto] flex-col gap-2"
+        aria-label="增量修订层"
       >
-        <div class="flex items-center gap-1.5 font-medium text-foreground">
-          <Layers class="size-3.5 text-primary" />
-          <span>共 {{ layers.revisionCount }} 个修订层</span>
-          <span v-if="layers.ocgLayers.length > 0" class="text-muted-foreground">
-            · {{ layers.ocgLayers.length }} 个 OCG 图层
-          </span>
-        </div>
-        <div class="flex items-center gap-2 text-[11px] tabular-nums text-muted-foreground">
-          <span>总计 {{ formatBytes(layers.totalBytes) }}</span>
+        <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          <h3
+            class="text-[12px] font-semibold tracking-[-0.01em] text-foreground"
+            :title="`共 ${layers.revisionCount} 个修订层 · 总计 ${formatBytes(layers.totalBytes)}`"
+          >
+            增量修订层（按保存/签章顺序）
+          </h3>
           <Button
             v-if="activeRevision !== null"
             type="button"
@@ -218,16 +218,6 @@ function formatDateTime(value: string | null) {
             返回完整文档
           </Button>
         </div>
-      </div>
-
-      <section
-        ref="revisionSection"
-        class="flex min-w-0 flex-[1_0_auto] flex-col gap-2"
-        aria-label="增量修订层"
-      >
-        <h3 class="shrink-0 text-[12px] font-semibold tracking-[-0.01em] text-foreground">
-          增量修订层（按保存/签章顺序）
-        </h3>
 
         <TabsRoot
           v-if="selectedLayer"
@@ -245,6 +235,7 @@ function formatDateTime(value: string | null) {
               :key="layer.revision"
               :value="String(layer.revision)"
               :data-revision-tab="layer.revision"
+              :title="`第 ${layer.revision}/${layers.revisionCount} 层 · ${layer.label} · 本层 +${formatBytes(layer.deltaBytes)} / 总计 ${formatBytes(layers.totalBytes)}`"
               class="relative flex shrink-0 snap-start flex-col items-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring data-[state=inactive]:border-foreground/[0.08] data-[state=inactive]:bg-background data-[state=inactive]:text-muted-foreground data-[state=inactive]:hover:border-foreground/20 data-[state=inactive]:hover:text-foreground data-[state=active]:border-primary/50 data-[state=active]:bg-primary/[0.06] data-[state=active]:text-foreground after:pointer-events-none after:absolute after:inset-x-2 after:bottom-0 after:border-b-2 after:border-transparent data-[state=active]:after:border-primary"
             >
               <div class="flex w-full items-center justify-between gap-2">
@@ -254,7 +245,7 @@ function formatDateTime(value: string | null) {
                     :class="KIND_DOT_CLASS[layer.kind]"
                     aria-hidden="true"
                   />
-                  L{{ layer.revision }}
+                  {{ layer.revision }}/{{ layers.revisionCount }}
                 </span>
                 <Eye
                   v-if="activeRevision === layer.revision"
@@ -282,8 +273,11 @@ function formatDateTime(value: string | null) {
           >
             <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-mono text-[11px] font-semibold text-muted-foreground">
-                  L{{ selectedLayer.revision }}
+                <span
+                  class="font-mono text-[11px] font-semibold text-muted-foreground"
+                  :title="`总计 ${formatBytes(layers.totalBytes)}`"
+                >
+                  第 {{ selectedLayer.revision }}/{{ layers.revisionCount }} 层
                 </span>
                 <StatusBadge :tone="KIND_BADGE_TONE[selectedLayer.kind]">
                   {{ selectedLayer.label }}

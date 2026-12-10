@@ -9,11 +9,12 @@ import {
   Stamp,
   X,
 } from "@lucide/vue";
-import { useTemplateRef } from "vue";
+import { computed, useTemplateRef } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { formatBytes } from "@/lib/format";
 import FieldEditor from "../FieldEditor.vue";
 import type {
   BinaryPdfResult,
@@ -41,7 +42,7 @@ import SigningPanel from "../signing/SigningPanel.vue";
 import StreamInspector from "../stream/StreamInspector.vue";
 import XfaInspector from "../xfa/XfaInspector.vue";
 
-defineProps<{
+const props = defineProps<{
   snapshot: PdfSnapshot;
   health?: Health;
   tab: string;
@@ -140,6 +141,13 @@ const emit = defineEmits<{
 
 const fieldEditor = useTemplateRef<InstanceType<typeof FieldEditor>>("fieldEditor");
 
+const layersTabTitle = computed(() => {
+  const layers = props.currentLayers;
+  if (!layers) return "PDF 分层与增量修订";
+  const ocgPart = layers.ocgLayers.length > 0 ? ` · ${layers.ocgLayers.length} 个 OCG 图层` : "";
+  return `共 ${layers.revisionCount} 个修订层 · 总计 ${formatBytes(layers.totalBytes)}${ocgPart}`;
+});
+
 function focusField(index: number): void {
   fieldEditor.value?.focusField(index);
 }
@@ -220,9 +228,15 @@ defineExpose({ focusField });
               <Stamp class="size-3.5" />
               签章
             </TabsTrigger>
-            <TabsTrigger value="layers" class="gap-1 px-1.5 text-[12px]">
+            <TabsTrigger value="layers" class="gap-1 px-1.5 text-[12px]" :title="layersTabTitle">
               <Layers class="size-3.5" />
               分层
+              <span
+                v-if="currentLayers"
+                class="rounded-full bg-foreground/[0.08] px-1.5 text-[10px] font-semibold tabular-nums leading-4 text-foreground/80"
+              >
+                {{ currentLayers.revisionCount }}
+              </span>
             </TabsTrigger>
             <TabsTrigger value="stream" class="gap-1 px-1.5 text-[12px]">
               <Code2 class="size-3.5" />
