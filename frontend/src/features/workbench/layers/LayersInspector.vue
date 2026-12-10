@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ChevronDown, Download, Eye, EyeOff, Layers, RefreshCw, RotateCcw } from "@lucide/vue";
-import { ref, watch } from "vue";
+import { Download, Eye, EyeOff, Layers, RefreshCw, RotateCcw } from "@lucide/vue";
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
+import { computed, ref, useTemplateRef, watch } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { formatBytes } from "@/lib/format";
 import type { PdfLayersResult, PdfOcgLayer, PdfRevisionLayer, RevisionLayerKind } from "../api";
 
@@ -26,20 +26,69 @@ const emit = defineEmits<{
   "reset-ocg": [];
 }>();
 
-const expandedRevisions = ref<Set<number>>(new Set());
+const revisionSection = useTemplateRef<HTMLElement>("revisionSection");
+const selectedRevision = ref<number | null>(null);
 
 watch(
   () => props.layers?.sha256,
   () => {
-    expandedRevisions.value = new Set();
+    const revisions = props.layers?.revisions ?? [];
+    if (
+      props.activeRevision !== null &&
+      revisions.some((item) => item.revision === props.activeRevision)
+    ) {
+      selectedRevision.value = props.activeRevision;
+      return;
+    }
+    selectedRevision.value = revisions[0]?.revision ?? null;
+  },
+  { immediate: true },
+);
+
+watch(
+  () => props.activeRevision,
+  (revision) => {
+    if (revision !== null && props.layers?.revisions.some((item) => item.revision === revision)) {
+      selectedRevision.value = revision;
+    }
   },
 );
 
-function toggleDetails(revision: number) {
-  const next = new Set(expandedRevisions.value);
-  if (next.has(revision)) next.delete(revision);
-  else next.add(revision);
-  expandedRevisions.value = next;
+const selectedLayer = computed(() => {
+  const revisions = props.layers?.revisions ?? [];
+  return revisions.find((item) => item.revision === selectedRevision.value) ?? revisions[0] ?? null;
+});
+
+const selectedRevisionValue = computed(() =>
+  selectedLayer.value ? String(selectedLayer.value.revision) : "",
+);
+
+function handleSelectTab(value: unknown) {
+  const next = Number(value);
+  if (Number.isFinite(next)) {
+    selectedRevision.value = next;
+  }
+}
+
+watch(
+  selectedRevision,
+  (rev) => {
+    if (rev === null) return;
+    const target = revisionSection.value?.querySelector<HTMLElement>(
+      `[data-revision-tab="${rev}"]`,
+    );
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  },
+  { flush: "post" },
+);
+
+function handleStripWheel(event: WheelEvent) {
+  const el = event.currentTarget;
+  if (!(el instanceof HTMLElement)) return;
+  if (el.scrollWidth <= el.clientWidth) return;
+  if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+  el.scrollLeft += event.deltaY;
+  event.preventDefault();
 }
 
 const KIND_BADGE_TONE: Record<RevisionLayerKind, "ok" | "warn" | undefined> = {
@@ -49,6 +98,15 @@ const KIND_BADGE_TONE: Record<RevisionLayerKind, "ok" | "warn" | undefined> = {
   FORM_EDIT: "warn",
   CONTENT_UPDATE: "warn",
   INCREMENTAL_UPDATE: undefined,
+};
+
+const KIND_DOT_CLASS: Record<RevisionLayerKind, string> = {
+  ORIGINAL: "bg-muted-foreground/70",
+  SIGNATURE: "bg-emerald-600",
+  DSS_LTV: "bg-emerald-600",
+  FORM_EDIT: "bg-amber-600",
+  CONTENT_UPDATE: "bg-amber-600",
+  INCREMENTAL_UPDATE: "bg-muted-foreground/70",
 };
 
 const XREF_LABELS: Record<string, string> = {
@@ -95,10 +153,10 @@ function formatDateTime(value: string | null) {
 
     <div
       v-else-if="layers"
-      class="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
+      class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
     >
       <div
-        class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-foreground/[0.08] bg-background px-3 py-2.5 text-[12px]"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-foreground/[0.08] bg-background px-3 py-2 text-[12px]"
       >
         <div class="flex items-center gap-1.5 font-medium text-foreground">
           <Layers class="size-3.5 text-primary" />
@@ -122,59 +180,129 @@ function formatDateTime(value: string | null) {
         </div>
       </div>
 
-      <section class="grid gap-2" aria-label="增量修订层">
-        <h3 class="text-[12px] font-semibold tracking-[-0.01em] text-foreground">
+      <section
+        ref="revisionSection"
+        class="flex min-w-0 flex-[1_0_auto] flex-col gap-2"
+        aria-label="增量修订层"
+      >
+        <h3 class="shrink-0 text-[12px] font-semibold tracking-[-0.01em] text-foreground">
           增量修订层（按保存/签章顺序）
         </h3>
 
-        <ol class="grid gap-2">
-          <li
-            v-for="layer in layers.revisions"
-            :key="layer.revision"
-            class="grid gap-2 rounded-md border p-3 text-[12px] transition-colors"
+        <TabsRoot
+          v-if="selectedLayer"
+          :model-value="selectedRevisionValue"
+          class="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
+          @update:model-value="handleSelectTab"
+        >
+          <TabsList
+            aria-label="增量修订层列表"
+            class="flex shrink-0 snap-x snap-proximity items-stretch gap-1.5 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin]"
+            @wheel="handleStripWheel"
+          >
+            <TabsTrigger
+              v-for="layer in layers.revisions"
+              :key="layer.revision"
+              :value="String(layer.revision)"
+              :data-revision-tab="layer.revision"
+              class="relative flex shrink-0 snap-start flex-col items-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring data-[state=inactive]:border-foreground/[0.08] data-[state=inactive]:bg-background data-[state=inactive]:text-muted-foreground data-[state=inactive]:hover:border-foreground/20 data-[state=inactive]:hover:text-foreground data-[state=active]:border-primary/50 data-[state=active]:bg-primary/[0.06] data-[state=active]:text-foreground after:pointer-events-none after:absolute after:inset-x-2 after:bottom-0 after:border-b-2 after:border-transparent data-[state=active]:after:border-primary"
+            >
+              <div class="flex w-full items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold">
+                  <span
+                    class="size-1.5 shrink-0 rounded-full"
+                    :class="KIND_DOT_CLASS[layer.kind]"
+                    aria-hidden="true"
+                  />
+                  L{{ layer.revision }}
+                </span>
+                <Eye
+                  v-if="activeRevision === layer.revision"
+                  class="size-3 shrink-0 text-primary"
+                  aria-label="当前拆分预览中"
+                />
+              </div>
+              <span class="whitespace-nowrap text-[11px] font-medium leading-tight">
+                {{ layer.label }}
+              </span>
+              <span class="font-mono text-[10px] tabular-nums leading-tight text-muted-foreground">
+                +{{ formatBytes(layer.deltaBytes) }}
+              </span>
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent
+            :value="selectedRevisionValue"
+            class="flex min-h-0 min-w-0 flex-1 flex-col gap-2 rounded-md border p-3 text-[12px] outline-none transition-colors"
             :class="
-              activeRevision === layer.revision
+              activeRevision === selectedLayer.revision
                 ? 'border-primary/50 bg-primary/[0.05]'
                 : 'border-foreground/[0.08] bg-background'
             "
           >
-            <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="font-mono text-[11px] font-semibold text-muted-foreground">
-                  L{{ layer.revision }}
+                  L{{ selectedLayer.revision }}
                 </span>
-                <StatusBadge :tone="KIND_BADGE_TONE[layer.kind]">
-                  {{ layer.label }}
+                <StatusBadge :tone="KIND_BADGE_TONE[selectedLayer.kind]">
+                  {{ selectedLayer.label }}
                 </StatusBadge>
               </div>
-              <span class="font-mono text-[10px] tabular-nums text-muted-foreground">
-                +{{ formatBytes(layer.deltaBytes) }} / {{ formatBytes(layer.cumulativeBytes) }}
-              </span>
+              <div v-if="selectedLayer.extractable" class="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="xs"
+                  :variant="activeRevision === selectedLayer.revision ? 'default' : 'outline'"
+                  @click="
+                    emit(
+                      'select-revision',
+                      activeRevision === selectedLayer.revision ? null : selectedLayer.revision,
+                    )
+                  "
+                >
+                  <Eye class="size-3" />
+                  {{ activeRevision === selectedLayer.revision ? "退出预览" : "拆分预览此层" }}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  @click="emit('download-revision', selectedLayer)"
+                >
+                  <Download class="size-3" />
+                  下载此层
+                </Button>
+              </div>
             </div>
 
-            <p class="text-[11px] leading-relaxed text-muted-foreground">
-              {{ layer.summary }}
+            <p class="shrink-0 text-[11px] leading-relaxed text-muted-foreground">
+              {{ selectedLayer.summary }}
             </p>
 
             <div
-              class="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px] tabular-nums text-muted-foreground"
+              class="flex shrink-0 flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px] tabular-nums text-muted-foreground"
             >
-              <span>{{ layer.pageCount }} 页</span>
-              <span v-if="layer.pdfVersion">PDF {{ layer.pdfVersion }}</span>
-              <span v-if="layer.xrefType">
-                {{ XREF_LABELS[layer.xrefType] ?? layer.xrefType }}
+              <span>
+                +{{ formatBytes(selectedLayer.deltaBytes) }} /
+                {{ formatBytes(selectedLayer.cumulativeBytes) }}
+              </span>
+              <span>{{ selectedLayer.pageCount }} 页</span>
+              <span v-if="selectedLayer.pdfVersion">PDF {{ selectedLayer.pdfVersion }}</span>
+              <span v-if="selectedLayer.xrefType">
+                {{ XREF_LABELS[selectedLayer.xrefType] ?? selectedLayer.xrefType }}
               </span>
               <span
-                >偏移 {{ layer.byteStart.toLocaleString() }}..{{
-                  layer.byteEnd.toLocaleString()
+                >偏移 {{ selectedLayer.byteStart.toLocaleString() }}..{{
+                  selectedLayer.byteEnd.toLocaleString()
                 }}</span
               >
-              <span>变更对象 {{ layer.changedObjectCount }}</span>
+              <span>变更对象 {{ selectedLayer.changedObjectCount }}</span>
             </div>
 
-            <ul v-if="layer.addedSignatures.length > 0" class="grid gap-1">
+            <ul v-if="selectedLayer.addedSignatures.length > 0" class="grid shrink-0 gap-1">
               <li
-                v-for="(sig, sIdx) in layer.addedSignatures"
+                v-for="(sig, sIdx) in selectedLayer.addedSignatures"
                 :key="`${sig.fieldName}-${sIdx}`"
                 class="flex flex-wrap items-center justify-between gap-1 rounded-sm border border-emerald-600/20 bg-emerald-50/70 px-2 py-1 text-[11px] text-emerald-900 dark:border-emerald-400/25 dark:bg-emerald-500/10 dark:text-emerald-200"
               >
@@ -188,80 +316,46 @@ function formatDateTime(value: string | null) {
               </li>
             </ul>
 
-            <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <Button
-                v-if="layer.extractable"
-                type="button"
-                size="xs"
-                :variant="activeRevision === layer.revision ? 'default' : 'outline'"
-                @click="
-                  emit('select-revision', activeRevision === layer.revision ? null : layer.revision)
-                "
-              >
-                <Eye class="size-3" />
-                {{ activeRevision === layer.revision ? "退出预览" : "拆分预览此层" }}
-              </Button>
-              <Button
-                v-if="layer.extractable"
-                type="button"
-                variant="outline"
-                size="xs"
-                @click="emit('download-revision', layer)"
-              >
-                <Download class="size-3" />
-                下载此层
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                @click="toggleDetails(layer.revision)"
-              >
-                <ChevronDown
-                  class="size-3 transition-transform duration-200 motion-reduce:transition-none"
-                  :class="{ 'rotate-180': expandedRevisions.has(layer.revision) }"
-                />
-                {{ expandedRevisions.has(layer.revision) ? "收起增量详情" : "查看增量详情" }}
-              </Button>
+            <div
+              v-if="selectedLayer.changedObjects.length > 0"
+              class="grid shrink-0 gap-1 border-t border-foreground/[0.07] pt-2"
+            >
+              <span class="text-[11px] font-medium text-foreground">
+                本层新增/覆盖对象（前 {{ selectedLayer.changedObjects.length }} /
+                {{ selectedLayer.changedObjectCount }} 个）
+              </span>
+              <div class="flex max-h-20 flex-wrap gap-1 overflow-y-auto pr-0.5">
+                <span
+                  v-for="obj in selectedLayer.changedObjects"
+                  :key="obj.objRef"
+                  class="rounded-[4px] border border-foreground/[0.08] bg-card px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                >
+                  {{ obj.objRef }} ({{ obj.kind }})
+                </span>
+              </div>
             </div>
 
-            <Collapsible :open="expandedRevisions.has(layer.revision)">
-              <CollapsibleContent>
-                <div class="mt-1 grid gap-2 border-t border-foreground/[0.07] pt-2">
-                  <div v-if="layer.changedObjects.length > 0" class="grid gap-1">
-                    <span class="text-[11px] font-medium text-foreground">
-                      本层新增/覆盖对象（前 {{ layer.changedObjects.length }} /
-                      {{ layer.changedObjectCount }} 个）
-                    </span>
-                    <div class="flex flex-wrap gap-1">
-                      <span
-                        v-for="obj in layer.changedObjects"
-                        :key="obj.objRef"
-                        class="rounded-[4px] border border-foreground/[0.08] bg-card px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-                      >
-                        {{ obj.objRef }} ({{ obj.kind }})
-                      </span>
-                    </div>
-                  </div>
-
-                  <div v-if="layer.deltaPreview" class="flex h-56 min-w-0 flex-col gap-2">
-                    <CodePreview
-                      v-if="active && expandedRevisions.has(layer.revision)"
-                      :text="layer.deltaPreview"
-                      :title="`L${layer.revision} 增量原始片段`"
-                      language="plaintext"
-                    />
-                  </div>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          </li>
-        </ol>
+            <div
+              v-if="selectedLayer.deltaPreview"
+              class="flex min-h-52 min-w-0 flex-1 flex-col gap-1.5"
+              :class="{
+                'border-t border-foreground/[0.07] pt-2': selectedLayer.changedObjects.length === 0,
+              }"
+            >
+              <CodePreview
+                v-if="active"
+                :text="selectedLayer.deltaPreview"
+                :title="`L${selectedLayer.revision} 增量原始片段`"
+                language="plaintext"
+              />
+            </div>
+          </TabsContent>
+        </TabsRoot>
       </section>
 
       <section
         v-if="layers.ocgLayers.length > 0"
-        class="grid gap-2 border-t border-foreground/[0.08] pt-3"
+        class="grid shrink-0 gap-2 border-t border-foreground/[0.08] pt-3"
         aria-label="OCG 可选内容图层"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -280,7 +374,7 @@ function formatDateTime(value: string | null) {
           </Button>
         </div>
 
-        <ul class="grid gap-1.5">
+        <ul class="grid max-h-36 gap-1.5 overflow-y-auto pr-0.5">
           <li
             v-for="ocg in layers.ocgLayers"
             :key="ocg.id"
