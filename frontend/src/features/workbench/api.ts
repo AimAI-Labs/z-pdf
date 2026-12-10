@@ -391,3 +391,10 @@ export async function verifyPdf(
   });
   return readJsonResult<VerifyResult>(response);
 }
+
+export async function openCacheDir(signal?: AbortSignal): Promise<{ opened: boolean }> {
+  return api<{ opened: boolean }>("/system/cache-dir/open", {
+    method: "POST",
+    signal,
+  });
+}

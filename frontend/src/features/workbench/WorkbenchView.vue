@@ -21,6 +21,7 @@ import {
   editPdf,
   editPdfText,
   errorText,
+  openCacheDir,
   RequestError,
   type BinaryPdfResult,
   type FieldValue,
@@ -250,6 +251,17 @@ function handleOpenRecent(sha256: string) {
 function handleCloseCurrentPdf() {
   recentOpen.value = false;
   closeCurrentPdf();
+}
+
+async function handleOpenCacheDir() {
+  try {
+    await openCacheDir(lifetime.signal);
+    toast.success("已在资源管理器中打开缓存目录。");
+  } catch (failure) {
+    if (!lifetime.signal.aborted) {
+      toast.error(errorText(failure));
+    }
+  }
 }
 
 function requestOpenFile(file: File) {
@@ -564,6 +576,7 @@ onBeforeUnmount(() => {
       :recent-open="recentOpen"
       :recent-shortcut-label="recentShortcutLabel"
       @toggle-base64="setBase64Open(!base64Open)"
+      @open-cache-dir="handleOpenCacheDir"
       @pick-file="triggerFilePick"
       @inspect="inspectCurrentSnapshot"
       @restore="restoreOriginal"

@@ -38,6 +38,9 @@ const messages: Record<string, string> = {
   NO_UNSIGNED_SIGNATURE_FIELD: "当前 PDF 中没有可用的未签名签名域。",
   INVALID_SEAL_IMAGE: "印章图片格式无效或超过 2 MiB 上限，仅支持 PNG/JPEG。",
   MOCK_STAMP_FAILED: "模拟盖章处理失败，请重试。",
+  UNSUPPORTED_OS: "当前仅支持在 Windows 本地环境打开缓存目录。",
+  LOCAL_ACCESS_ONLY: "打开缓存目录仅限本机回环请求访问。",
+  CACHE_DISABLED: "当前环境未开启服务端磁盘缓存。",
 };
 
 export function problemText(code: string): string {

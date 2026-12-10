@@ -7,6 +7,7 @@ export interface Health {
     acceptsPlacement: boolean;
     cacheEnabled?: boolean;
     cacheTtlSeconds?: number;
+    canOpenCacheDir?: boolean;
   };
 }
 

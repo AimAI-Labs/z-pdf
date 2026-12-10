@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   Download,
   FileSearch,
+  FolderOpen,
   LayoutGrid,
   RotateCcw,
   Upload,
@@ -32,6 +33,7 @@ defineProps<{
 
 const emit = defineEmits<{
   "toggle-base64": [];
+  "open-cache-dir": [];
   "pick-file": [];
   inspect: [];
   restore: [];
@@ -81,6 +83,17 @@ const emit = defineEmits<{
 
     <template #right>
       <StatusBadge v-if="health && !health.features.writeEnabled" tone="warn">只读模式</StatusBadge>
+      <Button
+        v-if="health?.features.canOpenCacheDir"
+        type="button"
+        variant="outline"
+        size="sm"
+        title="在 Windows 资源管理器中打开本地 PDF 缓存目录"
+        @click="emit('open-cache-dir')"
+      >
+        <FolderOpen class="size-3.5" />
+        缓存目录
+      </Button>
       <Button as-child variant="outline" size="sm">
         <RouterLink :to="{ name: 'composer' }">
           <LayoutGrid class="size-3.5" />
@@ -174,8 +187,20 @@ const emit = defineEmits<{
         ZPDF 工作台
       </span>
     </template>
-    <template v-if="recentPdfs.length > 0" #right>
+    <template v-if="recentPdfs.length > 0 || health?.features.canOpenCacheDir" #right>
+      <Button
+        v-if="health?.features.canOpenCacheDir"
+        type="button"
+        variant="outline"
+        size="sm"
+        title="在 Windows 资源管理器中打开本地 PDF 缓存目录"
+        @click="emit('open-cache-dir')"
+      >
+        <FolderOpen class="size-3.5" />
+        缓存目录
+      </Button>
       <RecentPdfQuickOpen
+        v-if="recentPdfs.length > 0"
         :recent-pdfs="recentPdfs"
         :disabled="busy || inspecting"
         :open="recentOpen"
