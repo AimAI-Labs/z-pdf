@@ -1,8 +1,10 @@
-import { computed, ref, shallowRef, type Ref } from "vue";
+import { computed, shallowRef, type Ref } from "vue";
 import { toast } from "@/components/ui/toast";
 import { triggerPdfDownload } from "@/lib/download";
 import {
+  inspectPdf,
   inspectPdfLayers,
+  type InspectResult,
   type PdfLayersResult,
   type PdfOcgLayer,
   type PdfRevisionLayer,
@@ -15,8 +17,10 @@ export interface UsePdfLayersOptions {
 }
 
 export function usePdfLayers(options: UsePdfLayersOptions) {
-  const activeRevision = ref<number | null>(null);
-  const ocgVisibility = shallowRef<Map<string, boolean>>(new Map());
+  const selection = shallowRef<{ layer: PdfRevisionLayer; snapshot: PdfSnapshot }>();
+  const documentOcgVisibility = shallowRef(new Map<string, boolean>());
+  const revisionOcgVisibility = shallowRef(new Map<string, boolean>());
+  let revisionSequence = 0;
 
   const {
     data: currentLayers,
@@ -37,46 +41,82 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
     },
   );
 
-  const activeRevisionLayer = computed<PdfRevisionLayer | undefined>(() => {
-    if (activeRevision.value === null) return undefined;
-    return currentLayers.value?.revisions.find((item) => item.revision === activeRevision.value);
+  const activeRevisionLayer = computed(() => selection.value?.layer);
+  const activeRevision = computed(() => activeRevisionLayer.value?.revision ?? null);
+  const revisionTarget = computed(() => selection.value?.snapshot);
+  const revisionInspection = useSnapshotResource<InspectResult, PdfSnapshot>(
+    revisionTarget,
+    (snapshot, signal) =>
+      inspectPdf(snapshot.bytes, snapshot.filename, signal, undefined, { recordRecent: false }),
+  );
+  const revisionSnapshot = computed<PdfSnapshot | undefined>(() => {
+    const target = revisionTarget.value;
+    if (!target) return undefined;
+    const inspected = revisionInspection.data.value;
+    return {
+      ...target,
+      inspected,
+      cacheKey: inspected?.cached ? inspected.sha256 : undefined,
+    };
   });
-
-  const previewBytes = computed<Uint8Array | undefined>(() => {
-    const snap = options.currentSnapshot.value;
-    if (!snap) return undefined;
-    const layer = activeRevisionLayer.value;
-    if (!layer) return snap.bytes;
-    return snap.bytes.slice(0, layer.byteEnd);
-  });
-
-  const previewSnapshotKey = computed<string>(() => {
-    const snap = options.currentSnapshot.value;
-    if (!snap) return "";
-    const layer = activeRevisionLayer.value;
-    return layer ? `${snap.key}:rev:${layer.revision}` : snap.key;
-  });
+  const revisionLayers = useSnapshotResource<PdfLayersResult, PdfSnapshot>(
+    revisionSnapshot,
+    (snapshot, signal) =>
+      inspectPdfLayers(snapshot.bytes, snapshot.filename, signal, snapshot.cacheKey),
+  );
+  const ocgLayers = computed(
+    () => (selection.value ? revisionLayers.data.value : currentLayers.value)?.ocgLayers ?? [],
+  );
+  const ocgVisibility = computed(() =>
+    selection.value ? revisionOcgVisibility.value : documentOcgVisibility.value,
+  );
 
   function resetLayersState(): void {
-    activeRevision.value = null;
-    ocgVisibility.value = new Map();
+    selectRevision(null);
+    resetOcgLayers();
     resetLayersResource();
   }
 
   function selectRevision(revision: number | null): void {
-    if (revision === activeRevision.value) {
-      activeRevision.value = null;
+    if (revision === null) {
+      selection.value = undefined;
+      revisionInspection.reset();
+      revisionLayers.reset();
       return;
     }
-    activeRevision.value = revision;
+    const source = options.currentSnapshot.value;
+    const layer = currentLayers.value?.revisions.find((item) => item.revision === revision);
+    if (!source || !layer?.extractable || revision === activeRevision.value) return;
+
+    const snapshot: PdfSnapshot = {
+      key: `${source.key}:rev:${++revisionSequence}`,
+      filename: revisionFilename(source, layer),
+      bytes: source.bytes.subarray(0, layer.byteEnd),
+      pageCount: layer.pageCount,
+      kind: "REVISION",
+    };
+    selection.value = { layer, snapshot };
+    resetOcgLayers();
+    revisionInspection.reset();
+    revisionLayers.reset();
+    void revisionInspection.load(snapshot);
+  }
+
+  function handleRevisionPreviewLoaded(key: string, pageCount: number, dynamicXfa: boolean): void {
+    const current = selection.value;
+    if (!current || current.snapshot.key !== key) return;
+    selection.value = { ...current, snapshot: { ...current.snapshot, pageCount, dynamicXfa } };
+  }
+
+  function revisionFilename(source: PdfSnapshot, layer: PdfRevisionLayer): string {
+    const base = source.filename.replace(/\.pdf$/i, "") || "document";
+    return `${base}-rev${layer.revision}-${layer.kind.toLowerCase()}.pdf`;
   }
 
   function downloadRevision(layer: PdfRevisionLayer): void {
     const snap = options.currentSnapshot.value;
     if (!snap || !layer.extractable) return;
-    const base = snap.filename.replace(/\.pdf$/i, "") || "document";
-    const slice = snap.bytes.slice(0, layer.byteEnd);
-    triggerPdfDownload(slice, `${base}-rev${layer.revision}-${layer.kind.toLowerCase()}.pdf`);
+    triggerPdfDownload(snap.bytes.subarray(0, layer.byteEnd), revisionFilename(snap, layer));
   }
 
   function isOcgVisible(layer: PdfOcgLayer): boolean {
@@ -93,11 +133,11 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
     const nextVisible = !isOcgVisible(layer);
     next.set(layer.id, nextVisible);
     next.set(`name:${layer.name}`, nextVisible);
-    ocgVisibility.value = next;
+    (selection.value ? revisionOcgVisibility : documentOcgVisibility).value = next;
   }
 
   function soloOcgLayer(target: PdfOcgLayer): void {
-    const layers = currentLayers.value?.ocgLayers ?? [];
+    const layers = ocgLayers.value;
     if (layers.length === 0) return;
     const next = new Map<string, boolean>();
     for (const layer of layers) {
@@ -105,11 +145,11 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
       next.set(layer.id, visible);
       next.set(`name:${layer.name}`, visible);
     }
-    ocgVisibility.value = next;
+    (selection.value ? revisionOcgVisibility : documentOcgVisibility).value = next;
   }
 
   function resetOcgLayers(): void {
-    ocgVisibility.value = new Map();
+    (selection.value ? revisionOcgVisibility : documentOcgVisibility).value = new Map();
   }
 
   return {
@@ -118,8 +158,13 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
     layersError,
     activeRevision,
     activeRevisionLayer,
-    previewBytes,
-    previewSnapshotKey,
+    revisionSnapshot,
+    revisionInspectLoading: revisionInspection.loading,
+    revisionInspectError: revisionInspection.error,
+    retryRevisionInspect: revisionInspection.retry,
+    revisionLayers,
+    handleRevisionPreviewLoaded,
+    ocgLayers,
     ocgVisibility,
     loadLayers,
     retryLayers,

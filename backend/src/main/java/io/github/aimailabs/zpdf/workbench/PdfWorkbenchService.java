@@ -74,7 +74,7 @@ public class PdfWorkbenchService {
         this.properties = properties;
     }
 
-    public InspectView inspect(PdfInput input, UUID traceId) throws IOException {
+    public InspectView inspect(PdfInput input, UUID traceId, boolean recordRecent) throws IOException {
         long started = System.nanoTime();
         try (var lease = acquireSource(input)) {
             var captured = lease.captured();
@@ -101,7 +101,7 @@ public class PdfWorkbenchService {
                     .toList();
             String name = displayName(input.filename());
             boolean cached = lease.cacheIfUploaded(cacheStore);
-            if (cached) {
+            if (cached && recordRecent) {
                 cacheStore.saveMetadata(new PdfCacheStore.CachedMetadata(
                         captured.sha256(),
                         name,

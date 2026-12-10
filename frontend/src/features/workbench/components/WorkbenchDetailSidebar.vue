@@ -5,6 +5,7 @@ import {
   FileSearch,
   Layers,
   PenLine,
+  RefreshCw,
   SlidersHorizontal,
   Stamp,
   X,
@@ -44,6 +45,8 @@ import XfaInspector from "../xfa/XfaInspector.vue";
 
 const props = defineProps<{
   snapshot: PdfSnapshot;
+  documentSnapshot: PdfSnapshot;
+  revisionInspectError: string;
   health?: Health;
   tab: string;
   textEditOpen: boolean;
@@ -87,6 +90,8 @@ const props = defineProps<{
   layersLoading: boolean;
   layersError: string;
   activeRevision: number | null;
+  ocgLayers: readonly PdfOcgLayer[];
+  ocgError: string;
   ocgVisibility: ReadonlyMap<string, boolean>;
   // 文本编辑
   textEditing: TextEditing;
@@ -133,6 +138,7 @@ const emit = defineEmits<{
   "layers-toggle-ocg": [layer: PdfOcgLayer];
   "layers-solo-ocg": [layer: PdfOcgLayer];
   "layers-reset-ocg": [];
+  "layers-retry-ocg": [];
   // 文本编辑
   "text-edit-apply": [];
   "text-edit-clear": [];
@@ -140,11 +146,15 @@ const emit = defineEmits<{
 }>();
 
 const fieldEditor = useTemplateRef<InstanceType<typeof FieldEditor>>("fieldEditor");
+const revisionPreview = computed(() => props.snapshot.kind === "REVISION");
+const emptyBindings = new Map<string, XfaBindingChange>();
+const emptyErrors = new Map<string, string>();
 
 const layersTabTitle = computed(() => {
   const layers = props.currentLayers;
   if (!layers) return "PDF 分层与增量修订";
-  const ocgPart = layers.ocgLayers.length > 0 ? ` · ${layers.ocgLayers.length} 个 OCG 图层` : "";
+  const count = props.ocgLayers.length;
+  const ocgPart = count > 0 ? ` · ${count} 个 OCG 图层` : "";
   return `共 ${layers.revisionCount} 个修订层 · 总计 ${formatBytes(layers.totalBytes)}${ocgPart}`;
 });
 
@@ -180,7 +190,7 @@ defineExpose({ focusField });
       />
     </div>
 
-    <template v-if="snapshot.inspected">
+    <template v-if="documentSnapshot.inspected">
       <div v-if="textEditOpen" class="flex min-h-0 min-w-0 flex-1 flex-col">
         <div
           class="flex shrink-0 items-center justify-between gap-2 border-b border-foreground/[0.06] bg-card px-3.5 py-2.5"
@@ -198,11 +208,11 @@ defineExpose({ focusField });
           <TextEditPanel
             :editing="textEditing"
             :page="page"
-            :page-count="snapshot.inspected.pageCount"
+            :page-count="documentSnapshot.inspected.pageCount"
             :busy="busy"
             :inspecting="inspecting"
             :write-enabled="health?.features.writeEnabled === true"
-            :has-signature="snapshot.inspected.hasSignature === true"
+            :has-signature="documentSnapshot.inspected.hasSignature === true"
             @apply="emit('text-edit-apply')"
             @clear="emit('text-edit-clear')"
             @goto-page="emit('update:page', $event)"
@@ -244,9 +254,26 @@ defineExpose({ focusField });
             </TabsTrigger>
           </TabsList>
         </div>
-        <TabsContent value="fields" class="detail-panel p-4">
+        <TabsContent
+          v-if="!snapshot.inspected && tab !== 'layers'"
+          :value="tab"
+          class="detail-panel p-4"
+        >
+          <div v-if="revisionInspectError" class="space-y-2" role="alert">
+            <InfoNotice tone="warn" title="修订层解析失败" :description="revisionInspectError" />
+            <Button type="button" variant="outline" size="xs" @click="emit('inspect')">
+              <RefreshCw class="size-3" />
+              重试解析
+            </Button>
+          </div>
+          <p v-else class="py-6 text-center text-[12px] text-muted-foreground" role="status">
+            正在解析当前修订层…
+          </p>
+        </TabsContent>
+        <TabsContent v-if="snapshot.inspected" value="fields" class="detail-panel p-4">
           <XfaInspector
             v-if="isXfaDocument"
+            :key="snapshot.key"
             :xfa="currentXfa"
             :loading="xfaLoading"
             :error="xfaError"
@@ -256,7 +283,7 @@ defineExpose({ focusField });
             :can-edit-template="canEditXfaTemplate"
             :edit-disabled-reason="xfaEditDisabledReason"
             :busy="busy || inspecting"
-            :binding-draft="xfaBindingDraft"
+            :binding-draft="revisionPreview ? emptyBindings : xfaBindingDraft"
             :selected-template-node-path="selectedTemplateNodePath"
             :locating-path="locatingXfaPath"
             :located-field="locatedXfa"
@@ -274,14 +301,15 @@ defineExpose({ focusField });
             :view="snapshot.inspected"
             :draft="draft"
             :active="activeField"
-            :errors="fieldErrors"
+            :errors="revisionPreview ? emptyErrors : fieldErrors"
             :busy="busy || inspecting"
+            :read-only="revisionPreview"
             @change="(name, value) => emit('field-change', name, value)"
             @locate="(name, targetPage) => emit('field-locate', name, targetPage)"
             @save="emit('field-save')"
           />
         </TabsContent>
-        <TabsContent value="signing" class="detail-panel-flex p-4">
+        <TabsContent v-if="snapshot.inspected" value="signing" class="detail-panel-flex p-4">
           <SigningPanel
             :snapshot-key="snapshot.key"
             :cache-key="snapshot.cacheKey"
@@ -290,11 +318,11 @@ defineExpose({ focusField });
             :inspected="snapshot.inspected"
             :signed-by-workbench="snapshot.kind === 'SIGNED'"
             :mock-stamped-by-workbench="snapshot.kind === 'MOCK_STAMPED'"
-            :enabled="health?.features.signingEnabled === true"
-            :write-enabled="health?.features.writeEnabled === true"
+            :enabled="!revisionPreview && health?.features.signingEnabled === true"
+            :write-enabled="!revisionPreview && health?.features.writeEnabled === true"
             :can-mock-stamp="canMockStamp"
             :blocked="busy || inspecting"
-            :unsaved="dirty"
+            :unsaved="!revisionPreview && dirty"
             :placement="signaturePlacement"
             @submitting="emit('update:busy', $event)"
             @signed="emit('signed', $event)"
@@ -304,13 +332,16 @@ defineExpose({ focusField });
         </TabsContent>
         <TabsContent value="layers" class="detail-panel-flex p-4">
           <LayersInspector
-            :key="snapshot.key"
+            :key="documentSnapshot.key"
             :layers="currentLayers"
-            :bytes="snapshot.bytes"
+            :bytes="documentSnapshot.bytes"
             :loading="layersLoading"
             :error="layersError"
             :active-revision="activeRevision"
             :ocg-visibility="ocgVisibility"
+            :ocg-layers="ocgLayers"
+            :ocg-error="ocgError"
+            :busy="busy || inspecting"
             :active="tab === 'layers' && !textEditOpen"
             @retry="emit('layers-retry')"
             @select-revision="emit('layers-select-revision', $event)"
@@ -318,9 +349,11 @@ defineExpose({ focusField });
             @toggle-ocg="emit('layers-toggle-ocg', $event)"
             @solo-ocg="emit('layers-solo-ocg', $event)"
             @reset-ocg="emit('layers-reset-ocg')"
+            @retry-ocg="emit('layers-retry-ocg')"
           />
         </TabsContent>
         <TabsContent
+          v-if="snapshot.inspected"
           value="stream"
           class="min-h-0 flex-1 flex-col p-4 data-[state=active]:flex max-[960px]:h-[max(26rem,70dvh)] max-[960px]:flex-none"
         >
@@ -332,6 +365,7 @@ defineExpose({ focusField });
           />
           <StreamInspector
             v-else
+            :key="snapshot.key"
             :stream="currentStream"
             :loading="streamLoading"
             :error="streamError"

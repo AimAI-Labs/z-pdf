@@ -161,10 +161,10 @@ export async function inspectPdf(
   filename: string,
   signal?: AbortSignal,
   cacheKey?: string,
+  options: { recordRecent?: boolean } = {},
 ): Promise<InspectResult> {
-  const response = await requestWithPdf("/pdf/inspect", bytes, filename, cacheKey, undefined, {
-    signal,
-  });
+  const path = options.recordRecent === false ? "/pdf/inspect?recordRecent=false" : "/pdf/inspect";
+  const response = await requestWithPdf(path, bytes, filename, cacheKey, undefined, { signal });
   return readJsonResult<InspectResult>(response);
 }
 

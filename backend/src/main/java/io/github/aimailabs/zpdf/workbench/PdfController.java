@@ -90,10 +90,11 @@ public class PdfController {
             @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "cacheKey", required = false) String cacheKey,
             @RequestParam(value = "filename", required = false) String filename,
+            @RequestParam(value = "recordRecent", defaultValue = "true") boolean recordRecent,
             HttpServletRequest request,
             HttpServletResponse response) throws IOException {
         return withResolvedInput(file, cacheKey, filename, input -> {
-            var view = service.inspect(input, ApiRequest.traceId(request));
+            var view = service.inspect(input, ApiRequest.traceId(request), recordRecent);
             response.setHeader("X-Pdf-Cache-Hit", Boolean.toString(view.cacheHit()));
             return view;
         });

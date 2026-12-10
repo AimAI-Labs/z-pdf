@@ -6,7 +6,6 @@ export interface SnapshotResourceTarget {
   filename: string;
   bytes: Uint8Array;
   cacheKey?: string;
-  inspected?: unknown;
 }
 
 export function useSnapshotResource<TData, TSnapshot extends SnapshotResourceTarget>(
@@ -43,7 +42,7 @@ export function useSnapshotResource<TData, TSnapshot extends SnapshotResourceTar
   }
 
   async function load(snapshot: TSnapshot, force = false): Promise<void> {
-    if (!snapshot.inspected) return;
+    if (currentSnapshot.value?.key !== snapshot.key) return;
     if (!force && cache.value?.snapshotKey === snapshot.key) return;
     if (!force && loading.value && activeRequestKey === snapshot.key) return;
 
@@ -73,7 +72,7 @@ export function useSnapshotResource<TData, TSnapshot extends SnapshotResourceTar
 
   function retry(): void {
     const snapshot = currentSnapshot.value;
-    if (snapshot?.inspected) {
+    if (snapshot) {
       void load(snapshot, true);
     }
   }

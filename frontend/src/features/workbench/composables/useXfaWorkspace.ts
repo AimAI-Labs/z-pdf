@@ -34,6 +34,7 @@ export interface XfaPreviewLocator {
 
 export interface UseXfaWorkspaceOptions {
   currentSnapshot: Ref<PdfSnapshot | undefined>;
+  readOnly: Ref<boolean>;
   inspected: Ref<InspectResult | undefined>;
   dynamicXfa: Ref<boolean>;
   isXfaDocument: Ref<boolean>;
@@ -92,6 +93,7 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
 
   const canEditXfaTemplate = computed(() =>
     Boolean(
+      !options.readOnly.value &&
       options.health.value?.features.writeEnabled &&
       options.inspected.value &&
       !options.inspected.value.hasSignature &&
@@ -100,6 +102,7 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
   );
 
   const xfaEditDisabledReason = computed(() => {
+    if (options.readOnly.value) return "修订层预览为只读。";
     if (!options.health.value?.features.writeEnabled) {
       return "当前环境已关闭写入，仅支持查看绑定与导出未修改的原模板。";
     }
@@ -112,13 +115,17 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
     return "";
   });
 
-  function resetXfaState(): void {
-    xfaBindingDraft.value.clear();
+  function resetXfaLocation(): void {
     selectedTemplateNodePath.value = null;
     xfaLocateToken += 1;
     locatingXfaPath.value = undefined;
     locatedXfa.value = undefined;
     resetXfaResource();
+  }
+
+  function resetXfaState(): void {
+    xfaBindingDraft.value.clear();
+    resetXfaLocation();
   }
 
   async function locateTarget(
@@ -259,12 +266,13 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
   }
 
   function updateXfaBinding(nodePath: string, change: XfaBindingChange | undefined): void {
+    if (options.readOnly.value) return;
     if (!change) xfaBindingDraft.value.delete(nodePath);
     else xfaBindingDraft.value.set(nodePath, change);
   }
 
   function resetXfaBindings(): void {
-    xfaBindingDraft.value.clear();
+    if (!options.readOnly.value) xfaBindingDraft.value.clear();
   }
 
   function templateExportFilename(original: string): string {
@@ -276,7 +284,7 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
     const snapshot = options.currentSnapshot.value;
     if (!snapshot || options.busy.value || options.inspecting.value) return;
 
-    if (xfaBindingDraft.value.size === 0) {
+    if (options.readOnly.value || xfaBindingDraft.value.size === 0) {
       if (exportAfter) {
         triggerPdfDownload(snapshot.bytes, templateExportFilename(snapshot.filename));
         toast.success("已导出当前 XFA PDF 模板。");
@@ -339,6 +347,7 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
     xfaEditDisabledReason,
     loadXfa,
     retryXfa,
+    resetXfaLocation,
     resetXfaState,
     locateXfa,
     locateTemplateField,

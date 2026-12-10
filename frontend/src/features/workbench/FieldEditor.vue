@@ -20,6 +20,7 @@ const props = defineProps<{
   active: string | null;
   errors: ReadonlyMap<string, string>;
   busy: boolean;
+  readOnly?: boolean;
 }>();
 const emit = defineEmits<{
   change: [name: string, value: FieldValue];
@@ -36,7 +37,9 @@ const reasons: Record<string, string> = {
 };
 
 const formRef = useTemplateRef<HTMLFormElement>("formRef");
-const canSave = computed(() => props.view.editable && props.draft.size > 0 && !props.busy);
+const canSave = computed(
+  () => !props.readOnly && props.view.editable && props.draft.size > 0 && !props.busy,
+);
 
 function uniqueWidgetPages(field: Field): number[] {
   return [...new Set(field.widgets.map((widget) => widget.pageIndex + 1))];
@@ -76,7 +79,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
 <template>
   <form ref="formRef" class="min-w-0 space-y-3" @submit.prevent="emit('save')">
     <div
-      v-if="draft.size || view.editable"
+      v-if="!readOnly && (draft.size || view.editable)"
       class="flex flex-wrap items-center justify-between gap-2 pb-1"
     >
       <Transition name="fade-soft">
@@ -101,7 +104,8 @@ function handleSelectChange(fullName: string, raw: unknown) {
       </Button>
     </div>
 
-    <InfoNotice v-if="view.reason" tone="neutral">
+    <InfoNotice v-if="readOnly && view.editable" tone="neutral">修订层预览为只读。</InfoNotice>
+    <InfoNotice v-else-if="view.reason" tone="neutral">
       {{ reasons[view.reason] ?? problemText(view.reason) }}
     </InfoNotice>
     <InfoNotice v-if="view.warnings.includes('UNSUPPORTED_FIELDS')" tone="warn">
@@ -125,7 +129,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
           >
             <label :for="`pdf-input-${index}`" class="break-words">{{ field.fullName }}</label>
             <span
-              v-if="field.readOnly"
+              v-if="readOnly || field.readOnly"
               class="shrink-0 rounded-full border border-foreground/[0.08] bg-background px-2 py-0.5 text-[11px] font-normal text-muted-foreground"
             >
               只读
@@ -144,7 +148,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
           </Transition>
 
           <output
-            v-if="field.readOnly"
+            v-if="readOnly || field.readOnly"
             :id="`pdf-input-${index}`"
             class="mt-2 block rounded-sm bg-background px-2.5 py-1.5 text-[13px] text-foreground break-words"
           >

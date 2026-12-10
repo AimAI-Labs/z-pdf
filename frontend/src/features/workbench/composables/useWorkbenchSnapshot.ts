@@ -14,7 +14,13 @@ import {
   type RecentPdf,
 } from "../api";
 
-export type SnapshotKind = "LOCAL_PREVIEW" | "ORIGINAL" | "EDITED" | "SIGNED" | "MOCK_STAMPED";
+export type SnapshotKind =
+  | "LOCAL_PREVIEW"
+  | "ORIGINAL"
+  | "EDITED"
+  | "SIGNED"
+  | "MOCK_STAMPED"
+  | "REVISION";
 
 export interface PdfSnapshot {
   key: string;
@@ -89,11 +95,6 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
   let snapshotSeq = 0;
   let inspectRequest: AbortController | undefined;
 
-  const inspected = computed(() => currentSnapshot.value?.inspected);
-  const dynamicXfa = computed(() => currentSnapshot.value?.dynamicXfa === true);
-  const isXfaDocument = computed(
-    () => inspected.value?.format === "XFA" || inspected.value?.format === "HYBRID_XFA",
-  );
   const canRestoreOriginal = computed(
     () =>
       Boolean(originalSnapshot.value) &&
@@ -196,9 +197,13 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       return;
     }
     if (currentSnapshot.value) {
-      options.askDiscard("放弃未应用的修改？", "切换最近解析的 PDF 后，当前字段草稿将被清空。", () => {
-        void performOpenRecentPdf(sha256);
-      });
+      options.askDiscard(
+        "放弃未应用的修改？",
+        "切换最近解析的 PDF 后，当前字段草稿将被清空。",
+        () => {
+          void performOpenRecentPdf(sha256);
+        },
+      );
       return;
     }
     void performOpenRecentPdf(sha256);
@@ -402,9 +407,6 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
   return {
     currentSnapshot,
     recentPdfs,
-    inspected,
-    dynamicXfa,
-    isXfaDocument,
     canRestoreOriginal,
     busy,
     inspecting,

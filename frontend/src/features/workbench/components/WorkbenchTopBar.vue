@@ -23,6 +23,7 @@ import RecentPdfQuickOpen from "./RecentPdfQuickOpen.vue";
 
 defineProps<{
   snapshot?: PdfSnapshot;
+  currentSha256?: string;
   health?: Health;
   base64Open: boolean;
   textEditOpen: boolean;
@@ -57,7 +58,10 @@ const emit = defineEmits<{
       >
         <ScrollingText :text="snapshot.filename" />
       </h2>
-      <StatusBadge v-if="snapshot.kind === 'SIGNED'" class="shrink-0" tone="ok">已验签</StatusBadge>
+      <StatusBadge v-if="snapshot.kind === 'REVISION'" class="shrink-0">修订层预览</StatusBadge>
+      <StatusBadge v-else-if="snapshot.kind === 'SIGNED'" class="shrink-0" tone="ok"
+        >已验签</StatusBadge
+      >
       <StatusBadge v-else-if="snapshot.kind === 'MOCK_STAMPED'" class="shrink-0" tone="ok">
         已模拟盖章
       </StatusBadge>
@@ -134,7 +138,7 @@ const emit = defineEmits<{
       <RecentPdfQuickOpen
         v-if="recentPdfs.length > 0"
         :recent-pdfs="recentPdfs"
-        :current-sha256="snapshot.inspected?.sha256"
+        :current-sha256="currentSha256"
         :disabled="busy || inspecting"
         :open="recentOpen"
         :shortcut-label="recentShortcutLabel"
@@ -154,7 +158,7 @@ const emit = defineEmits<{
         <Upload aria-hidden="true" />
       </Button>
       <Button
-        v-if="!snapshot.inspected"
+        v-if="!snapshot.inspected && snapshot.kind !== 'REVISION'"
         type="button"
         variant="secondary"
         size="icon"

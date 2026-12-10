@@ -16,7 +16,10 @@ const props = defineProps<{
   loading: boolean;
   error: string;
   activeRevision: number | null;
+  ocgLayers: readonly PdfOcgLayer[];
+  ocgError: string;
   ocgVisibility: ReadonlyMap<string, boolean>;
+  busy: boolean;
   active: boolean;
 }>();
 
@@ -27,6 +30,7 @@ const emit = defineEmits<{
   "toggle-ocg": [layer: PdfOcgLayer];
   "solo-ocg": [layer: PdfOcgLayer];
   "reset-ocg": [];
+  "retry-ocg": [];
 }>();
 
 const revisionSection = useTemplateRef<HTMLElement>("revisionSection");
@@ -213,6 +217,7 @@ function formatDateTime(value: string | null) {
             type="button"
             variant="secondary"
             size="xs"
+            :disabled="busy"
             @click="emit('select-revision', null)"
           >
             <RotateCcw class="size-3" />
@@ -288,6 +293,7 @@ function formatDateTime(value: string | null) {
                 <Button
                   type="button"
                   size="xs"
+                  :disabled="busy"
                   :variant="activeRevision === selectedLayer.revision ? 'default' : 'outline'"
                   @click="
                     emit(
@@ -460,8 +466,15 @@ function formatDateTime(value: string | null) {
         </TabsRoot>
       </section>
 
+      <div v-if="ocgError" class="space-y-2 text-[12px] text-destructive" role="alert">
+        <p>{{ ocgError }}</p>
+        <Button type="button" variant="outline" size="xs" @click="emit('retry-ocg')">
+          <RefreshCw class="size-3" />
+          重试解析 OCG 图层
+        </Button>
+      </div>
       <section
-        v-if="layers.ocgLayers.length > 0"
+        v-else-if="ocgLayers.length > 0"
         class="grid shrink-0 gap-2 border-t border-foreground/[0.08] pt-3"
         aria-label="OCG 可选内容图层"
       >
@@ -483,7 +496,7 @@ function formatDateTime(value: string | null) {
 
         <ul class="grid max-h-36 gap-1.5 overflow-y-auto pr-0.5">
           <li
-            v-for="ocg in layers.ocgLayers"
+            v-for="ocg in ocgLayers"
             :key="ocg.id"
             class="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-foreground/[0.08] bg-background px-2.5 py-2 text-[12px]"
           >
