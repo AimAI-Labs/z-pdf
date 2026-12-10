@@ -1,18 +1,21 @@
 $ErrorActionPreference = 'Stop'
 
 $backendDirectory = Join-Path $PSScriptRoot 'backend'
+$frontendDirectory = Join-Path $PSScriptRoot 'frontend'
+$frontendEntry = Join-Path $frontendDirectory 'node_modules/vite-plus/bin/vp'
 $devDirectory = Join-Path $PSScriptRoot 'dist/dev'
 $buildDirectory = Join-Path $devDirectory 'backend'
 $backendJar = Join-Path $buildDirectory 'zpdf-core.jar'
 $services = @(
     @{ Name = 'backend'; Port = 8080; Directory = $backendDirectory; Command = "java -jar `"$backendJar`" --server.port=8080" }
-    @{ Name = 'frontend'; Port = 5173; Directory = $PSScriptRoot; Command = 'pnpm dev:frontend --strictPort --clearScreen false' }
+    # Start the Vite Plus entry point directly to avoid cmd.exe asking about batch jobs on Ctrl+C.
+    @{ Name = 'frontend'; Port = 5173; Directory = $frontendDirectory; Command = "node `"$frontendEntry`" dev --strictPort --clearScreen false" }
 )
 $ports = $services.Port
 $backendPath = [regex]::Escape($backendDirectory.Replace('\', '/'))
 $backendClasses = $backendPath + '/target/classes(?:[;"/\s]|$)'
 $backendJarPath = [regex]::Escape($backendJar.Replace('\', '/'))
-$frontendModules = [regex]::Escape((Join-Path $PSScriptRoot 'frontend/node_modules').Replace('\', '/')) + '/'
+$frontendModules = [regex]::Escape((Join-Path $frontendDirectory 'node_modules').Replace('\', '/')) + '/'
 
 function Get-DevListeners {
     Get-NetTCPConnection -State Listen | Where-Object LocalPort -In $ports
@@ -114,16 +117,23 @@ try {
         Start-Sleep -Milliseconds 500
     } while ($true)
 
+    $lock.Dispose()
     foreach ($service in $services) {
         Write-Host "$($service.Name) http://127.0.0.1:$($service.Port)"
     }
-} catch {
-    foreach ($process in $started) {
-        if (!$process.HasExited) {
-            & taskkill.exe /PID $process.Id /T /F | Out-Null
-        }
+    Write-Host 'Press Ctrl+C to stop both services.'
+    while (!($started | Where-Object HasExited)) {
+        Start-Sleep -Milliseconds 500
     }
-    throw
+    Write-Host 'A development process exited. Stopping both services.'
 } finally {
-    $lock.Dispose()
+    try {
+        foreach ($process in $started) {
+            if (!$process.WaitForExit(1000)) {
+                & taskkill.exe /PID $process.Id /T /F 2>$null | Out-Null
+            }
+        }
+    } finally {
+        $lock.Dispose()
+    }
 }
