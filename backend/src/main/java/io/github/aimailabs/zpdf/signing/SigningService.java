@@ -292,6 +292,61 @@ public class SigningService {
         TRUSTED, UNTRUSTED, EXPIRED, INVALID
     }
 
+    public record CertificateInfo(
+            String subjectName,
+            String subjectDn,
+            String issuerName,
+            String issuerDn,
+            String serialNumber,
+            int version,
+            Instant notBefore,
+            Instant notAfter,
+            String publicKeyAlgorithm,
+            Integer publicKeyBits,
+            String signatureAlgorithm,
+            String signatureAlgorithmOid,
+            String sha256Fingerprint,
+            List<String> keyUsage,
+            List<String> extendedKeyUsage,
+            boolean isCa,
+            boolean selfSigned) {
+        public CertificateInfo {
+            keyUsage = keyUsage == null ? List.of() : List.copyOf(keyUsage);
+            extendedKeyUsage = extendedKeyUsage == null ? List.of() : List.copyOf(extendedKeyUsage);
+        }
+    }
+
+    public record SignatureRawDetails(
+            String filter,
+            String subFilter,
+            String signatureObjRef,
+            String rawSignDate,
+            String contactInfo,
+            List<Long> byteRange,
+            Integer contentsBytes,
+            Integer contentsSlotBytes,
+            Integer cmsVersion,
+            Integer signerInfoVersion,
+            String digestAlgorithmOid,
+            String signatureMechanismName,
+            String signatureMechanismOid,
+            Integer docMdpPermission,
+            String signingTimeSource,
+            boolean timestampSignature,
+            boolean hasTimestamp,
+            Instant timestampAt,
+            Boolean timestampImprintValid,
+            String timestampAuthority,
+            int ocspCount,
+            int crlCount,
+            CertificateInfo signingCertificate,
+            List<CertificateInfo> certificateChain) {
+        public SignatureRawDetails {
+            byteRange = byteRange == null ? List.of() : List.copyOf(byteRange);
+            certificateChain = certificateChain == null ? List.of() : List.copyOf(certificateChain);
+        }
+    }
+
     public record SignatureDetail(
             String fieldName,
             String signerName,
@@ -309,7 +364,30 @@ public class SigningService {
             Instant certNotBefore,
             Instant certNotAfter,
             String failureReason,
-            PdfSignatureLocator.SignatureLocation sigLocation) {
+            PdfSignatureLocator.SignatureLocation sigLocation,
+            SignatureRawDetails rawDetails) {
+        public SignatureDetail(
+                String fieldName,
+                String signerName,
+                String issuerName,
+                Instant signedAt,
+                boolean integrityValid,
+                boolean coversWholeDocument,
+                int revision,
+                int totalRevisions,
+                String digestAlgorithm,
+                String encryptionAlgorithm,
+                String reason,
+                String location,
+                CertificateStatus certificateStatus,
+                Instant certNotBefore,
+                Instant certNotAfter,
+                String failureReason,
+                PdfSignatureLocator.SignatureLocation sigLocation) {
+            this(fieldName, signerName, issuerName, signedAt, integrityValid, coversWholeDocument, revision,
+                    totalRevisions, digestAlgorithm, encryptionAlgorithm, reason, location, certificateStatus,
+                    certNotBefore, certNotAfter, failureReason, sigLocation, null);
+        }
     }
 
     public record VerifyResult(

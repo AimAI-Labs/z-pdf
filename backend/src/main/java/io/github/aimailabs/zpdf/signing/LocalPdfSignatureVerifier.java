@@ -6,19 +6,26 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.PublicKey;
 import java.security.Security;
 import java.security.cert.CertPathBuilder;
 import java.security.cert.CertPathBuilderException;
 import java.security.cert.CertStore;
 import java.security.cert.Certificate;
+import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateExpiredException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.CertificateNotYetValidException;
+import java.security.cert.CertificateParsingException;
 import java.security.cert.CollectionCertStoreParameters;
 import java.security.cert.PKIXBuilderParameters;
 import java.security.cert.TrustAnchor;
 import java.security.cert.X509CertSelector;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.DSAPublicKey;
+import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -40,12 +47,20 @@ import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 import javax.security.auth.x500.X500Principal;
 
+import com.itextpdf.kernel.pdf.PdfArray;
+import com.itextpdf.kernel.pdf.PdfDictionary;
+import com.itextpdf.kernel.pdf.PdfIndirectReference;
+import com.itextpdf.kernel.pdf.PdfName;
+import com.itextpdf.kernel.pdf.PdfNumber;
+import com.itextpdf.kernel.pdf.PdfString;
 import com.itextpdf.signatures.PdfPKCS7;
 import com.itextpdf.signatures.SignatureUtil;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.pdf.PdfSignatureLocator;
+import io.github.aimailabs.zpdf.signing.SigningService.CertificateInfo;
 import io.github.aimailabs.zpdf.signing.SigningService.CertificateStatus;
 import io.github.aimailabs.zpdf.signing.SigningService.SignatureDetail;
+import io.github.aimailabs.zpdf.signing.SigningService.SignatureRawDetails;
 import io.github.aimailabs.zpdf.signing.SigningService.VerificationState;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.slf4j.Logger;
@@ -139,15 +154,19 @@ public class LocalPdfSignatureVerifier {
         int revision = util.getRevision(fieldName);
         boolean coversWholeDocument = util.signatureCoversWholeDocument(fieldName);
 
+        PdfDictionary sigDict = safeGetSignatureDictionary(util, fieldName);
+
         PdfPKCS7 pkcs7;
         try {
             pkcs7 = util.readSignatureData(fieldName);
         } catch (RuntimeException e) {
             log.debug("Signature data parse failed type={}", e.getClass().getSimpleName());
-            return invalidDetail(fieldName, coversWholeDocument, revision, totalRevisions, sigLocation);
+            return invalidDetail(fieldName, coversWholeDocument, revision, totalRevisions, sigLocation,
+                    extractRawDetails(sigDict, null));
         }
         if (pkcs7 == null) {
-            return invalidDetail(fieldName, coversWholeDocument, revision, totalRevisions, sigLocation);
+            return invalidDetail(fieldName, coversWholeDocument, revision, totalRevisions, sigLocation,
+                    extractRawDetails(sigDict, null));
         }
 
         boolean integrityValid;
@@ -182,6 +201,8 @@ public class LocalPdfSignatureVerifier {
             failureReason = "DOCUMENT_MODIFIED_AFTER_SIGN";
         }
 
+        SignatureRawDetails rawDetails = extractRawDetails(sigDict, pkcs7);
+
         return new SignatureDetail(
                 fieldName,
                 signerName,
@@ -199,11 +220,12 @@ public class LocalPdfSignatureVerifier {
                 notBefore,
                 notAfter,
                 failureReason,
-                sigLocation);
+                sigLocation,
+                rawDetails);
     }
 
     private static SignatureDetail invalidDetail(String fieldName, boolean coversWholeDocument, int revision,
-            int totalRevisions, PdfSignatureLocator.SignatureLocation sigLocation) {
+            int totalRevisions, PdfSignatureLocator.SignatureLocation sigLocation, SignatureRawDetails rawDetails) {
         return new SignatureDetail(
                 fieldName,
                 null,
@@ -221,7 +243,8 @@ public class LocalPdfSignatureVerifier {
                 null,
                 null,
                 "INVALID_SIGNATURE_DATA",
-                sigLocation);
+                sigLocation,
+                rawDetails);
     }
 
     private CertificateStatus verifyCertificate(X509Certificate signingCert, Certificate[] chain) {
@@ -372,6 +395,398 @@ public class LocalPdfSignatureVerifier {
             return firstNonBlank(cn, org, ou, dn);
         } catch (InvalidNameException e) {
             return blankToNull(dn);
+        }
+    }
+
+    private static PdfDictionary safeGetSignatureDictionary(SignatureUtil util, String fieldName) {
+        try {
+            return util.getSignatureDictionary(fieldName);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static SignatureRawDetails extractRawDetails(PdfDictionary sigDict, PdfPKCS7 pkcs7) {
+        String filter = null;
+        String subFilter = null;
+        String signatureObjRef = null;
+        String rawSignDate = null;
+        String contactInfo = null;
+        List<Long> byteRange = List.of();
+        Integer contentsBytes = null;
+        Integer contentsSlotBytes = null;
+        Integer docMdpPermission = null;
+
+        if (sigDict != null) {
+            PdfName filterName = sigDict.getAsName(PdfName.Filter);
+            filter = filterName == null ? null : blankToNull(filterName.getValue());
+            PdfName subFilterName = sigDict.getAsName(PdfName.SubFilter);
+            subFilter = subFilterName == null ? null : blankToNull(subFilterName.getValue());
+            PdfIndirectReference ref = sigDict.getIndirectReference();
+            if (ref != null) {
+                signatureObjRef = ref.getObjNumber() + " " + ref.getGenNumber() + " R";
+            }
+            PdfString mStr = sigDict.getAsString(PdfName.M);
+            rawSignDate = mStr == null ? null : blankToNull(mStr.toUnicodeString());
+            PdfString contactStr = sigDict.getAsString(PdfName.ContactInfo);
+            contactInfo = contactStr == null ? null : blankToNull(contactStr.toUnicodeString());
+            byteRange = extractByteRange(sigDict.getAsArray(PdfName.ByteRange));
+            PdfString contentsStr = sigDict.getAsString(PdfName.Contents);
+            if (contentsStr != null) {
+                byte[] rawContents = contentsStr.getValueBytes();
+                if (rawContents != null) {
+                    contentsSlotBytes = rawContents.length;
+                    int trimmed = rawContents.length;
+                    while (trimmed > 0 && rawContents[trimmed - 1] == 0) {
+                        trimmed--;
+                    }
+                    contentsBytes = trimmed;
+                }
+            }
+            docMdpPermission = extractDocMdpPermission(sigDict);
+        }
+
+        if (pkcs7 == null) {
+            return new SignatureRawDetails(
+                    filter,
+                    subFilter,
+                    signatureObjRef,
+                    rawSignDate,
+                    contactInfo,
+                    byteRange,
+                    contentsBytes,
+                    contentsSlotBytes,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    docMdpPermission,
+                    "NONE",
+                    false,
+                    false,
+                    null,
+                    null,
+                    null,
+                    0,
+                    0,
+                    null,
+                    List.of());
+        }
+
+        if (subFilter == null) {
+            PdfName pkcsSub = safeInvoke(() -> pkcs7.getFilterSubtype());
+            subFilter = pkcsSub == null ? null : blankToNull(pkcsSub.getValue());
+        }
+
+        Integer cmsVersion = safeInvoke(() -> pkcs7.getVersion());
+        Integer signerInfoVersion = safeInvoke(() -> pkcs7.getSigningInfoVersion());
+        String digestAlgorithmOid = blankToNull(safeInvoke(pkcs7::getDigestAlgorithmOid));
+        String signatureMechanismName = blankToNull(safeInvoke(pkcs7::getSignatureMechanismName));
+        String signatureMechanismOid = blankToNull(safeInvoke(pkcs7::getSignatureMechanismOid));
+        boolean timestampSignature = Boolean.TRUE.equals(safeInvoke(pkcs7::isTsp));
+
+        Instant timestampAt = toInstant(safeInvoke(pkcs7::getTimeStampDate));
+        if (timestampAt == null) {
+            var tstInfo = safeInvoke(pkcs7::getTimeStampTokenInfo);
+            if (tstInfo != null) {
+                try {
+                    var genTime = tstInfo.getGenTime();
+                    if (genTime != null) {
+                        timestampAt = genTime.toInstant();
+                    }
+                } catch (Exception ignored) {
+                    // Skip unparseable timestamp genTime.
+                }
+            }
+        }
+        boolean hasTimestamp = timestampAt != null || safeInvoke(pkcs7::getTimeStampTokenInfo) != null;
+        Boolean timestampImprintValid = null;
+        if (hasTimestamp) {
+            try {
+                timestampImprintValid = pkcs7.verifyTimestampImprint();
+            } catch (GeneralSecurityException | RuntimeException ignored) {
+                timestampImprintValid = Boolean.FALSE;
+            }
+        }
+        String timestampAuthority = extractTimestampAuthority(safeInvoke(pkcs7::getTimestampCertificates));
+        String signingTimeSource = timestampAt != null
+                ? "TIMESTAMP"
+                : (toInstant(safeInvoke(pkcs7::getSignDate)) != null ? "SIGNER_CLOCK" : "NONE");
+
+        int ocspCount = countOcsps(pkcs7);
+        int crlCount = countCrls(pkcs7);
+
+        X509Certificate signingCert = safeInvoke(pkcs7::getSigningCertificate);
+        CertificateInfo signingCertInfo = toCertificateInfo(signingCert);
+        List<CertificateInfo> chainInfos = buildCertificateChainInfos(signingCert, pkcs7);
+
+        return new SignatureRawDetails(
+                filter,
+                subFilter,
+                signatureObjRef,
+                rawSignDate,
+                contactInfo,
+                byteRange,
+                contentsBytes,
+                contentsSlotBytes,
+                cmsVersion,
+                signerInfoVersion,
+                digestAlgorithmOid,
+                signatureMechanismName,
+                signatureMechanismOid,
+                docMdpPermission,
+                signingTimeSource,
+                timestampSignature,
+                hasTimestamp,
+                timestampAt,
+                timestampImprintValid,
+                timestampAuthority,
+                ocspCount,
+                crlCount,
+                signingCertInfo,
+                chainInfos);
+    }
+
+    private static List<Long> extractByteRange(PdfArray array) {
+        if (array == null || array.isEmpty()) {
+            return List.of();
+        }
+        List<Long> values = new ArrayList<>(array.size());
+        for (int i = 0; i < array.size(); i++) {
+            PdfNumber num = array.getAsNumber(i);
+            if (num != null) {
+                values.add(num.longValue());
+            }
+        }
+        return List.copyOf(values);
+    }
+
+    private static Integer extractDocMdpPermission(PdfDictionary sigDict) {
+        PdfArray refs = sigDict.getAsArray(PdfName.Reference);
+        if (refs == null) {
+            return null;
+        }
+        for (int i = 0; i < refs.size(); i++) {
+            PdfDictionary ref = refs.getAsDictionary(i);
+            if (ref != null && PdfName.DocMDP.equals(ref.getAsName(PdfName.TransformMethod))) {
+                PdfDictionary params = ref.getAsDictionary(PdfName.TransformParams);
+                if (params != null) {
+                    PdfNumber p = params.getAsNumber(PdfName.P);
+                    if (p != null) {
+                        return p.intValue();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String extractTimestampAuthority(Certificate[] tsaCerts) {
+        if (tsaCerts == null || tsaCerts.length == 0) {
+            return null;
+        }
+        for (Certificate cert : tsaCerts) {
+            if (cert instanceof X509Certificate x509) {
+                String name = extractPrincipalName(x509.getSubjectX500Principal());
+                if (name != null) {
+                    return name;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static int countOcsps(PdfPKCS7 pkcs7) {
+        int count = 0;
+        if (safeInvoke(pkcs7::getOcsp) != null) {
+            count++;
+        }
+        var signedOcsps = safeInvoke(pkcs7::getSignedDataOcsps);
+        if (signedOcsps != null) {
+            count = Math.max(count, signedOcsps.size());
+        }
+        return count;
+    }
+
+    private static int countCrls(PdfPKCS7 pkcs7) {
+        int count = 0;
+        var crls = safeInvoke(pkcs7::getCRLs);
+        if (crls != null) {
+            count += crls.size();
+        }
+        var signedCrls = safeInvoke(pkcs7::getSignedDataCRLs);
+        if (signedCrls != null) {
+            count = Math.max(count, signedCrls.size());
+        }
+        return count;
+    }
+
+    private static List<CertificateInfo> buildCertificateChainInfos(X509Certificate signingCert, PdfPKCS7 pkcs7) {
+        Certificate[] rawChain = safeInvoke(pkcs7::getSignCertificateChain);
+        if (rawChain == null || rawChain.length == 0) {
+            rawChain = safeInvoke(pkcs7::getCertificates);
+        }
+        List<X509Certificate> ordered = new ArrayList<>();
+        Set<X509Certificate> seen = new HashSet<>();
+        if (signingCert != null && seen.add(signingCert)) {
+            ordered.add(signingCert);
+        }
+        if (rawChain != null) {
+            for (Certificate cert : rawChain) {
+                if (cert instanceof X509Certificate x509 && seen.add(x509)) {
+                    ordered.add(x509);
+                }
+            }
+        }
+        List<CertificateInfo> infos = new ArrayList<>(ordered.size());
+        for (X509Certificate x509 : ordered) {
+            CertificateInfo info = toCertificateInfo(x509);
+            if (info != null) {
+                infos.add(info);
+            }
+        }
+        return List.copyOf(infos);
+    }
+
+    private static CertificateInfo toCertificateInfo(X509Certificate cert) {
+        if (cert == null) {
+            return null;
+        }
+        X500Principal subject = cert.getSubjectX500Principal();
+        X500Principal issuer = cert.getIssuerX500Principal();
+        String subjectDn = subject == null ? null : blankToNull(subject.getName(X500Principal.RFC2253));
+        String issuerDn = issuer == null ? null : blankToNull(issuer.getName(X500Principal.RFC2253));
+        String subjectName = extractPrincipalName(subject);
+        String issuerName = extractPrincipalName(issuer);
+        String serial = cert.getSerialNumber() == null
+                ? null
+                : cert.getSerialNumber().toString(16).toUpperCase(Locale.ROOT);
+        PublicKey pubKey = cert.getPublicKey();
+        String pubAlgo = pubKey == null ? null : blankToNull(pubKey.getAlgorithm());
+        Integer pubBits = resolvePublicKeyBits(pubKey);
+        String sigAlgo = blankToNull(cert.getSigAlgName());
+        String sigAlgoOid = blankToNull(cert.getSigAlgOID());
+        String fingerprint = sha256Fingerprint(cert);
+        List<String> keyUsage = extractKeyUsage(cert);
+        List<String> eku = extractExtendedKeyUsage(cert);
+        boolean isCa = cert.getBasicConstraints() >= 0;
+        boolean selfSigned = subject != null && subject.equals(issuer);
+
+        return new CertificateInfo(
+                subjectName,
+                subjectDn,
+                issuerName,
+                issuerDn,
+                serial,
+                cert.getVersion(),
+                cert.getNotBefore() == null ? null : cert.getNotBefore().toInstant(),
+                cert.getNotAfter() == null ? null : cert.getNotAfter().toInstant(),
+                pubAlgo,
+                pubBits,
+                sigAlgo,
+                sigAlgoOid,
+                fingerprint,
+                keyUsage,
+                eku,
+                isCa,
+                selfSigned);
+    }
+
+    private static Integer resolvePublicKeyBits(PublicKey key) {
+        if (key == null) {
+            return null;
+        }
+        if (key instanceof RSAPublicKey rsa) {
+            return rsa.getModulus().bitLength();
+        }
+        if (key instanceof ECPublicKey ec && ec.getParams() != null && ec.getParams().getCurve() != null
+                && ec.getParams().getCurve().getField() != null) {
+            return ec.getParams().getCurve().getField().getFieldSize();
+        }
+        if (key instanceof DSAPublicKey dsa && dsa.getParams() != null && dsa.getParams().getP() != null) {
+            return dsa.getParams().getP().bitLength();
+        }
+        return null;
+    }
+
+    private static String sha256Fingerprint(X509Certificate cert) {
+        try {
+            byte[] encoded = cert.getEncoded();
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(encoded);
+            StringBuilder out = new StringBuilder(digest.length * 3);
+            for (int i = 0; i < digest.length; i++) {
+                if (i > 0) {
+                    out.append(':');
+                }
+                int b = digest[i] & 0xFF;
+                out.append(Character.forDigit((b >>> 4) & 0xF, 16))
+                        .append(Character.forDigit(b & 0xF, 16));
+            }
+            return out.toString().toUpperCase(Locale.ROOT);
+        } catch (GeneralSecurityException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static final String[] KEY_USAGE_NAMES = {
+            "digitalSignature",
+            "nonRepudiation",
+            "keyEncipherment",
+            "dataEncipherment",
+            "keyAgreement",
+            "keyCertSign",
+            "cRLSign",
+            "encipherOnly",
+            "decipherOnly"
+    };
+
+    private static List<String> extractKeyUsage(X509Certificate cert) {
+        boolean[] bits = cert.getKeyUsage();
+        if (bits == null) {
+            return List.of();
+        }
+        List<String> usages = new ArrayList<>();
+        for (int i = 0; i < Math.min(bits.length, KEY_USAGE_NAMES.length); i++) {
+            if (bits[i]) {
+                usages.add(KEY_USAGE_NAMES[i]);
+            }
+        }
+        return List.copyOf(usages);
+    }
+
+    private static final Map<String, String> EKU_LABELS = Map.of(
+            "1.3.6.1.5.5.7.3.1", "serverAuth",
+            "1.3.6.1.5.5.7.3.2", "clientAuth",
+            "1.3.6.1.5.5.7.3.3", "codeSigning",
+            "1.3.6.1.5.5.7.3.4", "emailProtection",
+            "1.3.6.1.5.5.7.3.8", "timeStamping",
+            "1.3.6.1.5.5.7.3.9", "ocspSigning",
+            "1.2.840.113583.1.1.5", "adobePdfSigning",
+            "1.3.6.1.4.1.311.10.3.12", "documentSigning");
+
+    private static List<String> extractExtendedKeyUsage(X509Certificate cert) {
+        try {
+            List<String> oids = cert.getExtendedKeyUsage();
+            if (oids == null || oids.isEmpty()) {
+                return List.of();
+            }
+            List<String> labels = new ArrayList<>(oids.size());
+            for (String oid : oids) {
+                String label = EKU_LABELS.get(oid);
+                labels.add(label == null ? oid : label + " (" + oid + ")");
+            }
+            return List.copyOf(labels);
+        } catch (CertificateParsingException | RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    private static <T> T safeInvoke(java.util.function.Supplier<T> supplier) {
+        try {
+            return supplier.get();
+        } catch (RuntimeException ignored) {
+            return null;
         }
     }
 

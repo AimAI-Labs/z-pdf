@@ -289,6 +289,53 @@ export type VerificationMode = "NONE" | "LOCAL" | "EXTERNAL";
 
 export type CertificateStatus = "TRUSTED" | "UNTRUSTED" | "EXPIRED" | "INVALID";
 
+export interface SignatureCertificateInfo {
+  subjectName: string | null;
+  subjectDn: string | null;
+  issuerName: string | null;
+  issuerDn: string | null;
+  serialNumber: string | null;
+  version: number;
+  notBefore: string | null;
+  notAfter: string | null;
+  publicKeyAlgorithm: string | null;
+  publicKeyBits: number | null;
+  signatureAlgorithm: string | null;
+  signatureAlgorithmOid: string | null;
+  sha256Fingerprint: string | null;
+  keyUsage: string[];
+  extendedKeyUsage: string[];
+  isCa: boolean;
+  selfSigned: boolean;
+}
+
+export interface SignatureRawDetails {
+  filter: string | null;
+  subFilter: string | null;
+  signatureObjRef: string | null;
+  rawSignDate: string | null;
+  contactInfo: string | null;
+  byteRange: number[];
+  contentsBytes: number | null;
+  contentsSlotBytes: number | null;
+  cmsVersion: number | null;
+  signerInfoVersion: number | null;
+  digestAlgorithmOid: string | null;
+  signatureMechanismName: string | null;
+  signatureMechanismOid: string | null;
+  docMdpPermission: number | null;
+  signingTimeSource: "TIMESTAMP" | "SIGNER_CLOCK" | "NONE" | string;
+  timestampSignature: boolean;
+  hasTimestamp: boolean;
+  timestampAt: string | null;
+  timestampImprintValid: boolean | null;
+  timestampAuthority: string | null;
+  ocspCount: number;
+  crlCount: number;
+  signingCertificate: SignatureCertificateInfo | null;
+  certificateChain: SignatureCertificateInfo[];
+}
+
 export interface SignatureDetail {
   fieldName: string;
   signerName: string | null;
@@ -307,6 +354,7 @@ export interface SignatureDetail {
   certNotAfter: string | null;
   failureReason: string | null;
   sigLocation?: SignatureLocation | null;
+  rawDetails?: SignatureRawDetails | null;
 }
 
 export interface VerifyResult {
