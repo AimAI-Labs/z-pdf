@@ -42,6 +42,7 @@ mise exec -- pnpm prepare:pdfjs
 
 2. 可选：复制 `backend/src/main/resources/application-local.yml.example` 为 `backend/src/main/resources/application-local.yml`（已被 `.gitignore` 忽略且在 `-Pdist` 打包时自动排除），按需配置 `app.pdf.font-path`（用于 AcroForm/表单拼装器中文嵌入字体与模拟公章字体）、`app.cache.*` 或本地模拟签章参数。未设置任何配置时，后端直接开箱启动，使用系统临时目录的 `zpdf-work`（请求结束立即清理）与 `zpdf-cache`（默认 TTL 24 小时定时清理）。
 3. 启动前后端：
+   - Windows：在仓库根目录运行 `.\dev.ps1`。任一服务已运行时会重启前后端，日志位于 `dist/dev/`。
    - 后端：在 `backend/` 运行 `mise exec -- mvnd spring-boot:run`
    - 前端：在仓库根目录运行 `mise exec -- pnpm dev:frontend`
    - 就绪探针：`/actuator/health/readiness`（包含 `readinessState` 与 `pdfTempWorkspace`）
