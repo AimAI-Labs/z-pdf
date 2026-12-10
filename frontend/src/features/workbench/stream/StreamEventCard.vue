@@ -176,6 +176,7 @@ function formatBBox(bbox: readonly number[]) {
         type="button"
         :data-stream-key="item.key"
         class="w-full px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+        :aria-current="selected ? 'true' : undefined"
         :aria-expanded="expanded"
         @click="emit('click')"
         @focus="emit('focus')"

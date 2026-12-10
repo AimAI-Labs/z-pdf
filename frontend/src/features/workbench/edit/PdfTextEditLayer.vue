@@ -173,7 +173,7 @@ function handleContainerKeydown(event: KeyboardEvent) {
 
 <template>
   <div
-    v-if="pageReady && !renderError && !overlay.picking.value"
+    v-if="editing.enabled.value && pageReady && !renderError && !overlay.picking.value"
     ref="container"
     class="text-edit-layer"
     tabindex="-1"

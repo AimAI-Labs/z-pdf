@@ -40,12 +40,12 @@ const paper = useTemplateRef<HTMLElement>("paper");
 const textBlocks = shallowRef<TextBlock[]>([]);
 const cursor = shallowRef<{ x: number; y: number; px: number; py: number }>();
 const pinnedPoint = shallowRef<{ x: number; y: number }>();
-let lastHoveredStreamIndex: number | undefined;
+const hoveredStreamIndex = shallowRef<number>();
 let scrolledXfaToken = 0;
 
 function clearStreamHover() {
-  if (lastHoveredStreamIndex !== undefined) {
-    lastHoveredStreamIndex = undefined;
+  if (hoveredStreamIndex.value !== undefined) {
+    hoveredStreamIndex.value = undefined;
     overlay.onStreamHover(undefined);
   }
 }
@@ -84,7 +84,7 @@ watch([overlay.pinGuidesEnabled, () => props.pdfDocument, () => props.pageNumber
   pinnedPoint.value = undefined;
 });
 
-watch(overlay.streamSyncEnabled, clearStreamHover);
+watch([overlay.streamSyncEnabled, () => props.streamEvents, pageReady], clearStreamHover);
 
 watch(
   [paper, pageReady, overlay.xfaTarget],
@@ -175,8 +175,8 @@ function trackCursor(event: MouseEvent) {
     return;
   }
   const hit = hitTestStreamEvent(props.streamEvents, point.x, point.y);
-  if (hit?.index === lastHoveredStreamIndex) return;
-  lastHoveredStreamIndex = hit?.index;
+  if (hit?.index === hoveredStreamIndex.value) return;
+  hoveredStreamIndex.value = hit?.index;
   overlay.onStreamHover(
     hit?.rect
       ? {
@@ -279,6 +279,7 @@ function handlePageClick(event: MouseEvent) {
 
       <div
         class="preview-page apple-product-shadow ring-1 ring-foreground/[0.06]"
+        :class="{ 'cursor-pointer': hoveredStreamIndex !== undefined }"
         :style="{ width: boxSize.width + 'px', height: boxSize.height + 'px' }"
         @click="handlePageClick"
         @contextmenu="toggleGuidePin"

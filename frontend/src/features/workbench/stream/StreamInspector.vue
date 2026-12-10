@@ -208,7 +208,7 @@ function handleCardClick(item: DisplayStreamEventItem) {
   }
 }
 
-async function revealEvent(targetKey: string) {
+async function revealEvent(targetKey: string, focusCard = false) {
   const stream = props.stream;
   subTab.value = "events";
   if (scope.value === "MATCHES" && !matches.value.some((match) => match.key === targetKey)) {
@@ -234,13 +234,14 @@ async function revealEvent(targetKey: string) {
   const targetEl = eventList.value?.querySelector<HTMLElement>(
     `[data-stream-key="${CSS.escape(targetKey)}"]`,
   );
+  if (focusCard) targetEl?.focus({ preventScroll: true });
   targetEl?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 watch(
   () => props.revealToken,
   (token) => {
-    if (token && props.selectedKey) void revealEvent(props.selectedKey);
+    if (token && props.selectedKey) void revealEvent(props.selectedKey, true);
   },
 );
 
@@ -367,6 +368,9 @@ async function jumpToMatch(index: number) {
           value="events"
           class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex"
         >
+          <p class="shrink-0 text-[11px] text-muted-foreground">
+            点击卡片可定位到 PDF，点击预览中的对象可定位到卡片。
+          </p>
           <div class="flex shrink-0 flex-wrap items-center justify-between gap-1.5">
             <div class="flex flex-wrap items-center gap-1" role="group" aria-label="对象类型筛选">
               <Button
