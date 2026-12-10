@@ -4,12 +4,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eraser,
   Eye,
   EyeOff,
   FilePlus2,
   FileUp,
   FolderPlus,
   Grid,
+  LoaderCircle,
   RotateCw,
   Trash2,
 } from "@lucide/vue";
@@ -54,13 +56,11 @@ const emit = defineEmits<{
 <template>
   <AppTopBar>
     <template #left>
-      <RouterLink
-        :to="{ name: 'workbench' }"
-        class="inline-flex h-8 shrink-0 items-center gap-1 rounded-sm border border-input bg-card px-2.5 text-[12px] font-medium text-foreground hover:bg-muted"
-      >
-        <ArrowLeft class="size-3.5" />
-        返回工作台
-      </RouterLink>
+      <Button as-child variant="outline" size="icon" class="shrink-0">
+        <RouterLink :to="{ name: 'workbench' }" aria-label="返回工作台" title="返回工作台">
+          <ArrowLeft aria-hidden="true" />
+        </RouterLink>
+      </Button>
       <div class="flex min-w-0 shrink items-center gap-2">
         <h1 class="min-w-0 truncate text-[16px] font-semibold tracking-[-0.018em] text-foreground">
           表单控件拼装器
@@ -105,6 +105,7 @@ const emit = defineEmits<{
           class="flex size-7 items-center justify-center rounded-xs text-muted-foreground hover:bg-accent disabled:opacity-35"
           :disabled="currentPageIndex === 0"
           aria-label="上一页"
+          title="上一页"
           @click="emit('prev-page')"
         >
           <ChevronLeft class="size-3.5" />
@@ -117,6 +118,7 @@ const emit = defineEmits<{
           class="flex size-7 items-center justify-center rounded-xs text-muted-foreground hover:bg-accent disabled:opacity-35"
           :disabled="currentPageIndex >= pageCount - 1"
           aria-label="下一页"
+          title="下一页"
           @click="emit('next-page')"
         >
           <ChevronRight class="size-3.5" />
@@ -155,16 +157,15 @@ const emit = defineEmits<{
         <button
           type="button"
           :class="[
-            'flex h-7 items-center gap-1 rounded-xs px-2 text-[12px]',
-            snapToGrid
-              ? 'bg-primary/10 text-primary font-medium'
-              : 'text-muted-foreground hover:bg-accent',
+            'flex size-7 items-center justify-center rounded-xs',
+            snapToGrid ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent',
           ]"
+          aria-label="网格对齐"
+          :aria-pressed="snapToGrid"
           title="8pt 网格对齐"
           @click="emit('toggle-snap')"
         >
-          <Grid class="size-3.5" />
-          网格
+          <Grid class="size-3.5" aria-hidden="true" />
         </button>
       </div>
 
@@ -174,12 +175,13 @@ const emit = defineEmits<{
       >
         <button
           type="button"
-          class="flex h-7 items-center gap-1 rounded-xs px-2 text-[12px] text-foreground hover:bg-accent"
+          class="flex size-7 items-center justify-center rounded-xs hover:bg-accent"
+          :aria-label="showBackground ? '隐藏底图' : '显示底图'"
+          :title="showBackground ? '隐藏底图' : '显示底图'"
           @click="emit('toggle-background')"
         >
-          <Eye v-if="showBackground" class="size-3.5 text-primary" />
-          <EyeOff v-else class="size-3.5 text-muted-foreground" />
-          {{ showBackground ? "隐藏底图" : "显示底图" }}
+          <Eye v-if="showBackground" class="size-3.5 text-primary" aria-hidden="true" />
+          <EyeOff v-else class="size-3.5 text-muted-foreground" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -192,41 +194,53 @@ const emit = defineEmits<{
         </button>
       </div>
 
-      <Button type="button" variant="outline" size="sm" @click="emit('create-folder')">
-        <FolderPlus class="size-3.5" />
-        新建项目文件夹
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label="新建项目文件夹"
+        title="新建项目文件夹"
+        @click="emit('create-folder')"
+      >
+        <FolderPlus aria-hidden="true" />
       </Button>
 
       <Button
         type="button"
         variant="secondary"
-        size="sm"
+        size="icon"
+        :aria-label="busyParsing ? '正在拆分模板' : '导入模板'"
+        :title="busyParsing ? '正在拆分模板' : '导入模板'"
         :disabled="busyParsing || busyExporting"
         @click="emit('import-template')"
       >
-        <FileUp class="size-3.5" />
-        {{ busyParsing ? "正在拆分…" : "导入模板" }}
+        <LoaderCircle v-if="busyParsing" class="motion-safe:animate-spin" aria-hidden="true" />
+        <FileUp v-else aria-hidden="true" />
       </Button>
 
       <Button
         type="button"
         variant="ghost"
-        size="sm"
+        size="icon"
+        aria-label="清空画布"
+        title="清空画布"
         :disabled="(totalCanvasControls === 0 && !hasAnyBackground) || busyExporting"
         @click="emit('clear-canvas')"
       >
-        清空
+        <Eraser aria-hidden="true" />
       </Button>
 
       <Button
         type="button"
         variant="default"
-        size="sm"
+        size="icon"
+        :aria-label="busyExporting ? '正在生成 PDF' : '导出 PDF'"
+        :title="busyExporting ? '正在生成 PDF' : `导出 PDF（${totalCanvasControls} 个控件）`"
         :disabled="totalCanvasControls === 0 || busyExporting"
         @click="emit('export-pdf')"
       >
-        <Download class="size-3.5" />
-        {{ busyExporting ? "正在生成…" : `导出 PDF (${totalCanvasControls})` }}
+        <LoaderCircle v-if="busyExporting" class="motion-safe:animate-spin" aria-hidden="true" />
+        <Download v-else aria-hidden="true" />
       </Button>
     </template>
   </AppTopBar>

@@ -5,6 +5,7 @@ import {
   FileSearch,
   FolderOpen,
   LayoutGrid,
+  LoaderCircle,
   PenLine,
   RotateCcw,
   Upload,
@@ -91,50 +92,44 @@ const emit = defineEmits<{
         v-if="health?.features.canOpenCacheDir"
         type="button"
         variant="outline"
-        size="sm"
+        size="icon"
+        aria-label="打开缓存目录"
         title="在 Windows 资源管理器中打开本地 PDF 缓存目录"
         @click="emit('open-cache-dir')"
       >
-        <FolderOpen class="size-3.5" />
-        缓存目录
+        <FolderOpen aria-hidden="true" />
       </Button>
-      <Button as-child variant="outline" size="sm">
-        <RouterLink :to="{ name: 'composer' }">
-          <LayoutGrid class="size-3.5" />
-          表单拼装器
+      <Button as-child variant="outline" size="icon">
+        <RouterLink :to="{ name: 'composer' }" aria-label="表单拼装器" title="表单拼装器">
+          <LayoutGrid aria-hidden="true" />
         </RouterLink>
       </Button>
       <Button
         type="button"
         variant="outline"
-        size="sm"
+        size="icon"
         :class="base64Open ? 'border-primary text-primary' : ''"
+        aria-label="PDF ⇄ Base64"
+        title="PDF ⇄ Base64"
         :aria-expanded="base64Open"
         aria-controls="base64-drawer"
         @click="emit('toggle-base64')"
       >
-        <ArrowLeftRight class="size-3.5" />
-        PDF ⇄ Base64
+        <ArrowLeftRight aria-hidden="true" />
       </Button>
       <Button
         v-if="snapshot.inspected"
         type="button"
         variant="outline"
-        size="sm"
+        size="icon"
         :class="textEditOpen ? 'border-primary bg-primary/10 text-primary' : ''"
         :aria-pressed="textEditOpen"
         :disabled="busy || inspecting"
-        title="页面文本编辑：双击改字、拖动移位、Delete 删除"
+        aria-label="文本编辑"
+        :title="`文本编辑（${textEditCount} 处改动）：双击改字、拖动移位、Delete 删除`"
         @click="emit('toggle-text-edit')"
       >
-        <PenLine class="size-3.5" />
-        文本编辑
-        <span
-          v-if="textEditCount > 0"
-          class="rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold tabular-nums text-primary"
-        >
-          {{ textEditCount }}
-        </span>
+        <PenLine aria-hidden="true" />
       </Button>
       <RecentPdfQuickOpen
         v-if="recentPdfs.length > 0"
@@ -150,44 +145,49 @@ const emit = defineEmits<{
       <Button
         type="button"
         variant="outline"
-        size="sm"
+        size="icon"
+        aria-label="打开其他 PDF"
+        title="打开其他 PDF"
         :disabled="busy || inspecting"
         @click="emit('pick-file')"
       >
-        <Upload class="size-3.5" />
-        打开其他 PDF
+        <Upload aria-hidden="true" />
       </Button>
       <Button
         v-if="!snapshot.inspected"
         type="button"
         variant="secondary"
-        size="sm"
+        size="icon"
+        :aria-label="inspecting ? '正在解析 PDF' : '解析字段与签章'"
+        :title="inspecting ? '正在解析 PDF' : '解析字段与签章'"
         :disabled="busy || inspecting"
         @click="emit('inspect')"
       >
-        <FileSearch class="size-3.5" />
-        {{ inspecting ? "正在解析…" : "解析字段与签章" }}
+        <LoaderCircle v-if="inspecting" class="motion-safe:animate-spin" aria-hidden="true" />
+        <FileSearch v-else aria-hidden="true" />
       </Button>
       <Button
         v-if="canRestoreOriginal"
         type="button"
         variant="outline"
-        size="sm"
+        size="icon"
+        aria-label="恢复原件"
+        title="恢复原件"
         :disabled="busy || inspecting"
         @click="emit('restore')"
       >
-        <RotateCcw class="size-3.5" />
-        恢复原件
+        <RotateCcw aria-hidden="true" />
       </Button>
       <Button
         type="button"
         variant="outline"
-        size="sm"
+        size="icon"
+        aria-label="下载当前 PDF"
+        title="下载当前 PDF"
         :disabled="busy || inspecting"
         @click="emit('download')"
       >
-        <Download class="size-3.5" />
-        下载当前 PDF
+        <Download aria-hidden="true" />
       </Button>
       <span aria-hidden="true" class="mx-0.5 h-5 w-px shrink-0 bg-foreground/10" />
       <Button
@@ -216,12 +216,12 @@ const emit = defineEmits<{
         v-if="health?.features.canOpenCacheDir"
         type="button"
         variant="outline"
-        size="sm"
+        size="icon"
+        aria-label="打开缓存目录"
         title="在 Windows 资源管理器中打开本地 PDF 缓存目录"
         @click="emit('open-cache-dir')"
       >
-        <FolderOpen class="size-3.5" />
-        缓存目录
+        <FolderOpen aria-hidden="true" />
       </Button>
       <RecentPdfQuickOpen
         v-if="recentPdfs.length > 0"

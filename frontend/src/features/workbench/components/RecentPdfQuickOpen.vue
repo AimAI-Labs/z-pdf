@@ -93,21 +93,15 @@ function handleMenuKeydown(event: KeyboardEvent): void {
       <Button
         type="button"
         variant="outline"
-        size="sm"
+        size="icon"
+        aria-label="最近解析的 PDF"
         aria-haspopup="menu"
         :aria-expanded="open"
         :disabled="disabled"
         :class="open ? 'border-primary text-primary' : ''"
-        title="快捷打开最近解析的 PDF"
+        :title="`最近解析的 PDF（${shortcutLabel}）`"
       >
-        <History class="size-3.5" aria-hidden="true" />
-        最近解析
-        <kbd
-          aria-hidden="true"
-          class="hidden rounded-xs border border-foreground/15 bg-background px-1 py-0.2 text-[10px] font-medium leading-tight text-muted-foreground sm:inline-flex"
-        >
-          {{ shortcutLabel }}
-        </kbd>
+        <History aria-hidden="true" />
       </Button>
     </PopoverTrigger>
 
