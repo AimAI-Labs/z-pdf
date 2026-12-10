@@ -244,7 +244,7 @@ function formatDateTime(value: string | null) {
                     </div>
                   </div>
 
-                  <div v-if="layer.deltaPreview" class="h-56">
+                  <div v-if="layer.deltaPreview" class="flex h-56 min-w-0 flex-col gap-2">
                     <CodePreview
                       v-if="active && expandedRevisions.has(layer.revision)"
                       :text="layer.deltaPreview"
