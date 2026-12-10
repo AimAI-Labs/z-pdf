@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { Download, Eye, EyeOff, Layers, RefreshCw, RotateCcw } from "@lucide/vue";
+import { ChevronDown, Download, Eye, EyeOff, Layers, RefreshCw, RotateCcw } from "@lucide/vue";
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { formatBytes } from "@/lib/format";
 import type { PdfLayersResult, PdfOcgLayer, PdfRevisionLayer, RevisionLayerKind } from "../api";
+import { groupRevisionObjects, type ObjectKindCategory } from "./revisionObjectLabels";
 
 const props = defineProps<{
   layers?: PdfLayersResult;
@@ -28,6 +30,8 @@ const emit = defineEmits<{
 
 const revisionSection = useTemplateRef<HTMLElement>("revisionSection");
 const selectedRevision = ref<number | null>(null);
+const objectsExpanded = ref(false);
+const selectedObjectKind = ref<string | null>(null);
 
 watch(
   () => props.layers?.sha256,
@@ -63,6 +67,40 @@ const selectedRevisionValue = computed(() =>
   selectedLayer.value ? String(selectedLayer.value.revision) : "",
 );
 
+const groupedChangedObjects = computed(() =>
+  selectedLayer.value ? groupRevisionObjects(selectedLayer.value.changedObjects) : [],
+);
+
+const visibleObjectGroups = computed(() => {
+  if (!selectedObjectKind.value) return groupedChangedObjects.value;
+  return groupedChangedObjects.value.filter((group) => group.kind === selectedObjectKind.value);
+});
+
+const CATEGORY_CHIP_CLASS: Record<ObjectKindCategory, string> = {
+  signature:
+    "border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/30 dark:text-emerald-200",
+  form: "border-amber-600/30 bg-amber-500/10 text-amber-800 dark:border-amber-400/30 dark:text-amber-200",
+  stream: "border-sky-600/30 bg-sky-500/10 text-sky-800 dark:border-sky-400/30 dark:text-sky-200",
+  structure: "border-foreground/15 bg-card text-foreground/85",
+  neutral: "border-foreground/[0.08] bg-card text-muted-foreground",
+};
+
+function toggleObjectGroupChip(kind: string) {
+  if (selectedObjectKind.value === kind && objectsExpanded.value) {
+    selectedObjectKind.value = null;
+    return;
+  }
+  selectedObjectKind.value = kind;
+  objectsExpanded.value = true;
+}
+
+function toggleObjectsExpanded() {
+  objectsExpanded.value = !objectsExpanded.value;
+  if (!objectsExpanded.value) {
+    selectedObjectKind.value = null;
+  }
+}
+
 function handleSelectTab(value: unknown) {
   const next = Number(value);
   if (Number.isFinite(next)) {
@@ -73,6 +111,8 @@ function handleSelectTab(value: unknown) {
 watch(
   selectedRevision,
   (rev) => {
+    objectsExpanded.value = false;
+    selectedObjectKind.value = null;
     if (rev === null) return;
     const target = revisionSection.value?.querySelector<HTMLElement>(
       `[data-revision-tab="${rev}"]`,
@@ -316,24 +356,104 @@ function formatDateTime(value: string | null) {
               </li>
             </ul>
 
-            <div
+            <Collapsible
               v-if="selectedLayer.changedObjects.length > 0"
-              class="grid shrink-0 gap-1 border-t border-foreground/[0.07] pt-2"
+              :open="objectsExpanded"
+              class="grid shrink-0 gap-1.5 border-t border-foreground/[0.07] pt-2"
             >
-              <span class="text-[11px] font-medium text-foreground">
-                本层新增/覆盖对象（前 {{ selectedLayer.changedObjects.length }} /
-                {{ selectedLayer.changedObjectCount }} 个）
-              </span>
-              <div class="flex max-h-20 flex-wrap gap-1 overflow-y-auto pr-0.5">
-                <span
-                  v-for="obj in selectedLayer.changedObjects"
-                  :key="obj.objRef"
-                  class="rounded-[4px] border border-foreground/[0.08] bg-card px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-                >
-                  {{ obj.objRef }} ({{ obj.kind }})
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-medium text-foreground">
+                  本层新增/覆盖对象
+                  <span class="font-normal tabular-nums text-muted-foreground">
+                    <template
+                      v-if="selectedLayer.changedObjectCount > selectedLayer.changedObjects.length"
+                    >
+                      （展示前 {{ selectedLayer.changedObjects.length }} / 共
+                      {{ selectedLayer.changedObjectCount }} 个）
+                    </template>
+                    <template v-else>（共 {{ selectedLayer.changedObjectCount }} 个）</template>
+                  </span>
                 </span>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                  :aria-expanded="objectsExpanded"
+                  @click="toggleObjectsExpanded"
+                >
+                  <span>{{ objectsExpanded ? "收起明细" : "查看明细" }}</span>
+                  <ChevronDown
+                    class="size-3 transition-transform duration-150 motion-reduce:transition-none"
+                    :class="{ 'rotate-180': objectsExpanded }"
+                    aria-hidden="true"
+                  />
+                </button>
               </div>
-            </div>
+
+              <div
+                class="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="变更对象分类摘要"
+              >
+                <button
+                  v-for="group in groupedChangedObjects"
+                  :key="group.kind"
+                  type="button"
+                  :title="`${group.kind}：${group.description}`"
+                  :aria-pressed="objectsExpanded && selectedObjectKind === group.kind"
+                  class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors"
+                  :class="[
+                    CATEGORY_CHIP_CLASS[group.category],
+                    objectsExpanded && selectedObjectKind === group.kind
+                      ? 'ring-1 ring-primary ring-offset-1 ring-offset-background'
+                      : 'hover:opacity-85',
+                  ]"
+                  @click="toggleObjectGroupChip(group.kind)"
+                >
+                  <span class="font-medium">{{ group.label }}</span>
+                  <span class="font-mono text-[10px] tabular-nums opacity-80"
+                    >×{{ group.count }}</span
+                  >
+                </button>
+              </div>
+
+              <CollapsibleContent>
+                <div
+                  class="mt-1 grid max-h-44 gap-1.5 overflow-y-auto pr-0.5 [scrollbar-gutter:stable]"
+                >
+                  <div
+                    v-for="group in visibleObjectGroups"
+                    :key="group.kind"
+                    class="grid gap-1 rounded-sm border border-foreground/[0.07] bg-card p-2 text-[11px]"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="font-medium text-foreground">{{ group.label }}</span>
+                        <span
+                          class="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
+                        >
+                          {{ group.kind }}
+                        </span>
+                      </div>
+                      <span class="font-mono text-[10px] tabular-nums text-muted-foreground">
+                        {{ group.count }} 个
+                      </span>
+                    </div>
+                    <p class="text-[10px] leading-relaxed text-muted-foreground">
+                      {{ group.description }}
+                    </p>
+                    <div class="flex flex-wrap gap-1 pt-0.5">
+                      <span
+                        v-for="objRef in group.objRefs"
+                        :key="objRef"
+                        class="rounded-[4px] border border-foreground/[0.08] bg-background px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-foreground/85"
+                      >
+                        {{ objRef }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
 
             <div
               v-if="selectedLayer.deltaPreview"
