@@ -203,7 +203,7 @@ defineExpose({ focusField });
           @save="emit('field-save')"
         />
       </TabsContent>
-      <TabsContent value="signing" class="detail-panel p-4">
+      <TabsContent value="signing" class="detail-panel-flex p-4">
         <SigningPanel
           :snapshot-key="snapshot.key"
           :cache-key="snapshot.cacheKey"

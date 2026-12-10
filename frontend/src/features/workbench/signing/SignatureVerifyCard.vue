@@ -15,9 +15,7 @@ import type {
   VerificationMode,
   VerifyResult,
 } from "../api";
-import { formatSignatureRegion } from "../signatureRegion";
 import {
-  formatRegionPosition,
   getLocateMethodMeta,
   SIGNATURE_KIND_LABELS,
   signatureAppearanceLabel,
@@ -201,85 +199,46 @@ function formatPublicKey(cert: SignatureCertificateInfo) {
         </div>
 
         <dl class="grid gap-0.5 text-[11px] text-muted-foreground">
-          <div v-if="resolveLocation(sig)" class="grid gap-1 pb-1">
-            <dt class="text-apple-ink-80">定位方式</dt>
-            <dd class="grid gap-1">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <StatusBadge :tone="getLocateMethodMeta(resolveLocation(sig)!.locateMethod).tone">
-                  {{ getLocateMethodMeta(resolveLocation(sig)!.locateMethod).label }}
-                </StatusBadge>
-                <span
-                  class="rounded-sm border border-foreground/[0.07] bg-background px-1.5 py-0.5"
-                >
-                  {{
-                    SIGNATURE_KIND_LABELS[resolveLocation(sig)!.signatureKind] ??
-                    resolveLocation(sig)!.signatureKind
-                  }}
-                </span>
-                <span
-                  class="rounded-sm border border-foreground/[0.07] bg-background px-1.5 py-0.5"
-                >
-                  {{ signatureAppearanceLabel(resolveLocation(sig)!) }}
-                </span>
-              </div>
-              <p class="leading-relaxed">{{ resolveLocation(sig)!.evidence }}</p>
-              <p
-                v-if="resolveLocation(sig)!.anchorText"
-                class="rounded-sm bg-amber-50/70 px-2 py-0.5 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200"
-              >
-                覆盖文本：「{{ resolveLocation(sig)!.anchorText }}」
-              </p>
-            </dd>
-          </div>
-          <div v-if="resolveLocation(sig)?.regions.length" class="grid gap-1 pb-0.5">
-            <dt class="text-apple-ink-80">签章区域（PDF 坐标）</dt>
-            <dd
+          <div v-if="resolveLocation(sig)" class="flex flex-wrap items-center gap-1.5 pb-1">
+            <StatusBadge :tone="getLocateMethodMeta(resolveLocation(sig)!.locateMethod).tone">
+              {{ getLocateMethodMeta(resolveLocation(sig)!.locateMethod).label }}
+            </StatusBadge>
+            <span class="rounded-sm border border-foreground/[0.07] bg-background px-1.5 py-0.5">
+              {{
+                SIGNATURE_KIND_LABELS[resolveLocation(sig)!.signatureKind] ??
+                resolveLocation(sig)!.signatureKind
+              }}
+            </span>
+            <span class="rounded-sm border border-foreground/[0.07] bg-background px-1.5 py-0.5">
+              {{ signatureAppearanceLabel(resolveLocation(sig)!) }}
+            </span>
+            <Button
               v-for="(region, regionIndex) in resolveLocation(sig)!.regions"
               :key="regionIndex"
-              class="grid gap-0.5 rounded-sm border border-foreground/[0.06] bg-background px-2 py-1 tabular-nums"
+              type="button"
+              variant="secondary"
+              size="xs"
+              @click="emit('locate-signature', sig.fieldName, region.pageIndex + 1)"
             >
-              <div class="flex flex-wrap items-center justify-between gap-1.5">
-                <span class="text-foreground">{{ formatRegionPosition(region) }}</span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="xs"
-                  @click="emit('locate-signature', sig.fieldName, region.pageIndex + 1)"
-                >
-                  <MapPin class="size-3" />
-                  定位
-                </Button>
-              </div>
-              <span>{{ formatSignatureRegion(region.rect) }}</span>
-            </dd>
+              <MapPin class="size-3" />
+              定位第 {{ region.pageIndex + 1 }} 页
+            </Button>
           </div>
           <div
-            v-else-if="resolveLocation(sig) && !resolveLocation(sig)!.visible"
-            class="flex flex-wrap gap-1"
+            v-else-if="signatureRegions.has(sig.fieldName)"
+            class="flex flex-wrap items-center gap-1.5 pb-1"
           >
-            <dt class="text-apple-ink-80">签章区域：</dt>
-            <dd>无可视化章位（不可见签名）</dd>
-          </div>
-          <div v-else-if="signatureRegions.has(sig.fieldName)" class="grid gap-0.5">
-            <dt class="text-apple-ink-80">签章区域（PDF 坐标）</dt>
-            <dd
+            <Button
               v-for="(region, regionIndex) in signatureRegions.get(sig.fieldName)"
               :key="regionIndex"
-              class="flex flex-wrap items-center justify-between gap-1.5 tabular-nums"
+              type="button"
+              variant="secondary"
+              size="xs"
+              @click="emit('locate-signature', sig.fieldName, region.pageIndex + 1)"
             >
-              <span
-                >第 {{ region.pageIndex + 1 }} 页 · {{ formatSignatureRegion(region.rect) }}</span
-              >
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                @click="emit('locate-signature', sig.fieldName, region.pageIndex + 1)"
-              >
-                <MapPin class="size-3" />
-                定位
-              </Button>
-            </dd>
+              <MapPin class="size-3" />
+              定位第 {{ region.pageIndex + 1 }} 页
+            </Button>
           </div>
           <div v-if="sig.signedAt" class="flex flex-wrap gap-1">
             <dt class="text-apple-ink-80">签名时间：</dt>
