@@ -158,6 +158,11 @@ function linePaintLabel(event: { stroke: boolean; fill: boolean }) {
   if (event.stroke) return "描边";
   return event.fill ? "填充" : "";
 }
+
+function formatBBox(bbox: readonly number[]) {
+  if (bbox.length !== 4) return null;
+  return `[${bbox.map((v) => formatNumber(v)).join(", ")}]`;
+}
 </script>
 
 <template>
@@ -284,6 +289,156 @@ function linePaintLabel(event: { stroke: boolean; fill: boolean }) {
             <span v-if="item.event.segmentsTruncated" class="text-amber-800 dark:text-amber-300"
               >· 线段已截断</span
             >
+          </div>
+        </template>
+
+        <template v-else-if="item.event.type === 'WIDGET' && item.event.signatureInfo">
+          <div
+            class="mt-1.5 grid gap-1 rounded-[5px] border border-foreground/[0.06] bg-background p-2 text-[11px] text-muted-foreground"
+          >
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span
+                class="rounded-[4px] px-1.5 py-0.5 text-[10px] font-semibold"
+                :class="
+                  item.event.signatureInfo.signed
+                    ? 'bg-emerald-100/80 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200'
+                    : 'bg-foreground/[0.06] text-muted-foreground'
+                "
+              >
+                {{ item.event.signatureInfo.signed ? "已签名" : "未签名域" }}
+              </span>
+              <span
+                v-if="item.event.signatureInfo.subFilter || item.event.signatureInfo.filter"
+                class="font-mono text-[10px] text-foreground"
+              >
+                {{ item.event.signatureInfo.filter ?? "-" }} /
+                {{ item.event.signatureInfo.subFilter ?? "-" }}
+              </span>
+              <span
+                v-if="
+                  item.event.signatureInfo.widgetObjRef || item.event.signatureInfo.signatureObjRef
+                "
+                class="font-mono text-[10px]"
+              >
+                W={{ item.event.signatureInfo.widgetObjRef ?? "-" }}
+                <template v-if="item.event.signatureInfo.signatureObjRef">
+                  · V={{ item.event.signatureInfo.signatureObjRef }}
+                </template>
+              </span>
+            </div>
+
+            <div
+              v-if="item.event.signatureInfo.signerName || item.event.signatureInfo.signingTime"
+              class="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px]"
+            >
+              <span v-if="item.event.signatureInfo.signerName" class="text-foreground">
+                签章人：{{ item.event.signatureInfo.signerName }}
+              </span>
+              <span v-if="item.event.signatureInfo.signingTime" class="font-mono">
+                时间：{{ item.event.signatureInfo.signingTime }}
+              </span>
+            </div>
+
+            <div
+              v-if="
+                item.event.signatureInfo.reason ||
+                item.event.signatureInfo.location ||
+                item.event.signatureInfo.contactInfo
+              "
+              class="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px]"
+            >
+              <span v-if="item.event.signatureInfo.reason">
+                原因：{{ item.event.signatureInfo.reason }}
+              </span>
+              <span v-if="item.event.signatureInfo.location">
+                地点：{{ item.event.signatureInfo.location }}
+              </span>
+              <span v-if="item.event.signatureInfo.contactInfo">
+                联系：{{ item.event.signatureInfo.contactInfo }}
+              </span>
+            </div>
+
+            <div
+              v-if="
+                item.event.signatureInfo.byteRange.length ||
+                item.event.signatureInfo.contentsBytes !== null
+              "
+              class="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px] tabular-nums"
+            >
+              <span v-if="item.event.signatureInfo.byteRange.length">
+                ByteRange=[{{ item.event.signatureInfo.byteRange.join(", ") }}]
+              </span>
+              <span v-if="item.event.signatureInfo.contentsBytes !== null">
+                /Contents={{ item.event.signatureInfo.contentsBytes }} B
+                <template
+                  v-if="
+                    item.event.signatureInfo.contentsSlotBytes !== null &&
+                    item.event.signatureInfo.contentsSlotBytes !==
+                      item.event.signatureInfo.contentsBytes
+                  "
+                >
+                  / 槽位 {{ item.event.signatureInfo.contentsSlotBytes }} B
+                </template>
+              </span>
+            </div>
+
+            <div
+              v-if="
+                item.event.signatureInfo.appearanceObjRef ||
+                item.event.signatureInfo.appearanceStreamBytes !== null ||
+                item.event.signatureInfo.hasSealImage
+              "
+              class="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px] tabular-nums"
+            >
+              <span v-if="item.event.signatureInfo.appearanceObjRef">
+                /AP={{ item.event.signatureInfo.appearanceObjRef }}
+              </span>
+              <span v-if="formatBBox(item.event.signatureInfo.appearanceBBox)">
+                BBox={{ formatBBox(item.event.signatureInfo.appearanceBBox) }}
+              </span>
+              <span v-if="item.event.signatureInfo.appearanceStreamBytes !== null">
+                外观流 {{ item.event.signatureInfo.appearanceStreamBytes }} B
+              </span>
+              <span v-if="item.event.signatureInfo.hasSealImage" class="font-sans text-foreground">
+                含印章图
+                <template
+                  v-if="
+                    item.event.signatureInfo.sealImageWidth !== null &&
+                    item.event.signatureInfo.sealImageHeight !== null
+                  "
+                >
+                  ({{ item.event.signatureInfo.sealImageWidth }}×{{
+                    item.event.signatureInfo.sealImageHeight
+                  }}px)
+                </template>
+              </span>
+            </div>
+
+            <div
+              v-if="item.event.signatureInfo.flags.length"
+              class="flex flex-wrap gap-1 text-[10px]"
+            >
+              <span
+                v-for="flag in item.event.signatureInfo.flags"
+                :key="flag"
+                class="rounded-[3px] border border-foreground/[0.08] px-1 py-0 font-mono"
+              >
+                {{ flag }}
+              </span>
+            </div>
+          </div>
+        </template>
+
+        <template
+          v-else-if="
+            (item.event.type === 'WIDGET' || item.event.type === 'ANNOTATION') && item.event.value
+          "
+        >
+          <div
+            class="mt-1.5 truncate rounded-[5px] bg-background px-2 py-1 font-mono text-[11px] text-foreground"
+            :title="item.event.value"
+          >
+            {{ item.event.value }}
           </div>
         </template>
 

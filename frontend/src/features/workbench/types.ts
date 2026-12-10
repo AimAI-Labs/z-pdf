@@ -90,6 +90,29 @@ export interface StreamLineEvent {
   rawContent?: string | null;
 }
 
+export interface StreamSignatureInfo {
+  signed: boolean;
+  widgetObjRef: string | null;
+  signatureObjRef: string | null;
+  filter: string | null;
+  subFilter: string | null;
+  signerName: string | null;
+  signingTime: string | null;
+  reason: string | null;
+  location: string | null;
+  contactInfo: string | null;
+  byteRange: number[];
+  contentsBytes: number | null;
+  contentsSlotBytes: number | null;
+  appearanceObjRef: string | null;
+  appearanceBBox: number[];
+  appearanceStreamBytes: number | null;
+  hasSealImage: boolean;
+  sealImageWidth: number | null;
+  sealImageHeight: number | null;
+  flags: string[];
+}
+
 export interface StreamObjectEvent {
   index: number;
   type: "ANNOTATION" | "WIDGET" | "SHADING" | "XOBJECT";
@@ -99,6 +122,7 @@ export interface StreamObjectEvent {
   name: string | null;
   value?: string | null;
   rawContent?: string | null;
+  signatureInfo?: StreamSignatureInfo | null;
 }
 
 export type StreamEvent = StreamTextEvent | StreamImageEvent | StreamLineEvent | StreamObjectEvent;

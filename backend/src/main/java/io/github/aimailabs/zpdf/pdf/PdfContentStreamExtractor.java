@@ -137,8 +137,41 @@ public class PdfContentStreamExtractor {
             Integer clipRule, String rawContent) implements StreamEvent {
     }
 
+    public record SignatureStreamInfo(
+            boolean signed,
+            String widgetObjRef,
+            String signatureObjRef,
+            String filter,
+            String subFilter,
+            String signerName,
+            String signingTime,
+            String reason,
+            String location,
+            String contactInfo,
+            List<Long> byteRange,
+            Integer contentsBytes,
+            Integer contentsSlotBytes,
+            String appearanceObjRef,
+            List<Float> appearanceBBox,
+            Integer appearanceStreamBytes,
+            boolean hasSealImage,
+            Integer sealImageWidth,
+            Integer sealImageHeight,
+            List<String> flags) {
+        public SignatureStreamInfo {
+            byteRange = byteRange == null ? List.of() : List.copyOf(byteRange);
+            appearanceBBox = appearanceBBox == null ? List.of() : List.copyOf(appearanceBBox);
+            flags = flags == null ? List.of() : List.copyOf(flags);
+        }
+    }
+
     public record ObjectEvent(int index, String type, Baseline baseline, List<Float> rect,
-            String subtype, String name, String value, String rawContent) implements StreamEvent {
+            String subtype, String name, String value, String rawContent,
+            SignatureStreamInfo signatureInfo) implements StreamEvent {
+        public ObjectEvent(int index, String type, Baseline baseline, List<Float> rect,
+                String subtype, String name, String value, String rawContent) {
+            this(index, type, baseline, rect, subtype, name, value, rawContent, null);
+        }
     }
 
     public record PageStream(int pageNumber, float width, float height, List<StreamEvent> events,

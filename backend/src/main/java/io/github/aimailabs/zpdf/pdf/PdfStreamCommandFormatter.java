@@ -19,6 +19,7 @@ import com.itextpdf.kernel.pdf.PdfString;
 
 final class PdfStreamCommandFormatter {
     static final int MAX_EVENT_RAW_CHARS = 2048;
+    static final int MAX_SIGNATURE_RAW_CHARS = 8192;
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
     static String formatContentBytes(byte[] raw, int length) {
@@ -66,6 +67,10 @@ final class PdfStreamCommandFormatter {
     }
 
     static String formatPdfDictionary(PdfDictionary dict) {
+        return formatPdfDictionary(dict, MAX_EVENT_RAW_CHARS, false);
+    }
+
+    static String formatPdfDictionary(PdfDictionary dict, int maxChars, boolean summarizeContents) {
         if (dict == null) {
             return null;
         }
@@ -74,23 +79,101 @@ final class PdfStreamCommandFormatter {
         visited.add(dict);
         int count = 0;
         for (PdfName key : dict.keySet()) {
-            if (count++ >= 40) {
+            if (count++ >= 48) {
                 out.append("  ...\n");
                 break;
             }
             out.append("  ").append(key).append(' ');
             PdfObject value = dict.get(key, false);
-            if (PdfName.P.equals(key) || PdfName.Parent.equals(key) || PdfName.Kids.equals(key)) {
+            if (summarizeContents && PdfName.Contents.equals(key) && value instanceof PdfString contentsStr) {
+                byte[] raw = contentsStr.getValueBytes();
+                int slotBytes = raw == null ? 0 : raw.length;
+                int effective = slotBytes;
+                while (effective > 0 && raw[effective - 1] == 0) {
+                    effective--;
+                }
+                if (effective != slotBytes) {
+                    out.append("<").append(effective).append(" B / ").append(slotBytes).append(" B slot>");
+                } else {
+                    out.append("<").append(slotBytes).append(" bytes>");
+                }
+            } else if (PdfName.P.equals(key) || PdfName.Parent.equals(key) || PdfName.Kids.equals(key)) {
                 appendBriefReference(out, value);
             } else {
                 appendPdfObject(out, value, 1, visited);
             }
             out.append('\n');
-            if (out.length() >= MAX_EVENT_RAW_CHARS) {
-                return out.substring(0, MAX_EVENT_RAW_CHARS);
+            if (out.length() >= maxChars) {
+                return out.substring(0, maxChars);
             }
         }
         out.append(">>");
+        return out.toString();
+    }
+
+    static String formatSignatureWidgetRaw(PdfDictionary widget, PdfDictionary sigDict, PdfStream apStream) {
+        StringBuilder out = new StringBuilder();
+        String widgetText = formatPdfDictionary(widget, MAX_SIGNATURE_RAW_CHARS, false);
+        if (widgetText != null) {
+            out.append("% [Widget 字典]\n").append(widgetText);
+        }
+        if (sigDict != null) {
+            if (!out.isEmpty()) {
+                out.append("\n\n");
+            }
+            out.append("% [签名字典 /V]\n");
+            String sigText = formatPdfDictionary(sigDict, MAX_SIGNATURE_RAW_CHARS, true);
+            if (sigText != null) {
+                out.append(sigText);
+            }
+        }
+        if (apStream != null) {
+            if (!out.isEmpty()) {
+                out.append("\n\n");
+            }
+            out.append("% [外观流 /AP /N]\n");
+            String apDictText = formatPdfDictionary(apStream, 2048, false);
+            if (apDictText != null) {
+                out.append(apDictText).append('\n');
+            }
+            try {
+                byte[] bytes = apStream.getBytes();
+                if (bytes != null && bytes.length > 0) {
+                    int remaining = Math.max(256, MAX_SIGNATURE_RAW_CHARS - out.length() - 32);
+                    out.append("stream\n")
+                            .append(formatContentBytes(bytes, Math.min(bytes.length, remaining)))
+                            .append("\nendstream");
+                }
+            } catch (RuntimeException ignored) {
+                // Skip unreadable appearance stream bytes.
+            }
+        }
+        if (out.length() > MAX_SIGNATURE_RAW_CHARS) {
+            return out.substring(0, MAX_SIGNATURE_RAW_CHARS - 1) + "…";
+        }
+        return out.toString();
+    }
+
+    static String formatStampAnnotationRaw(PdfDictionary annot, PdfStream apStream) {
+        StringBuilder out = new StringBuilder();
+        String annotText = formatPdfDictionary(annot, MAX_EVENT_RAW_CHARS, false);
+        if (annotText != null) {
+            out.append(annotText);
+        }
+        if (apStream != null) {
+            try {
+                byte[] bytes = apStream.getBytes();
+                if (bytes != null && bytes.length > 0) {
+                    out.append("\n\n% [外观流 /AP /N]\n")
+                            .append(formatContentBytes(bytes, Math.min(bytes.length, 2048)));
+                }
+            } catch (RuntimeException ignored) {
+                // Skip unreadable appearance stream bytes.
+            }
+        }
+        if (out.length() > MAX_SIGNATURE_RAW_CHARS) {
+            return out.substring(0, MAX_SIGNATURE_RAW_CHARS - 1) + "…";
+        }
         return out.toString();
     }
 
