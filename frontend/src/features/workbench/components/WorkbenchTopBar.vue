@@ -5,6 +5,7 @@ import {
   FileSearch,
   FolderOpen,
   LayoutGrid,
+  PenLine,
   RotateCcw,
   Upload,
   X,
@@ -23,6 +24,8 @@ defineProps<{
   snapshot?: PdfSnapshot;
   health?: Health;
   base64Open: boolean;
+  textEditOpen: boolean;
+  textEditCount: number;
   busy: boolean;
   inspecting: boolean;
   canRestoreOriginal: boolean;
@@ -33,6 +36,7 @@ defineProps<{
 
 const emit = defineEmits<{
   "toggle-base64": [];
+  "toggle-text-edit": [];
   "open-cache-dir": [];
   "pick-file": [];
   inspect: [];
@@ -111,6 +115,26 @@ const emit = defineEmits<{
       >
         <ArrowLeftRight class="size-3.5" />
         PDF ⇄ Base64
+      </Button>
+      <Button
+        v-if="snapshot.inspected"
+        type="button"
+        variant="outline"
+        size="sm"
+        :class="textEditOpen ? 'border-primary bg-primary/10 text-primary' : ''"
+        :aria-pressed="textEditOpen"
+        :disabled="busy || inspecting"
+        title="页面文本编辑：双击改字、拖动移位、Delete 删除"
+        @click="emit('toggle-text-edit')"
+      >
+        <PenLine class="size-3.5" />
+        文本编辑
+        <span
+          v-if="textEditCount > 0"
+          class="rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold tabular-nums text-primary"
+        >
+          {{ textEditCount }}
+        </span>
       </Button>
       <RecentPdfQuickOpen
         v-if="recentPdfs.length > 0"

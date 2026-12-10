@@ -7,6 +7,7 @@ import {
   PenLine,
   SlidersHorizontal,
   Stamp,
+  X,
 } from "@lucide/vue";
 import { useTemplateRef } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
@@ -44,6 +45,7 @@ defineProps<{
   snapshot: PdfSnapshot;
   health?: Health;
   tab: string;
+  textEditOpen: boolean;
   page: number;
   busy: boolean;
   inspecting: boolean;
@@ -133,6 +135,7 @@ const emit = defineEmits<{
   // 文本编辑
   "text-edit-apply": [];
   "text-edit-clear": [];
+  "close-text-edit": [];
 }>();
 
 const fieldEditor = useTemplateRef<InstanceType<typeof FieldEditor>>("fieldEditor");
@@ -169,161 +172,174 @@ defineExpose({ focusField });
       />
     </div>
 
-    <Tabs
-      v-if="snapshot.inspected"
-      :model-value="tab"
-      activation-mode="manual"
-      :unmount-on-hide="false"
-      class="flex min-h-0 min-w-0 flex-1 flex-col"
-      @update:model-value="emit('update:tab', String($event))"
-    >
-      <div class="shrink-0 border-b border-foreground/[0.06] bg-card px-3.5 py-2.5">
-        <TabsList aria-label="文档详情">
-          <TabsTrigger value="fields" class="gap-1 px-1.5 text-[12px]">
-            <SlidersHorizontal class="size-3.5" />
-            字段
-          </TabsTrigger>
-          <TabsTrigger value="signing" class="gap-1 px-1.5 text-[12px]">
-            <Stamp class="size-3.5" />
-            签章
-          </TabsTrigger>
-          <TabsTrigger value="edit" class="gap-1 px-1.5 text-[12px]">
-            <PenLine class="size-3.5" />
-            编辑
-          </TabsTrigger>
-          <TabsTrigger value="layers" class="gap-1 px-1.5 text-[12px]">
-            <Layers class="size-3.5" />
-            分层
-          </TabsTrigger>
-          <TabsTrigger value="stream" class="gap-1 px-1.5 text-[12px]">
-            <Code2 class="size-3.5" />
-            数据流
-          </TabsTrigger>
-        </TabsList>
+    <template v-if="snapshot.inspected">
+      <div v-if="textEditOpen" class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          class="flex shrink-0 items-center justify-between gap-2 border-b border-foreground/[0.06] bg-card px-3.5 py-2.5"
+        >
+          <div class="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+            <PenLine class="size-3.5 text-primary" />
+            <span>页面文本编辑</span>
+          </div>
+          <Button type="button" variant="outline" size="xs" @click="emit('close-text-edit')">
+            <X class="size-3" />
+            退出编辑
+          </Button>
+        </div>
+        <div class="detail-panel-flex p-4">
+          <TextEditPanel
+            :editing="textEditing"
+            :page="page"
+            :page-count="snapshot.inspected.pageCount"
+            :busy="busy"
+            :inspecting="inspecting"
+            :write-enabled="health?.features.writeEnabled === true"
+            :has-signature="snapshot.inspected.hasSignature === true"
+            @apply="emit('text-edit-apply')"
+            @clear="emit('text-edit-clear')"
+            @goto-page="emit('update:page', $event)"
+          />
+        </div>
       </div>
-      <TabsContent value="fields" class="detail-panel p-4">
-        <XfaInspector
-          v-if="isXfaDocument"
-          :xfa="currentXfa"
-          :loading="xfaLoading"
-          :error="xfaError"
-          :filename="snapshot.filename"
-          :active="tab === 'fields'"
-          :dynamic-xfa="dynamicXfa"
-          :can-edit-template="canEditXfaTemplate"
-          :edit-disabled-reason="xfaEditDisabledReason"
-          :busy="busy || inspecting"
-          :binding-draft="xfaBindingDraft"
-          :selected-template-node-path="selectedTemplateNodePath"
-          :locating-path="locatingXfaPath"
-          :located-field="locatedXfa"
-          @retry="emit('xfa-retry')"
-          @locate="emit('xfa-locate', $event)"
-          @locate-template="emit('xfa-locate-template', $event)"
-          @select-template="emit('xfa-select-template', $event)"
-          @update-binding="(path, change) => emit('xfa-update-binding', path, change)"
-          @reset-bindings="emit('xfa-reset-bindings')"
-          @apply-bindings="emit('xfa-apply-bindings', $event)"
-        />
-        <FieldEditor
-          v-else
-          ref="fieldEditor"
-          :view="snapshot.inspected"
-          :draft="draft"
-          :active="activeField"
-          :errors="fieldErrors"
-          :busy="busy || inspecting"
-          @change="(name, value) => emit('field-change', name, value)"
-          @locate="(name, targetPage) => emit('field-locate', name, targetPage)"
-          @save="emit('field-save')"
-        />
-      </TabsContent>
-      <TabsContent value="signing" class="detail-panel-flex p-4">
-        <SigningPanel
-          :snapshot-key="snapshot.key"
-          :cache-key="snapshot.cacheKey"
-          :bytes="snapshot.bytes"
-          :filename="snapshot.filename"
-          :inspected="snapshot.inspected"
-          :signed-by-workbench="snapshot.kind === 'SIGNED'"
-          :mock-stamped-by-workbench="snapshot.kind === 'MOCK_STAMPED'"
-          :enabled="health?.features.signingEnabled === true"
-          :write-enabled="health?.features.writeEnabled === true"
-          :can-mock-stamp="canMockStamp"
-          :blocked="busy || inspecting"
-          :unsaved="dirty"
-          :placement="signaturePlacement"
-          @submitting="emit('update:busy', $event)"
-          @signed="emit('signed', $event)"
-          @mock-stamped="emit('mock-stamped', $event)"
-          @locate-signature="(name, targetPage) => emit('signature-locate', name, targetPage)"
-        />
-      </TabsContent>
-      <TabsContent value="edit" class="detail-panel-flex p-4">
-        <TextEditPanel
-          :editing="textEditing"
-          :page="page"
-          :page-count="snapshot.inspected.pageCount"
-          :busy="busy"
-          :inspecting="inspecting"
-          :write-enabled="health?.features.writeEnabled === true"
-          :has-signature="snapshot.inspected.hasSignature === true"
-          @apply="emit('text-edit-apply')"
-          @clear="emit('text-edit-clear')"
-          @goto-page="emit('update:page', $event)"
-        />
-      </TabsContent>
-      <TabsContent value="layers" class="detail-panel-flex p-4">
-        <LayersInspector
-          :layers="currentLayers"
-          :loading="layersLoading"
-          :error="layersError"
-          :active-revision="activeRevision"
-          :ocg-visibility="ocgVisibility"
-          :active="tab === 'layers'"
-          @retry="emit('layers-retry')"
-          @select-revision="emit('layers-select-revision', $event)"
-          @download-revision="emit('layers-download-revision', $event)"
-          @toggle-ocg="emit('layers-toggle-ocg', $event)"
-          @solo-ocg="emit('layers-solo-ocg', $event)"
-          @reset-ocg="emit('layers-reset-ocg')"
-        />
-      </TabsContent>
-      <TabsContent
-        value="stream"
-        class="min-h-0 flex-1 flex-col p-4 data-[state=active]:flex max-[960px]:h-[max(26rem,70dvh)] max-[960px]:flex-none"
+
+      <Tabs
+        v-show="!textEditOpen"
+        :model-value="tab"
+        activation-mode="manual"
+        :unmount-on-hide="false"
+        class="flex min-h-0 min-w-0 flex-1 flex-col"
+        @update:model-value="emit('update:tab', String($event))"
       >
-        <InfoNotice
-          v-if="dynamicXfa"
-          tone="info"
-          title="动态 XFA 页面"
-          description="页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。"
-        />
-        <StreamInspector
-          v-else
-          :stream="currentStream"
-          :loading="streamLoading"
-          :error="streamError"
-          :raw-stream="currentRawStream"
-          :raw-loading="rawStreamLoading"
-          :raw-error="rawStreamError"
-          :filename="snapshot.filename"
-          :page-number="page"
-          :selected-key="activeStreamKey"
-          :hovered-key="hoveredStreamKey"
-          :reveal-token="streamRevealToken"
-          :keyword="streamKeyword"
-          :active="tab === 'stream'"
-          @update:keyword="emit('update:stream-keyword', $event)"
-          @retry="emit('stream-retry')"
-          @request-raw="emit('stream-raw-request')"
-          @retry-raw="emit('stream-raw-retry')"
-          @select="emit('stream-select', $event)"
-          @hover="emit('stream-hover', $event)"
-          @jump-page="emit('update:page', $event)"
-        />
-      </TabsContent>
-    </Tabs>
+        <div class="shrink-0 border-b border-foreground/[0.06] bg-card px-3.5 py-2.5">
+          <TabsList aria-label="文档详情">
+            <TabsTrigger value="fields" class="gap-1 px-1.5 text-[12px]">
+              <SlidersHorizontal class="size-3.5" />
+              字段
+            </TabsTrigger>
+            <TabsTrigger value="signing" class="gap-1 px-1.5 text-[12px]">
+              <Stamp class="size-3.5" />
+              签章
+            </TabsTrigger>
+            <TabsTrigger value="layers" class="gap-1 px-1.5 text-[12px]">
+              <Layers class="size-3.5" />
+              分层
+            </TabsTrigger>
+            <TabsTrigger value="stream" class="gap-1 px-1.5 text-[12px]">
+              <Code2 class="size-3.5" />
+              数据流
+            </TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="fields" class="detail-panel p-4">
+          <XfaInspector
+            v-if="isXfaDocument"
+            :xfa="currentXfa"
+            :loading="xfaLoading"
+            :error="xfaError"
+            :filename="snapshot.filename"
+            :active="tab === 'fields' && !textEditOpen"
+            :dynamic-xfa="dynamicXfa"
+            :can-edit-template="canEditXfaTemplate"
+            :edit-disabled-reason="xfaEditDisabledReason"
+            :busy="busy || inspecting"
+            :binding-draft="xfaBindingDraft"
+            :selected-template-node-path="selectedTemplateNodePath"
+            :locating-path="locatingXfaPath"
+            :located-field="locatedXfa"
+            @retry="emit('xfa-retry')"
+            @locate="emit('xfa-locate', $event)"
+            @locate-template="emit('xfa-locate-template', $event)"
+            @select-template="emit('xfa-select-template', $event)"
+            @update-binding="(path, change) => emit('xfa-update-binding', path, change)"
+            @reset-bindings="emit('xfa-reset-bindings')"
+            @apply-bindings="emit('xfa-apply-bindings', $event)"
+          />
+          <FieldEditor
+            v-else
+            ref="fieldEditor"
+            :view="snapshot.inspected"
+            :draft="draft"
+            :active="activeField"
+            :errors="fieldErrors"
+            :busy="busy || inspecting"
+            @change="(name, value) => emit('field-change', name, value)"
+            @locate="(name, targetPage) => emit('field-locate', name, targetPage)"
+            @save="emit('field-save')"
+          />
+        </TabsContent>
+        <TabsContent value="signing" class="detail-panel-flex p-4">
+          <SigningPanel
+            :snapshot-key="snapshot.key"
+            :cache-key="snapshot.cacheKey"
+            :bytes="snapshot.bytes"
+            :filename="snapshot.filename"
+            :inspected="snapshot.inspected"
+            :signed-by-workbench="snapshot.kind === 'SIGNED'"
+            :mock-stamped-by-workbench="snapshot.kind === 'MOCK_STAMPED'"
+            :enabled="health?.features.signingEnabled === true"
+            :write-enabled="health?.features.writeEnabled === true"
+            :can-mock-stamp="canMockStamp"
+            :blocked="busy || inspecting"
+            :unsaved="dirty"
+            :placement="signaturePlacement"
+            @submitting="emit('update:busy', $event)"
+            @signed="emit('signed', $event)"
+            @mock-stamped="emit('mock-stamped', $event)"
+            @locate-signature="(name, targetPage) => emit('signature-locate', name, targetPage)"
+          />
+        </TabsContent>
+        <TabsContent value="layers" class="detail-panel-flex p-4">
+          <LayersInspector
+            :layers="currentLayers"
+            :loading="layersLoading"
+            :error="layersError"
+            :active-revision="activeRevision"
+            :ocg-visibility="ocgVisibility"
+            :active="tab === 'layers' && !textEditOpen"
+            @retry="emit('layers-retry')"
+            @select-revision="emit('layers-select-revision', $event)"
+            @download-revision="emit('layers-download-revision', $event)"
+            @toggle-ocg="emit('layers-toggle-ocg', $event)"
+            @solo-ocg="emit('layers-solo-ocg', $event)"
+            @reset-ocg="emit('layers-reset-ocg')"
+          />
+        </TabsContent>
+        <TabsContent
+          value="stream"
+          class="min-h-0 flex-1 flex-col p-4 data-[state=active]:flex max-[960px]:h-[max(26rem,70dvh)] max-[960px]:flex-none"
+        >
+          <InfoNotice
+            v-if="dynamicXfa"
+            tone="info"
+            title="动态 XFA 页面"
+            description="页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。"
+          />
+          <StreamInspector
+            v-else
+            :stream="currentStream"
+            :loading="streamLoading"
+            :error="streamError"
+            :raw-stream="currentRawStream"
+            :raw-loading="rawStreamLoading"
+            :raw-error="rawStreamError"
+            :filename="snapshot.filename"
+            :page-number="page"
+            :selected-key="activeStreamKey"
+            :hovered-key="hoveredStreamKey"
+            :reveal-token="streamRevealToken"
+            :keyword="streamKeyword"
+            :active="tab === 'stream' && !textEditOpen"
+            @update:keyword="emit('update:stream-keyword', $event)"
+            @retry="emit('stream-retry')"
+            @request-raw="emit('stream-raw-request')"
+            @retry-raw="emit('stream-raw-retry')"
+            @select="emit('stream-select', $event)"
+            @hover="emit('stream-hover', $event)"
+            @jump-page="emit('update:page', $event)"
+          />
+        </TabsContent>
+      </Tabs>
+    </template>
 
     <div v-else class="flex min-h-0 min-w-0 flex-1 flex-col items-start justify-center gap-3.5 p-7">
       <StatusBadge tone="ok">仅本地预览</StatusBadge>

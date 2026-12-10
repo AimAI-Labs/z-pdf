@@ -14,6 +14,7 @@ import type { PdfSnapshot } from "./useWorkbenchSnapshot";
 export interface UseStreamSyncOptions {
   currentSnapshot: Ref<PdfSnapshot | undefined>;
   base64Open: Ref<boolean>;
+  textEditOpen: Ref<boolean>;
   tab: Ref<string>;
   dynamicXfa: Ref<boolean>;
   page: Ref<number>;
@@ -61,7 +62,11 @@ export function useStreamSync(options: UseStreamSyncOptions) {
   );
 
   const streamSyncEnabled = computed(
-    () => !options.base64Open.value && options.tab.value === "stream" && !options.dynamicXfa.value,
+    () =>
+      !options.base64Open.value &&
+      !options.textEditOpen.value &&
+      options.tab.value === "stream" &&
+      !options.dynamicXfa.value,
   );
 
   function resetStreamState(): void {

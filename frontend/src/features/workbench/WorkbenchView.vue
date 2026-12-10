@@ -57,6 +57,7 @@ const active = ref<string | null>(null);
 const page = ref(1);
 const tab = ref("fields");
 const base64Open = ref(false);
+const textEditOpen = ref(false);
 const recentOpen = ref(false);
 const signaturePlacement = shallowRef<SignaturePlacement>();
 const lifetime = new AbortController();
@@ -91,6 +92,32 @@ function setBase64Open(open: boolean) {
     delete nextQuery.tool;
     void router.replace({ query: nextQuery });
   }
+}
+
+function setTextEditOpen(open: boolean) {
+  if (open) {
+    if (!currentSnapshot.value?.inspected || busy.value || inspecting.value) return;
+    if (pdfLayers.activeRevision.value !== null) {
+      pdfLayers.selectRevision(null);
+    }
+    if (base64Open.value) {
+      setBase64Open(false);
+    }
+    textEditOpen.value = true;
+    return;
+  }
+  if (!textEditOpen.value) return;
+  if (textEditing.dirty.value) {
+    askDiscard("退出页面文本编辑？", "退出后，当前未应用的文本改动将被清空。", () => {
+      textEditOpen.value = false;
+    });
+    return;
+  }
+  textEditOpen.value = false;
+}
+
+function toggleTextEdit() {
+  setTextEditOpen(!textEditOpen.value);
 }
 
 let resetEditingStateImpl: () => void = () => undefined;
@@ -135,6 +162,7 @@ const textEditing = useTextEditing();
 const streamSync = useStreamSync({
   currentSnapshot,
   base64Open,
+  textEditOpen,
   tab,
   dynamicXfa,
   page,
@@ -185,6 +213,7 @@ resetEditingStateImpl = () => {
   fieldErrors.value.clear();
   signaturePlacement.value = undefined;
   active.value = null;
+  textEditOpen.value = false;
   textEditing.reset();
   streamSync.resetStreamState();
   pdfLayers.resetLayersState();
@@ -212,14 +241,14 @@ const canMockStamp = computed(() =>
 );
 const canPickPlacement = computed(() => supportsPlacement.value || canMockStamp.value);
 const displayedPlacement = computed(() => {
-  if (base64Open.value) return undefined;
+  if (base64Open.value || textEditOpen.value) return undefined;
   // 数据流定位时也保留章位框，便于与定位到的对象区域比对。
   if (tab.value === "stream") return signaturePlacement.value;
   if (tab.value !== "signing") return undefined;
   return canPickPlacement.value ? signaturePlacement.value : undefined;
 });
 const displayedMarkers = computed(() =>
-  streamSync.streamSyncEnabled.value || tab.value === "edit" ? [] : markers.value,
+  streamSync.streamSyncEnabled.value || textEditOpen.value ? [] : markers.value,
 );
 const sealRegions = computed(
   () => inspected.value?.signatures?.flatMap((item) => item.regions) ?? [],
@@ -301,6 +330,8 @@ function recordChange(name: string, value: FieldValue) {
 
 async function selectField(name: string) {
   if (!inspected.value) return;
+  if (textEditOpen.value && textEditing.dirty.value) return;
+  if (textEditOpen.value) textEditOpen.value = false;
   active.value = name;
   setBase64Open(false);
   tab.value = "fields";
@@ -457,8 +488,8 @@ watch([tab, base64Open], () => {
   streamSync.hoveredStreamItem.value = undefined;
 });
 
-watch([tab, () => currentSnapshot.value?.key], ([current]) => {
-  textEditing.setEnabled(current === "edit" && Boolean(currentSnapshot.value?.inspected));
+watch([textEditOpen, () => currentSnapshot.value?.key], ([open]) => {
+  textEditing.setEnabled(open && Boolean(currentSnapshot.value?.inspected));
 });
 
 watch([streamSync.streamSyncEnabled, () => currentSnapshot.value?.key], ([enabled]) => {
@@ -569,6 +600,8 @@ onBeforeUnmount(() => {
       :snapshot="currentSnapshot"
       :health="health"
       :base64-open="base64Open"
+      :text-edit-open="textEditOpen"
+      :text-edit-count="textEditing.changeCount.value"
       :busy="busy"
       :inspecting="inspecting"
       :can-restore-original="canRestoreOriginal"
@@ -576,6 +609,7 @@ onBeforeUnmount(() => {
       :recent-open="recentOpen"
       :recent-shortcut-label="recentShortcutLabel"
       @toggle-base64="setBase64Open(!base64Open)"
+      @toggle-text-edit="toggleTextEdit"
       @open-cache-dir="handleOpenCacheDir"
       @pick-file="triggerFilePick"
       @inspect="inspectCurrentSnapshot"
@@ -608,6 +642,7 @@ onBeforeUnmount(() => {
           :placement="displayedPlacement"
           :placement-enabled="
             !base64Open &&
+            !textEditOpen &&
             !pdfLayers.activeRevisionLayer.value &&
             tab === 'signing' &&
             canPickPlacement &&
@@ -645,6 +680,7 @@ onBeforeUnmount(() => {
           :snapshot="currentSnapshot"
           :health="health"
           :tab="tab"
+          :text-edit-open="textEditOpen"
           :page="page"
           :busy="busy"
           :inspecting="inspecting"
@@ -712,6 +748,7 @@ onBeforeUnmount(() => {
           @stream-raw-retry="streamSync.retryRawStream"
           @text-edit-apply="applyTextEdits"
           @text-edit-clear="textEditing.reset"
+          @close-text-edit="setTextEditOpen(false)"
           @stream-select="streamSync.handleSelectStreamEvent"
           @stream-hover="streamSync.handleHoverStreamEvent"
           @layers-retry="pdfLayers.retryLayers"
