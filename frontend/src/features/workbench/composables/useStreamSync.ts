@@ -1,6 +1,12 @@
 import { computed, ref, shallowRef, type Ref } from "vue";
 import { toast } from "@/components/ui/toast";
-import { inspectPdfStream, type PdfStreamResult, type StreamHighlight } from "../api";
+import {
+  inspectPdfRawStream,
+  inspectPdfStream,
+  type PdfRawStreamResult,
+  type PdfStreamResult,
+  type StreamHighlight,
+} from "../api";
 import { streamEventKey } from "../streamSearch";
 import { useSnapshotResource } from "./useSnapshotResource";
 import type { PdfSnapshot } from "./useWorkbenchSnapshot";
@@ -40,6 +46,20 @@ export function useStreamSync(options: UseStreamSyncOptions) {
     },
   );
 
+  const {
+    data: currentRawStream,
+    loading: rawStreamLoading,
+    error: rawStreamError,
+    load: loadRawStream,
+    retry: retryRawStream,
+    cancel: cancelRawStreamRequest,
+    reset: resetRawStreamResource,
+  } = useSnapshotResource<PdfRawStreamResult, PdfSnapshot>(
+    options.currentSnapshot,
+    (snapshot, signal) =>
+      inspectPdfRawStream(snapshot.bytes, snapshot.filename, signal, snapshot.cacheKey),
+  );
+
   const streamSyncEnabled = computed(
     () => !options.base64Open.value && options.tab.value === "stream" && !options.dynamicXfa.value,
   );
@@ -49,6 +69,7 @@ export function useStreamSync(options: UseStreamSyncOptions) {
     hoveredStreamItem.value = undefined;
     const prevSameKey = Boolean(currentStream.value);
     resetStreamResource();
+    resetRawStreamResource();
     if (!prevSameKey) {
       streamKeyword.value = "";
     }
@@ -104,10 +125,16 @@ export function useStreamSync(options: UseStreamSyncOptions) {
     currentStream,
     streamLoading,
     streamError,
+    currentRawStream,
+    rawStreamLoading,
+    rawStreamError,
     streamSyncEnabled,
     loadStream,
     retryStream,
     cancelStreamRequest,
+    loadRawStream,
+    retryRawStream,
+    cancelRawStreamRequest,
     resetStreamState,
     handleSelectStreamEvent,
     handlePreviewSelectStreamEvent,

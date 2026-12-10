@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight, Code2, Layers, RefreshCw } fr
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { PdfStreamResult, StreamEvent, StreamHighlight } from "../api";
+import type { PdfRawStreamResult, PdfStreamResult, StreamEvent, StreamHighlight } from "../api";
 import {
   findKeywordMatches,
   findSplitKeywordPages,
@@ -24,6 +24,10 @@ const props = defineProps<{
   stream?: PdfStreamResult;
   loading: boolean;
   error: string;
+  rawStream?: PdfRawStreamResult;
+  rawLoading: boolean;
+  rawError: string;
+  filename: string;
   pageNumber: number;
   selectedKey: string | null;
   hoveredKey?: string | null;
@@ -34,6 +38,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   retry: [];
+  "retry-raw": [];
+  "request-raw": [];
   select: [payload: StreamHighlight & { eventIndex: number }];
   hover: [payload: (StreamHighlight & { eventIndex: number }) | undefined];
   "jump-page": [pageNumber: number];
@@ -242,6 +248,16 @@ watch([subTab, typeFilter, scope, eventPage], () => {
   emit("hover", undefined);
   expandedKey.value = null;
 });
+
+watch(
+  [subTab, () => props.active, () => props.stream?.sha256],
+  ([currentSubTab, isActive]) => {
+    if (isActive && currentSubTab === "raw" && !props.rawStream && !props.rawLoading) {
+      emit("request-raw");
+    }
+  },
+  { immediate: true },
+);
 
 watch(
   () => [props.active, props.stream?.sha256] as const,
@@ -474,8 +490,13 @@ async function jumpToMatch(index: number) {
         <TabsContent value="raw" class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex">
           <StreamRawTab
             :page-number="pageNumber"
+            :filename="filename"
             :current-page="currentPage"
+            :raw-stream="rawStream"
+            :raw-loading="rawLoading"
+            :raw-error="rawError"
             :active="active && subTab === 'raw'"
+            @retry="emit('retry-raw')"
           />
         </TabsContent>
       </Tabs>

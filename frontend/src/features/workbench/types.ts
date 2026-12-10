@@ -146,6 +146,27 @@ export interface PdfStreamResult {
   cacheHit?: boolean;
 }
 
+export interface RawStreamPageSection {
+  pageNumber: number;
+  contentStreamCount: number;
+  formXObjectCount: number;
+  annotationCount: number;
+  byteLength: number;
+  content: string;
+}
+
+export interface PdfRawStreamResult {
+  sha256: string;
+  pageCount: number;
+  totalObjects: number;
+  totalStreams: number;
+  totalChars: number;
+  truncated: boolean;
+  documentHeader: string;
+  pages: RawStreamPageSection[];
+  cacheHit?: boolean;
+}
+
 export interface XfaEntry {
   path: string;
   name: string;

@@ -16,6 +16,7 @@ import io.github.aimailabs.zpdf.error.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
 import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
+import io.github.aimailabs.zpdf.pdf.PdfFullRawStreamExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.pdf.PdfSignatureLocator;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
@@ -42,6 +43,7 @@ public class PdfWorkbenchService {
     private final PdfSignatureLocator signatureLocator;
     private final PdfFields fields;
     private final PdfContentStreamExtractor streamExtractor;
+    private final PdfFullRawStreamExtractor fullRawStreamExtractor;
     private final PdfXfaExtractor xfaExtractor;
     private final PdfXfaTemplateEditor xfaTemplateEditor;
     private final PdfTextEditor textEditor;
@@ -51,6 +53,7 @@ public class PdfWorkbenchService {
 
     public PdfWorkbenchService(PdfTempWorkspace workspace, PdfCacheStore cacheStore, PdfInspection inspection,
             PdfSignatureLocator signatureLocator, PdfFields fields, PdfContentStreamExtractor streamExtractor,
+            PdfFullRawStreamExtractor fullRawStreamExtractor,
             PdfXfaExtractor xfaExtractor, PdfXfaTemplateEditor xfaTemplateEditor, PdfTextEditor textEditor,
             SigningService signing, MockStampService mockStamp, WorkbenchProperties properties) {
         this.workspace = workspace;
@@ -59,6 +62,7 @@ public class PdfWorkbenchService {
         this.signatureLocator = signatureLocator;
         this.fields = fields;
         this.streamExtractor = streamExtractor;
+        this.fullRawStreamExtractor = fullRawStreamExtractor;
         this.xfaExtractor = xfaExtractor;
         this.xfaTemplateEditor = xfaTemplateEditor;
         this.textEditor = textEditor;
@@ -288,6 +292,30 @@ public class PdfWorkbenchService {
         }
     }
 
+    public RawStreamView extractRawStream(PdfInput input, UUID traceId) throws IOException {
+        long started = System.nanoTime();
+        try (var lease = acquireSource(input)) {
+            var captured = lease.captured();
+            var extracted = fullRawStreamExtractor.extract(captured.path());
+            lease.cacheIfUploaded(cacheStore);
+            log.info("pdf_op action=RAW_STREAM result=SUCCEEDED traceId={} bytes={} pages={} objects={} streams={} "
+                    + "chars={} truncated={} cacheHit={} durationMs={}",
+                    traceId, captured.size(), extracted.pageCount(), extracted.totalObjects(),
+                    extracted.totalStreams(), extracted.totalChars(), extracted.truncated(),
+                    lease.fromCache(), elapsedMs(started));
+            return new RawStreamView(
+                    captured.sha256(),
+                    extracted.pageCount(),
+                    extracted.totalObjects(),
+                    extracted.totalStreams(),
+                    extracted.totalChars(),
+                    extracted.truncated(),
+                    extracted.documentHeader(),
+                    extracted.pages(),
+                    lease.fromCache());
+        }
+    }
+
     public XfaView extractXfa(PdfInput input, UUID traceId) throws IOException {
         long started = System.nanoTime();
         try (var lease = acquireSource(input)) {
@@ -494,6 +522,11 @@ public class PdfWorkbenchService {
 
     public record StreamView(String sha256, int pageCount, int totalEvents, boolean eventsTruncated,
             List<PdfContentStreamExtractor.PageStream> pages, boolean cacheHit) {
+    }
+
+    public record RawStreamView(String sha256, int pageCount, int totalObjects, int totalStreams, int totalChars,
+            boolean truncated, String documentHeader, List<PdfFullRawStreamExtractor.PageRawSection> pages,
+            boolean cacheHit) {
     }
 
     public record XfaView(String sha256, boolean present, String dataRoot, String dataXml, boolean dataXmlTruncated,

@@ -11,6 +11,7 @@ import type {
   FieldValue,
   Health,
   MockStampResult,
+  PdfRawStreamResult,
   PdfStreamResult,
   PdfXfaResult,
   SignaturePlacement,
@@ -59,6 +60,9 @@ defineProps<{
   currentStream?: PdfStreamResult;
   streamLoading: boolean;
   streamError: string;
+  currentRawStream?: PdfRawStreamResult;
+  rawStreamLoading: boolean;
+  rawStreamError: string;
   activeStreamKey: string | null;
   hoveredStreamKey: string | null;
   streamRevealToken: number;
@@ -97,6 +101,8 @@ const emit = defineEmits<{
   "signature-locate": [fieldName: string, page: number];
   // Stream
   "stream-retry": [];
+  "stream-raw-request": [];
+  "stream-raw-retry": [];
   "stream-select": [payload: StreamHighlight & { eventIndex: number }];
   "stream-hover": [payload: (StreamHighlight & { eventIndex: number }) | undefined];
   // 文本编辑
@@ -253,6 +259,10 @@ defineExpose({ focusField });
           :stream="currentStream"
           :loading="streamLoading"
           :error="streamError"
+          :raw-stream="currentRawStream"
+          :raw-loading="rawStreamLoading"
+          :raw-error="rawStreamError"
+          :filename="snapshot.filename"
           :page-number="page"
           :selected-key="activeStreamKey"
           :hovered-key="hoveredStreamKey"
@@ -261,6 +271,8 @@ defineExpose({ focusField });
           :active="tab === 'stream'"
           @update:keyword="emit('update:stream-keyword', $event)"
           @retry="emit('stream-retry')"
+          @request-raw="emit('stream-raw-request')"
+          @retry-raw="emit('stream-raw-retry')"
           @select="emit('stream-select', $event)"
           @hover="emit('stream-hover', $event)"
           @jump-page="emit('update:page', $event)"
