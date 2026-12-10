@@ -15,6 +15,7 @@ import InfoNotice from "@/components/ui/InfoNotice.vue";
 import type { Viewport } from "@/lib/pdfjs";
 import type {
   PdfFormat,
+  PdfVersionInfo,
   SignaturePlacement,
   StreamEvent,
   StreamHighlight,
@@ -45,6 +46,7 @@ const props = defineProps<{
   pageNumber: number;
   pageCount?: number;
   pdfFormat?: PdfFormat;
+  versionInfo?: PdfVersionInfo | null;
   inspected?: boolean;
   hasSignature?: boolean;
   editable?: boolean;
@@ -241,6 +243,7 @@ const pdfTypeNotice = computed(() =>
     pdfDocument: pdfDocument.value,
     loadError: loadError.value,
     pdfVersion: pdfVersion.value,
+    versionInfo: props.versionInfo,
     xfaFallback: xfaFallback.value,
     hasAcroForm: hasAcroForm.value,
     hasXfa: hasXfa.value,

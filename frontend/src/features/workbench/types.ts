@@ -240,6 +240,20 @@ export interface SignatureLocation {
   regions: SignatureRegionInfo[];
 }
 
+export interface PdfVersionInfo {
+  effectiveVersion: string | null;
+  headerVersion: string | null;
+  catalogVersion: string | null;
+  standardLabel: string | null;
+  extensions: string[];
+  conformance: string | null;
+  xfaVersion: string | null;
+  producer: string | null;
+  creator: string | null;
+  crossRefType: string | null;
+  linearized: boolean;
+}
+
 export interface InspectResult {
   name: string;
   sha256: string;
@@ -254,6 +268,7 @@ export interface InspectResult {
   warnings: string[];
   cached?: boolean;
   cacheHit?: boolean;
+  versionInfo?: PdfVersionInfo | null;
   capabilities: {
     canEdit: boolean;
     canSign: boolean;

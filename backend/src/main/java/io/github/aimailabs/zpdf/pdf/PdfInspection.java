@@ -1,15 +1,23 @@
 package io.github.aimailabs.zpdf.pdf;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.itextpdf.io.source.GetBufferedRandomAccessSource;
 import com.itextpdf.io.source.RandomAccessSourceFactory;
@@ -18,8 +26,13 @@ import com.itextpdf.kernel.pdf.MemoryLimitsAwareHandler;
 import com.itextpdf.kernel.pdf.PdfArray;
 import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfDocumentInfo;
 import com.itextpdf.kernel.pdf.PdfName;
+import com.itextpdf.kernel.pdf.PdfObject;
 import com.itextpdf.kernel.pdf.PdfReader;
+import com.itextpdf.kernel.pdf.PdfStream;
+import com.itextpdf.kernel.pdf.PdfString;
+import com.itextpdf.kernel.pdf.PdfVersion;
 import com.itextpdf.kernel.pdf.PdfWriter;
 import com.itextpdf.kernel.pdf.ReaderProperties;
 import com.itextpdf.kernel.pdf.StampingProperties;
@@ -36,7 +49,25 @@ import org.springframework.stereotype.Component;
 public class PdfInspection {
     private static final Logger log = LoggerFactory.getLogger(PdfInspection.class);
     private static final int MAX_FORM_NODES = 5_000;
+    private static final int HEADER_PROBE_BYTES = 1024;
+    private static final int MAX_METADATA_CHARS = 120;
     private static final PdfName USAGE_RIGHTS = new PdfName("UR");
+    private static final PdfName EXTENSIONS = new PdfName("Extensions");
+    private static final PdfName EXTENSION_LEVEL = new PdfName("ExtensionLevel");
+    private static final Pattern HEADER_VERSION_PATTERN = Pattern.compile("%PDF-(\\d+\\.\\d+)");
+    private static final Pattern XFA_TEMPLATE_VERSION_PATTERN =
+            Pattern.compile("xfa-template/(\\d+\\.\\d+)");
+    private static final Pattern XMP_PDFA_PART_ATTR = Pattern.compile("pdfaid:part=[\"']([^\"']+)[\"']");
+    private static final Pattern XMP_PDFA_PART_ELEM = Pattern.compile("<pdfaid:part>\\s*([^<\\s]+)\\s*</pdfaid:part>");
+    private static final Pattern XMP_PDFA_CONF_ATTR =
+            Pattern.compile("pdfaid:conformance=[\"']([^\"']+)[\"']");
+    private static final Pattern XMP_PDFA_CONF_ELEM =
+            Pattern.compile("<pdfaid:conformance>\\s*([^<\\s]+)\\s*</pdfaid:conformance>");
+    private static final Pattern XMP_PDFUA_PART_ATTR = Pattern.compile("pdfuaid:part=[\"']([^\"']+)[\"']");
+    private static final Pattern XMP_PDFUA_PART_ELEM = Pattern.compile("<pdfuaid:part>\\s*([^<\\s]+)\\s*</pdfuaid:part>");
+    private static final Pattern XMP_PDFX_ATTR = Pattern.compile("GTS_PDFXVersion=[\"']([^\"']+)[\"']");
+    private static final Pattern XMP_PDFX_ELEM =
+            Pattern.compile("<[^>]*GTS_PDFXVersion[^>]*>\\s*([^<]+?)\\s*</");
     private final int maxPages;
     private final Semaphore slots;
     private final long parseTimeNanos;
@@ -63,10 +94,31 @@ public class PdfInspection {
         ACROFORM, XFA, HYBRID_XFA, PLAIN
     }
 
-    public record Metadata(int pageCount, Format format, boolean hasSignature) {
+    public record VersionInfo(
+            String effectiveVersion,
+            String headerVersion,
+            String catalogVersion,
+            String standardLabel,
+            List<String> extensions,
+            String conformance,
+            String xfaVersion,
+            String producer,
+            String creator,
+            String crossRefType,
+            boolean linearized) {
+        public VersionInfo {
+            extensions = extensions == null ? List.of() : List.copyOf(extensions);
+        }
+    }
+
+    public record Metadata(int pageCount, Format format, boolean hasSignature, VersionInfo versionInfo) {
+        public Metadata(int pageCount, Format format, boolean hasSignature) {
+            this(pageCount, format, hasSignature, null);
+        }
     }
 
     public Metadata inspect(Path path) {
+        HeaderProbe headerProbe = probeHeader(path);
         return read(path, document -> {
             var catalog = document.getCatalog().getPdfObject();
             var form = catalog.getAsDictionary(PdfName.AcroForm);
@@ -107,8 +159,239 @@ public class PdfInspection {
             } else {
                 format = fields == null || fields.isEmpty() ? Format.PLAIN : Format.ACROFORM;
             }
-            return new Metadata(document.getNumberOfPages(), format, signed);
+            VersionInfo versionInfo = extractVersionInfo(document, catalog, form, headerProbe);
+            return new Metadata(document.getNumberOfPages(), format, signed, versionInfo);
         });
+    }
+
+    private record HeaderProbe(String headerVersion, boolean linearized) {
+    }
+
+    private static HeaderProbe probeHeader(Path path) {
+        if (path == null) {
+            return new HeaderProbe(null, false);
+        }
+        try (InputStream in = Files.newInputStream(path)) {
+            byte[] buf = in.readNBytes(HEADER_PROBE_BYTES);
+            String head = new String(buf, StandardCharsets.ISO_8859_1);
+            Matcher versionMatcher = HEADER_VERSION_PATTERN.matcher(head);
+            String headerVersion = versionMatcher.find() ? versionMatcher.group(1) : null;
+            boolean linearized = head.contains("/Linearized");
+            return new HeaderProbe(headerVersion, linearized);
+        } catch (IOException | RuntimeException ignored) {
+            return new HeaderProbe(null, false);
+        }
+    }
+
+    private static VersionInfo extractVersionInfo(
+            PdfDocument document,
+            PdfDictionary catalog,
+            PdfDictionary form,
+            HeaderProbe headerProbe) {
+        PdfName catalogVerName = catalog.getAsName(PdfName.Version);
+        String catalogVersion = cleanVersionNumber(catalogVerName == null ? null : catalogVerName.getValue());
+        PdfVersion docPdfVersion = document.getPdfVersion();
+        String effectiveVersion = cleanVersionNumber(docPdfVersion == null ? null : docPdfVersion.toString());
+        if (effectiveVersion == null) {
+            effectiveVersion = catalogVersion != null ? catalogVersion : headerProbe.headerVersion();
+        }
+        String standardLabel = resolveStandardLabel(effectiveVersion);
+        List<String> extensions = extractExtensions(catalog);
+        String conformance = extractConformance(document);
+        String xfaVersion = extractXfaVersion(form);
+
+        PdfDocumentInfo info = document.getDocumentInfo();
+        String producer = cleanMetaString(info == null ? null : info.getProducer());
+        String creator = cleanMetaString(info == null ? null : info.getCreator());
+        String crossRefType = resolveCrossRefType(document);
+
+        return new VersionInfo(
+                effectiveVersion,
+                headerProbe.headerVersion(),
+                catalogVersion,
+                standardLabel,
+                extensions,
+                conformance,
+                xfaVersion,
+                producer,
+                creator,
+                crossRefType,
+                headerProbe.linearized());
+    }
+
+    private static String cleanVersionNumber(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String cleaned = raw.strip();
+        if (cleaned.startsWith("/")) {
+            cleaned = cleaned.substring(1);
+        }
+        if (cleaned.startsWith("PDF-")) {
+            cleaned = cleaned.substring(4);
+        }
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+
+    private static String resolveStandardLabel(String version) {
+        if (version == null) {
+            return null;
+        }
+        return switch (version) {
+            case "1.7" -> "ISO 32000-1";
+            case "2.0" -> "ISO 32000-2";
+            case "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6" -> "PDF Reference " + version;
+            default -> "PDF " + version;
+        };
+    }
+
+    private static List<String> extractExtensions(PdfDictionary catalog) {
+        PdfDictionary extDict = catalog.getAsDictionary(EXTENSIONS);
+        if (extDict == null || extDict.isEmpty()) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>();
+        for (PdfName key : extDict.keySet()) {
+            PdfDictionary detail = extDict.getAsDictionary(key);
+            if (detail == null) {
+                continue;
+            }
+            var level = detail.getAsNumber(EXTENSION_LEVEL);
+            var base = detail.getAsName(PdfName.BaseVersion);
+            StringBuilder label = new StringBuilder(key.getValue());
+            if (level != null) {
+                label.append(" Ext.").append(level.intValue());
+            } else if (base != null) {
+                String baseVer = cleanVersionNumber(base.getValue());
+                if (baseVer != null) {
+                    label.append(" (").append(baseVer).append(')');
+                }
+            }
+            result.add(label.toString());
+        }
+        return List.copyOf(result);
+    }
+
+    private static String extractConformance(PdfDocument document) {
+        List<String> tags = new ArrayList<>();
+        byte[] xmpBytes = null;
+        try {
+            xmpBytes = document.getXmpMetadataBytes();
+        } catch (RuntimeException ignored) {
+            xmpBytes = null;
+        }
+        String xmp = (xmpBytes == null || xmpBytes.length == 0)
+                ? ""
+                : new String(xmpBytes, StandardCharsets.UTF_8);
+
+        if (!xmp.isEmpty()) {
+            String pdfaPart = firstGroup(xmp, XMP_PDFA_PART_ATTR, XMP_PDFA_PART_ELEM);
+            if (pdfaPart != null) {
+                String pdfaConf = firstGroup(xmp, XMP_PDFA_CONF_ATTR, XMP_PDFA_CONF_ELEM);
+                tags.add("PDF/A-" + pdfaPart.strip()
+                        + (pdfaConf == null ? "" : pdfaConf.strip().toLowerCase(Locale.ROOT)));
+            }
+            String pdfuaPart = firstGroup(xmp, XMP_PDFUA_PART_ATTR, XMP_PDFUA_PART_ELEM);
+            if (pdfuaPart != null) {
+                tags.add("PDF/UA-" + pdfuaPart.strip());
+            }
+        }
+
+        String pdfx = null;
+        PdfDocumentInfo info = document.getDocumentInfo();
+        if (info != null) {
+            pdfx = cleanMetaString(info.getMoreInfo("GTS_PDFXVersion"));
+        }
+        if (pdfx == null && !xmp.isEmpty()) {
+            pdfx = cleanMetaString(firstGroup(xmp, XMP_PDFX_ATTR, XMP_PDFX_ELEM));
+        }
+        if (pdfx != null) {
+            tags.add(pdfx);
+        }
+
+        return tags.isEmpty() ? null : String.join(" · ", tags);
+    }
+
+    private static String firstGroup(String text, Pattern first, Pattern second) {
+        Matcher m1 = first.matcher(text);
+        if (m1.find()) {
+            return m1.group(1);
+        }
+        Matcher m2 = second.matcher(text);
+        if (m2.find()) {
+            return m2.group(1);
+        }
+        return null;
+    }
+
+    private static String extractXfaVersion(PdfDictionary form) {
+        if (form == null || !form.containsKey(PdfName.XFA)) {
+            return null;
+        }
+        PdfObject xfaObj = form.get(PdfName.XFA, true);
+        if (xfaObj instanceof PdfStream stream) {
+            return matchXfaTemplateVersion(stream);
+        }
+        if (xfaObj instanceof PdfArray array) {
+            for (int i = 0; i + 1 < array.size(); i += 2) {
+                PdfString name = array.getAsString(i);
+                PdfStream packet = array.getAsStream(i + 1);
+                if (packet == null) {
+                    continue;
+                }
+                if (name == null || "template".equals(name.toUnicodeString())) {
+                    String ver = matchXfaTemplateVersion(packet);
+                    if (ver != null) {
+                        return ver;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String matchXfaTemplateVersion(PdfStream stream) {
+        try {
+            byte[] bytes = stream.getBytes();
+            if (bytes == null || bytes.length == 0) {
+                return null;
+            }
+            int len = Math.min(bytes.length, 4096);
+            String head = new String(bytes, 0, len, StandardCharsets.UTF_8);
+            Matcher matcher = XFA_TEMPLATE_VERSION_PATTERN.matcher(head);
+            return matcher.find() ? "XFA " + matcher.group(1) : null;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static String resolveCrossRefType(PdfDocument document) {
+        try {
+            PdfReader reader = document.getReader();
+            if (reader != null && reader.hasHybridXref()) {
+                return "HYBRID";
+            }
+            if ((reader != null && reader.hasXrefStm())
+                    || PdfName.XRef.equals(document.getTrailer().getAsName(PdfName.Type))) {
+                return "XREF_STREAM";
+            }
+            return "XREF_TABLE";
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static String cleanMetaString(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder();
+        raw.codePoints()
+                .filter(cp -> !Character.isISOControl(cp) && Character.getType(cp) != Character.FORMAT)
+                .limit(MAX_METADATA_CHARS)
+                .forEach(out::appendCodePoint);
+        String cleaned = out.toString().strip();
+        return cleaned.isEmpty() ? null : cleaned;
     }
 
     private record FormNode(PdfDictionary dictionary, PdfName inheritedType, int depth) {

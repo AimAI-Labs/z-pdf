@@ -569,6 +569,7 @@ onBeforeUnmount(() => {
           :page-number="page"
           :page-count="currentSnapshot.pageCount"
           :pdf-format="inspected?.format"
+          :version-info="inspected?.versionInfo"
           :inspected="Boolean(inspected)"
           :has-signature="inspected?.hasSignature === true"
           :editable="inspected?.editable === true"
