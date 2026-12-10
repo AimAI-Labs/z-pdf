@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { AlertTriangle, Copy, Download, RefreshCw } from "@lucide/vue";
+import { SwitchRoot, SwitchThumb } from "reka-ui";
 import { computed, ref } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { useClipboardCopy } from "@/lib/clipboard";
 import { triggerTextDownload } from "@/lib/download";
 import { formatBytes } from "@/lib/format";
 import type { PdfRawStreamResult, StreamPage } from "../api";
+import { formatRawStreamDisplay } from "./rawStreamFormatter";
 
 const props = defineProps<{
   pageNumber: number;
@@ -24,6 +26,7 @@ const emit = defineEmits<{
 
 type RawScope = "ALL" | "PAGE";
 const scope = ref<RawScope>("ALL");
+const showAnnotated = ref(false);
 const { copy } = useClipboardCopy({ errorMessage: "复制失败，请手动选中复制。" });
 
 const fullDocumentText = computed(() => {
@@ -37,46 +40,76 @@ const rawPageSection = computed(() =>
   props.rawStream?.pages.find((item) => item.pageNumber === props.pageNumber),
 );
 
-const displayedText = computed(() => {
+const rawSource = computed<{ text: string; contentStreamOnly: boolean }>(() => {
   if (scope.value === "ALL") {
-    return fullDocumentText.value;
+    return { text: fullDocumentText.value, contentStreamOnly: false };
   }
-  return rawPageSection.value?.content || props.currentPage?.contentStream || "";
+  if (rawPageSection.value?.content) {
+    return { text: rawPageSection.value.content, contentStreamOnly: false };
+  }
+  return { text: props.currentPage?.contentStream || "", contentStreamOnly: true };
 });
 
-const displayedTitle = computed(() =>
-  scope.value === "ALL"
-    ? "整份 PDF 完整原始结构与 Content Stream"
-    : `第 ${props.pageNumber} 页原始 Content Stream`,
+const displayedText = computed(() =>
+  formatRawStreamDisplay(rawSource.value.text, {
+    annotated: showAnnotated.value,
+    contentStreamOnly: rawSource.value.contentStreamOnly,
+  }),
 );
+
+const displayedTitle = computed(() => {
+  const modeSuffix = showAnnotated.value ? "带注释流" : "完整解析流";
+  return scope.value === "ALL"
+    ? `整份 PDF 原始结构与 Content Stream（${modeSuffix}）`
+    : `第 ${props.pageNumber} 页原始 Content Stream（${modeSuffix}）`;
+});
 
 function downloadRawText() {
   if (!displayedText.value) return;
   const base = props.filename.replace(/\.pdf$/i, "") || "document";
-  const suffix = scope.value === "ALL" ? "full-stream" : `page-${props.pageNumber}-stream`;
-  triggerTextDownload(displayedText.value, `${base}-${suffix}.txt`);
+  const scopeSuffix = scope.value === "ALL" ? "full-stream" : `page-${props.pageNumber}-stream`;
+  const modeSuffix = showAnnotated.value ? "annotated" : "raw";
+  triggerTextDownload(displayedText.value, `${base}-${scopeSuffix}-${modeSuffix}.txt`);
 }
 </script>
 
 <template>
   <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[12px]">
-    <div class="inline-flex items-center gap-1" role="group" aria-label="原始流范围">
-      <Button
-        type="button"
-        size="xs"
-        :variant="scope === 'ALL' ? 'default' : 'outline'"
-        @click="scope = 'ALL'"
+    <div class="flex flex-wrap items-center gap-2.5">
+      <div class="inline-flex items-center gap-1" role="group" aria-label="原始流范围">
+        <Button
+          type="button"
+          size="xs"
+          :variant="scope === 'ALL' ? 'default' : 'outline'"
+          @click="scope = 'ALL'"
+        >
+          整份 PDF（完整）
+        </Button>
+        <Button
+          type="button"
+          size="xs"
+          :variant="scope === 'PAGE' ? 'default' : 'outline'"
+          @click="scope = 'PAGE'"
+        >
+          仅第 {{ pageNumber }} 页
+        </Button>
+      </div>
+
+      <label
+        class="inline-flex cursor-pointer items-center gap-1.5 select-none text-[11px] text-muted-foreground hover:text-foreground"
+        title="切换显示方式：关闭为完整解析的原始流，开启为带中文注释的流"
       >
-        整份 PDF（完整）
-      </Button>
-      <Button
-        type="button"
-        size="xs"
-        :variant="scope === 'PAGE' ? 'default' : 'outline'"
-        @click="scope = 'PAGE'"
-      >
-        仅第 {{ pageNumber }} 页
-      </Button>
+        <SwitchRoot
+          v-model="showAnnotated"
+          aria-label="切换带注释的数据流"
+          class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border border-foreground/15 bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[state=checked]:border-primary data-[state=checked]:bg-primary"
+        >
+          <SwitchThumb
+            class="block size-3 translate-x-0.5 rounded-full bg-background shadow-xs transition-transform data-[state=checked]:translate-x-3.5"
+          />
+        </SwitchRoot>
+        <span :class="showAnnotated ? 'font-medium text-foreground' : ''">带注释</span>
+      </label>
     </div>
 
     <span v-if="rawStream" class="text-[11px] tabular-nums text-muted-foreground">
@@ -139,8 +172,8 @@ function downloadRawText() {
               displayedText,
               undefined,
               scope === 'ALL'
-                ? '已复制整份 PDF 完整原始流源码。'
-                : `已复制第 ${pageNumber} 页原始流源码。`,
+                ? `已复制整份 PDF ${showAnnotated ? '带注释流源码' : '完整解析流源码'}。`
+                : `已复制第 ${pageNumber} 页${showAnnotated ? '带注释流源码' : '完整解析流源码'}。`,
             )
           "
         >

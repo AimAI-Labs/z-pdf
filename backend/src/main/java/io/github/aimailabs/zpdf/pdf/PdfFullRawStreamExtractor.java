@@ -92,10 +92,11 @@ public class PdfFullRawStreamExtractor {
             String headerLine,
             CharBudget budget) {
         StringBuilder out = new StringBuilder();
+        String effectiveHeader = headerLine != null ? headerLine : "%PDF-" + document.getPdfVersion();
+        out.append(effectiveHeader).append('\n');
         out.append("% ============================================================\n");
         out.append("% ZPDF 完整原始 PDF 结构与内容流导出\n");
-        out.append("% 文件头: ").append(headerLine != null ? headerLine : "%PDF-" + document.getPdfVersion())
-                .append('\n');
+        out.append("% 文件头: ").append(effectiveHeader).append('\n');
         out.append("% PDF 有效版本: ").append(document.getPdfVersion()).append('\n');
         out.append("% 文件大小: ").append(fileBytes).append(" bytes\n");
         out.append("% 总页数: ").append(pageCount).append(" | 间接对象总数: ").append(totalObjects).append('\n');
@@ -103,35 +104,27 @@ public class PdfFullRawStreamExtractor {
 
         PdfDictionary trailer = document.getTrailer();
         if (trailer != null) {
-            out.append("% [Trailer 字典]\n");
+            out.append("% [Trailer 字典]\ntrailer\n");
             appendDictionary(out, trailer, budget, true);
             out.append("\n\n");
         }
 
         PdfDictionary catalog = document.getCatalog().getPdfObject();
-        out.append("% [Catalog 字典] ").append(objRefLabel(catalog)).append('\n');
-        appendDictionary(out, catalog, budget, true);
-        out.append("\n\n");
+        appendIndirectDictionarySection(out, "% [Catalog 字典]", catalog, budget);
 
         PdfDictionary info = trailer == null ? null : trailer.getAsDictionary(PdfName.Info);
         if (info != null) {
-            out.append("% [Info 元数据字典] ").append(objRefLabel(info)).append('\n');
-            appendDictionary(out, info, budget, true);
-            out.append("\n\n");
+            appendIndirectDictionarySection(out, "% [Info 元数据字典]", info, budget);
         }
 
         PdfDictionary perms = catalog.getAsDictionary(PdfName.Perms);
         if (perms != null && !perms.isEmpty()) {
-            out.append("% [Catalog /Perms 字典] ").append(objRefLabel(perms)).append('\n');
-            appendDictionary(out, perms, budget, true);
-            out.append("\n\n");
+            appendIndirectDictionarySection(out, "% [Catalog /Perms 字典]", perms, budget);
         }
 
         PdfDictionary acroForm = catalog.getAsDictionary(PdfName.AcroForm);
         if (acroForm != null) {
-            out.append("% [AcroForm 字典] ").append(objRefLabel(acroForm)).append('\n');
-            appendDictionary(out, acroForm, budget, true);
-            out.append("\n\n");
+            appendIndirectDictionarySection(out, "% [AcroForm 字典]", acroForm, budget);
         }
 
         return budget.consume(out.toString());
@@ -156,15 +149,11 @@ public class PdfFullRawStreamExtractor {
                 .append(" CropBox=").append(formatRect(cropBox))
                 .append(" Rotate=").append(page.getRotation()).append('\n');
         out.append("% ------------------------------------------------------------\n");
-        out.append("% [Page 字典]\n");
-        appendDictionary(out, pageDict, budget, true);
-        out.append("\n\n");
+        appendIndirectDictionarySection(out, "% [Page 字典]", pageDict, budget);
 
         PdfDictionary resources = pageDict.getAsDictionary(PdfName.Resources);
         if (resources != null && !resources.isEmpty()) {
-            out.append("% [Page /Resources] ").append(objRefLabel(resources)).append('\n');
-            appendDictionary(out, resources, budget, true);
-            out.append("\n\n");
+            appendIndirectDictionarySection(out, "% [Page /Resources]", resources, budget);
         }
 
         int streamCount = 0;
@@ -185,10 +174,7 @@ public class PdfFullRawStreamExtractor {
                 out.append("% [Page /Contents #").append(i + 1).append("] ")
                         .append(objRefLabel(cs))
                         .append(" (").append(decoded.length).append(" bytes)\n");
-                appendDictionary(out, cs, budget, true);
-                out.append("\nstream\n");
-                appendDecodedStream(out, decoded, budget);
-                out.append("\nendstream\n\n");
+                appendIndirectStreamSection(out, cs, decoded, budget);
             }
         }
 
@@ -202,10 +188,7 @@ public class PdfFullRawStreamExtractor {
             totalDecodedBytes += decoded.length;
             out.append("% [Form XObject] ").append(objRefLabel(form))
                     .append(" (").append(decoded.length).append(" bytes)\n");
-            appendDictionary(out, form, budget, true);
-            out.append("\nstream\n");
-            appendDecodedStream(out, decoded, budget);
-            out.append("\nendstream\n\n");
+            appendIndirectStreamSection(out, form, decoded, budget);
         }
 
         PdfArray annots = pageDict.getAsArray(PdfName.Annots);
@@ -219,16 +202,13 @@ public class PdfFullRawStreamExtractor {
                     continue;
                 }
                 PdfName subtype = annot.getAsName(PdfName.Subtype);
-                out.append("% [Annotation #").append(i + 1).append(" /").append(subtype != null ? subtype.getValue() : "Unknown")
-                        .append("] ").append(objRefLabel(annot)).append('\n');
-                appendDictionary(out, annot, budget, true);
-                out.append("\n");
+                String annotComment = "% [Annotation #" + (i + 1) + " /"
+                        + (subtype != null ? subtype.getValue() : "Unknown") + "]";
+                appendIndirectDictionarySection(out, annotComment, annot, budget);
 
                 PdfDictionary sigDict = resolveSignatureDict(annot);
                 if (sigDict != null) {
-                    out.append("% [签名字典 /V] ").append(objRefLabel(sigDict)).append('\n');
-                    appendDictionary(out, sigDict, budget, true);
-                    out.append("\n");
+                    appendIndirectDictionarySection(out, "% [签名字典 /V]", sigDict, budget);
                 }
 
                 apStreams.clear();
@@ -239,12 +219,8 @@ public class PdfFullRawStreamExtractor {
                     totalDecodedBytes += decoded.length;
                     out.append("% [Appearance Stream] ").append(objRefLabel(ap))
                             .append(" (").append(decoded.length).append(" bytes)\n");
-                    appendDictionary(out, ap, budget, true);
-                    out.append("\nstream\n");
-                    appendDecodedStream(out, decoded, budget);
-                    out.append("\nendstream\n\n");
+                    appendIndirectStreamSection(out, ap, decoded, budget);
                 }
-                out.append('\n');
             }
         }
 
@@ -307,6 +283,50 @@ public class PdfFullRawStreamExtractor {
             parent = parent.getAsDictionary(PdfName.Parent);
         }
         return null;
+    }
+
+    private static void appendIndirectDictionarySection(
+            StringBuilder out,
+            String commentPrefix,
+            PdfDictionary dict,
+            CharBudget budget) {
+        if (dict == null || !budget.canWrite(out.length())) {
+            return;
+        }
+        PdfIndirectReference ref = dict.getIndirectReference();
+        out.append(commentPrefix).append(' ').append(objRefLabel(dict)).append('\n');
+        if (ref != null) {
+            out.append(ref.getObjNumber()).append(' ').append(ref.getGenNumber()).append(" obj\n");
+        }
+        appendDictionary(out, dict, budget, true);
+        if (ref != null) {
+            out.append("\nendobj\n\n");
+        } else {
+            out.append("\n\n");
+        }
+    }
+
+    private static void appendIndirectStreamSection(
+            StringBuilder out,
+            PdfStream stream,
+            byte[] decoded,
+            CharBudget budget) {
+        if (stream == null || !budget.canWrite(out.length())) {
+            return;
+        }
+        PdfIndirectReference ref = stream.getIndirectReference();
+        if (ref != null) {
+            out.append(ref.getObjNumber()).append(' ').append(ref.getGenNumber()).append(" obj\n");
+        }
+        appendDictionary(out, stream, budget, true);
+        out.append("\nstream\n");
+        appendDecodedStream(out, decoded, budget);
+        out.append("\nendstream");
+        if (ref != null) {
+            out.append("\nendobj\n\n");
+        } else {
+            out.append("\n\n");
+        }
     }
 
     private static void appendDecodedStream(StringBuilder out, byte[] decoded, CharBudget budget) {
