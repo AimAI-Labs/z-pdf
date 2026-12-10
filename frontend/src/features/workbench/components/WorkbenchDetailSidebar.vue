@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { ArrowLeftRight, Code2, FileSearch, PenLine, SlidersHorizontal, Stamp } from "@lucide/vue";
+import {
+  ArrowLeftRight,
+  Code2,
+  FileSearch,
+  Layers,
+  PenLine,
+  SlidersHorizontal,
+  Stamp,
+} from "@lucide/vue";
 import { useTemplateRef } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
@@ -11,7 +19,10 @@ import type {
   FieldValue,
   Health,
   MockStampResult,
+  PdfLayersResult,
+  PdfOcgLayer,
   PdfRawStreamResult,
+  PdfRevisionLayer,
   PdfStreamResult,
   PdfXfaResult,
   SignaturePlacement,
@@ -24,6 +35,7 @@ import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "../composables/useResizabl
 import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
 import TextEditPanel from "../edit/TextEditPanel.vue";
 import type { TextEditing } from "../edit/useTextEditing";
+import LayersInspector from "../layers/LayersInspector.vue";
 import SigningPanel from "../signing/SigningPanel.vue";
 import StreamInspector from "../stream/StreamInspector.vue";
 import XfaInspector from "../xfa/XfaInspector.vue";
@@ -67,6 +79,12 @@ defineProps<{
   hoveredStreamKey: string | null;
   streamRevealToken: number;
   streamKeyword: string;
+  // Layers
+  currentLayers?: PdfLayersResult;
+  layersLoading: boolean;
+  layersError: string;
+  activeRevision: number | null;
+  ocgVisibility: ReadonlyMap<string, boolean>;
   // 文本编辑
   textEditing: TextEditing;
 }>();
@@ -105,6 +123,13 @@ const emit = defineEmits<{
   "stream-raw-retry": [];
   "stream-select": [payload: StreamHighlight & { eventIndex: number }];
   "stream-hover": [payload: (StreamHighlight & { eventIndex: number }) | undefined];
+  // Layers
+  "layers-retry": [];
+  "layers-select-revision": [revision: number | null];
+  "layers-download-revision": [layer: PdfRevisionLayer];
+  "layers-toggle-ocg": [layer: PdfOcgLayer];
+  "layers-solo-ocg": [layer: PdfOcgLayer];
+  "layers-reset-ocg": [];
   // 文本编辑
   "text-edit-apply": [];
   "text-edit-clear": [];
@@ -154,19 +179,23 @@ defineExpose({ focusField });
     >
       <div class="shrink-0 border-b border-foreground/[0.06] bg-card px-3.5 py-2.5">
         <TabsList aria-label="文档详情">
-          <TabsTrigger value="fields" class="gap-1 px-2 text-[12px]">
+          <TabsTrigger value="fields" class="gap-1 px-1.5 text-[12px]">
             <SlidersHorizontal class="size-3.5" />
             字段
           </TabsTrigger>
-          <TabsTrigger value="signing" class="gap-1 px-2 text-[12px]">
+          <TabsTrigger value="signing" class="gap-1 px-1.5 text-[12px]">
             <Stamp class="size-3.5" />
-            签章与验签
+            签章
           </TabsTrigger>
-          <TabsTrigger value="edit" class="gap-1 px-2 text-[12px]">
+          <TabsTrigger value="edit" class="gap-1 px-1.5 text-[12px]">
             <PenLine class="size-3.5" />
             编辑
           </TabsTrigger>
-          <TabsTrigger value="stream" class="gap-1 px-2 text-[12px]">
+          <TabsTrigger value="layers" class="gap-1 px-1.5 text-[12px]">
+            <Layers class="size-3.5" />
+            分层
+          </TabsTrigger>
+          <TabsTrigger value="stream" class="gap-1 px-1.5 text-[12px]">
             <Code2 class="size-3.5" />
             数据流
           </TabsTrigger>
@@ -242,6 +271,22 @@ defineExpose({ focusField });
           @apply="emit('text-edit-apply')"
           @clear="emit('text-edit-clear')"
           @goto-page="emit('update:page', $event)"
+        />
+      </TabsContent>
+      <TabsContent value="layers" class="detail-panel-flex p-4">
+        <LayersInspector
+          :layers="currentLayers"
+          :loading="layersLoading"
+          :error="layersError"
+          :active-revision="activeRevision"
+          :ocg-visibility="ocgVisibility"
+          :active="tab === 'layers'"
+          @retry="emit('layers-retry')"
+          @select-revision="emit('layers-select-revision', $event)"
+          @download-revision="emit('layers-download-revision', $event)"
+          @toggle-ocg="emit('layers-toggle-ocg', $event)"
+          @solo-ocg="emit('layers-solo-ocg', $event)"
+          @reset-ocg="emit('layers-reset-ocg')"
         />
       </TabsContent>
       <TabsContent

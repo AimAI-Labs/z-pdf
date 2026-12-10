@@ -5,6 +5,7 @@ import type {
   InspectResult,
   MockStampOptions,
   MockStampResult,
+  PdfLayersResult,
   PdfRawStreamResult,
   PdfStreamResult,
   PdfXfaResult,
@@ -189,6 +190,18 @@ export async function inspectPdfRawStream(
     signal,
   });
   return readJsonResult<PdfRawStreamResult>(response);
+}
+
+export async function inspectPdfLayers(
+  bytes: Uint8Array,
+  filename: string,
+  signal?: AbortSignal,
+  cacheKey?: string,
+): Promise<PdfLayersResult> {
+  const response = await requestWithPdf("/pdf/layers", bytes, filename, cacheKey, undefined, {
+    signal,
+  });
+  return readJsonResult<PdfLayersResult>(response);
 }
 
 export async function inspectPdfXfa(

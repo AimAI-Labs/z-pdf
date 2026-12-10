@@ -4,6 +4,7 @@ import {
   releaseCanvas,
   renderPageToCanvas,
   type PdfDocument,
+  type PdfOptionalContentConfig,
   type PdfTextItem,
   type Viewport,
 } from "@/lib/pdfjs";
@@ -20,6 +21,7 @@ export interface UsePdfPageRendererOptions {
   visible: Ref<boolean>;
   showGuides: Ref<boolean>;
   paper: Ref<HTMLElement | null>;
+  ocgVisibility?: Ref<ReadonlyMap<string, boolean> | undefined>;
   onViewport: (payload: {
     pageNumber: number;
     viewport: Viewport | undefined;
@@ -42,6 +44,7 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
   let xfaFieldMap = new Map<string, XfaCanvasFieldInfo>();
   // 统一成必然存在的 ref，避免可选依赖让 watch 的解构类型退化为联合类型。
   const textEditEnabled = computed(() => options.textEditEnabled?.value === true);
+  const ocgVisibility = computed(() => options.ocgVisibility?.value);
   let displayedCanvas: HTMLCanvasElement | undefined;
 
   // 宽度或缩放刚变化、高清画布尚在重绘时，先以目标缩放推算实时视口，保证标尺与叠层立即对齐。
@@ -84,9 +87,10 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
       options.visible,
       options.showGuides,
       textEditEnabled,
+      ocgVisibility,
     ],
     (
-      [document, pageNumber, magnification, availableWidth, target, visible, guides],
+      [document, pageNumber, magnification, availableWidth, target, visible, guides, , ocgMap],
       [prevDoc, prevPage, prevZoom, prevWidth, previousTarget, , prevGuides],
       onCleanup,
     ) => {
@@ -180,10 +184,25 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           text.style.setProperty("--total-scale-factor", String(view.scale * view.userUnit));
           text.style.setProperty("--scale-round-x", "1px");
           text.style.setProperty("--scale-round-y", "1px");
+          let optionalContentConfigPromise: Promise<PdfOptionalContentConfig> | undefined;
+          if (ocgMap && ocgMap.size > 0 && document.getOptionalContentConfig) {
+            const config = await document.getOptionalContentConfig({ intent: "display" });
+            if (cancelled) return;
+            for (const [id, group] of config) {
+              if (ocgMap.has(id)) {
+                config.setVisibility(id, ocgMap.get(id), false);
+              } else if (group.name && ocgMap.has(`name:${group.name}`)) {
+                config.setVisibility(id, ocgMap.get(`name:${group.name}`), false);
+              }
+            }
+            optionalContentConfigPromise = Promise.resolve(config);
+          }
+
           const render = renderPageToCanvas(pdf, page, {
             canvas,
             viewport: view,
             pixelRatio: ratio,
+            optionalContentConfigPromise,
           });
           cancelRender = () => render.cancel();
           await render.promise;

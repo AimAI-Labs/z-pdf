@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Download, Layers, RotateCcw } from "@lucide/vue";
 import {
   computed,
   nextTick,
@@ -12,9 +13,12 @@ import {
   useTemplateRef,
 } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
+import { Button } from "@/components/ui/button";
+import { formatBytes } from "@/lib/format";
 import type { Viewport } from "@/lib/pdfjs";
 import type {
   PdfFormat,
+  PdfRevisionLayer,
   PdfVersionInfo,
   SignaturePlacement,
   StreamEvent,
@@ -62,6 +66,8 @@ const props = defineProps<{
   streamFlashToken?: number;
   xfaTarget?: XfaPageField & { token: number };
   textEdit: TextEditing;
+  activeRevisionLayer?: PdfRevisionLayer;
+  ocgVisibility?: ReadonlyMap<string, boolean>;
 }>();
 
 const emit = defineEmits<{
@@ -72,6 +78,8 @@ const emit = defineEmits<{
   "stream-hover": [(StreamHighlight & { eventIndex: number }) | undefined];
   "stream-select": [StreamHighlight & { eventIndex: number }];
   "xfa-select": [payload: { pageNumber: number; elementId: string; name: string; somPath: string }];
+  "exit-revision-preview": [];
+  "download-revision": [layer: PdfRevisionLayer];
 }>();
 
 const scrollArea = useTemplateRef<HTMLElement>("scrollArea");
@@ -189,6 +197,7 @@ provide(PREVIEW_OVERLAY_KEY, {
   firstCorner,
   showGuides,
   pinGuidesEnabled,
+  ocgVisibility: computed(() => props.ocgVisibility),
   onSelectField: (name) => emit("field", name),
   onStreamHover: (event) => emit("stream-hover", event),
   onStreamSelect: (event) => emit("stream-select", event),
@@ -330,6 +339,38 @@ function toggleGuides() {
       :title="pdfTypeNotice.title"
       :description="pdfTypeNotice.description"
     />
+
+    <div
+      v-if="activeRevisionLayer"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-primary/20 bg-primary/[0.06] px-4 py-2 text-[12px]"
+      role="status"
+    >
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <Layers class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <span class="font-semibold text-foreground">
+          正在预览拆分修订层 #{{ activeRevisionLayer.revision }} · {{ activeRevisionLayer.label }}
+        </span>
+        <span class="text-muted-foreground tabular-nums">
+          {{ activeRevisionLayer.pageCount }} 页 ·
+          {{ formatBytes(activeRevisionLayer.cumulativeBytes) }}
+        </span>
+      </div>
+      <div class="flex shrink-0 items-center gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          @click="emit('download-revision', activeRevisionLayer)"
+        >
+          <Download class="size-3" />
+          下载此层
+        </Button>
+        <Button type="button" variant="default" size="xs" @click="emit('exit-revision-preview')">
+          <RotateCcw class="size-3" />
+          返回完整文档
+        </Button>
+      </div>
+    </div>
 
     <div class="preview-body relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <PdfThumbnailRail

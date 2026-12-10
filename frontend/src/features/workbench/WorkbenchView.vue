@@ -33,6 +33,7 @@ import WorkbenchEmptyState from "./components/WorkbenchEmptyState.vue";
 import WorkbenchLoadingSkeleton from "./components/WorkbenchLoadingSkeleton.vue";
 import WorkbenchTopBar from "./components/WorkbenchTopBar.vue";
 import { useDiscardGuard } from "./composables/useDiscardGuard";
+import { usePdfLayers } from "./composables/usePdfLayers";
 import { useResizableSidebar } from "./composables/useResizableSidebar";
 import { useStreamSync } from "./composables/useStreamSync";
 import { useTextEditing } from "./edit/useTextEditing";
@@ -138,6 +139,10 @@ const streamSync = useStreamSync({
   page,
 });
 
+const pdfLayers = usePdfLayers({
+  currentSnapshot,
+});
+
 const xfaWorkspace = useXfaWorkspace({
   currentSnapshot,
   inspected,
@@ -181,6 +186,7 @@ resetEditingStateImpl = () => {
   active.value = null;
   textEditing.reset();
   streamSync.resetStreamState();
+  pdfLayers.resetLayersState();
   xfaWorkspace.resetXfaState();
 };
 
@@ -462,6 +468,17 @@ watch([xfaWorkspace.xfaActive, () => currentSnapshot.value?.key], ([enabled]) =>
   }
 });
 
+watch(
+  [() => tab.value === "layers" && !base64Open.value, () => currentSnapshot.value?.key],
+  ([enabled]) => {
+    if (!enabled) return;
+    const snapshot = currentSnapshot.value;
+    if (snapshot?.inspected) {
+      void pdfLayers.loadLayers(snapshot);
+    }
+  },
+);
+
 function isEditableShortcutTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   if (target.closest(".monaco-editor")) return true;
@@ -564,20 +581,26 @@ onBeforeUnmount(() => {
       >
         <PdfPreview
           ref="pdfPreview"
-          :snapshot-key="currentSnapshot.key"
-          :bytes="currentSnapshot.bytes"
+          :snapshot-key="pdfLayers.previewSnapshotKey.value || currentSnapshot.key"
+          :bytes="pdfLayers.previewBytes.value ?? currentSnapshot.bytes"
           :page-number="page"
-          :page-count="currentSnapshot.pageCount"
+          :page-count="pdfLayers.activeRevisionLayer.value?.pageCount ?? currentSnapshot.pageCount"
           :pdf-format="inspected?.format"
           :version-info="inspected?.versionInfo"
           :inspected="Boolean(inspected)"
           :has-signature="inspected?.hasSignature === true"
           :editable="inspected?.editable === true"
-          :markers="displayedMarkers"
+          :markers="pdfLayers.activeRevisionLayer.value ? [] : displayedMarkers"
           :active-field="active"
           :placement="displayedPlacement"
           :placement-enabled="
-            !base64Open && tab === 'signing' && canPickPlacement && !busy && !inspecting && !dirty
+            !base64Open &&
+            !pdfLayers.activeRevisionLayer.value &&
+            tab === 'signing' &&
+            canPickPlacement &&
+            !busy &&
+            !inspecting &&
+            !dirty
           "
           :stream-highlight="displayedStreamHighlight"
           :stream-hover="displayedStreamHover"
@@ -591,6 +614,8 @@ onBeforeUnmount(() => {
             xfaWorkspace.xfaActive.value ? xfaWorkspace.locatedXfa.value?.field : undefined
           "
           :text-edit="textEditing"
+          :active-revision-layer="pdfLayers.activeRevisionLayer.value"
+          :ocg-visibility="pdfLayers.ocgVisibility.value"
           @loaded="handlePreviewLoaded"
           @placement="signaturePlacement = $event"
           @page="page = $event"
@@ -598,6 +623,8 @@ onBeforeUnmount(() => {
           @stream-hover="streamSync.handleHoverStreamEvent"
           @stream-select="streamSync.handlePreviewSelectStreamEvent"
           @xfa-select="xfaWorkspace.handleCanvasXfaSelect"
+          @exit-revision-preview="pdfLayers.selectRevision(null)"
+          @download-revision="pdfLayers.downloadRevision($event)"
         />
 
         <WorkbenchDetailSidebar
@@ -637,6 +664,11 @@ onBeforeUnmount(() => {
           :hovered-stream-key="streamSync.hoveredStreamItem.value?.key ?? null"
           :stream-reveal-token="streamSync.streamRevealToken.value"
           :stream-keyword="streamSync.streamKeyword.value"
+          :current-layers="pdfLayers.currentLayers.value"
+          :layers-loading="pdfLayers.layersLoading.value"
+          :layers-error="pdfLayers.layersError.value"
+          :active-revision="pdfLayers.activeRevision.value"
+          :ocg-visibility="pdfLayers.ocgVisibility.value"
           :text-editing="textEditing"
           @update:tab="tab = $event"
           @update:page="page = $event"
@@ -669,6 +701,12 @@ onBeforeUnmount(() => {
           @text-edit-clear="textEditing.reset"
           @stream-select="streamSync.handleSelectStreamEvent"
           @stream-hover="streamSync.handleHoverStreamEvent"
+          @layers-retry="pdfLayers.retryLayers"
+          @layers-select-revision="pdfLayers.selectRevision"
+          @layers-download-revision="pdfLayers.downloadRevision"
+          @layers-toggle-ocg="pdfLayers.toggleOcgLayer"
+          @layers-solo-ocg="pdfLayers.soloOcgLayer"
+          @layers-reset-ocg="pdfLayers.resetOcgLayers"
         />
       </div>
 

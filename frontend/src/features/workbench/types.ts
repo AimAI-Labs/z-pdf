@@ -167,6 +167,64 @@ export interface PdfRawStreamResult {
   cacheHit?: boolean;
 }
 
+export type RevisionLayerKind =
+  | "ORIGINAL"
+  | "SIGNATURE"
+  | "DSS_LTV"
+  | "FORM_EDIT"
+  | "CONTENT_UPDATE"
+  | "INCREMENTAL_UPDATE";
+
+export interface PdfRevisionSignature {
+  fieldName: string;
+  signerName: string | null;
+  signedAt: string | null;
+  subFilter: string | null;
+  coversRevision: boolean;
+}
+
+export interface PdfRevisionObject {
+  objRef: string;
+  kind: string;
+}
+
+export interface PdfRevisionLayer {
+  revision: number;
+  kind: RevisionLayerKind;
+  label: string;
+  summary: string;
+  byteStart: number;
+  byteEnd: number;
+  deltaBytes: number;
+  cumulativeBytes: number;
+  pageCount: number;
+  pdfVersion: string | null;
+  xrefType: string | null;
+  addedSignatures: PdfRevisionSignature[];
+  changedObjectCount: number;
+  changedObjects: PdfRevisionObject[];
+  deltaPreview: string;
+  extractable: boolean;
+}
+
+export interface PdfOcgLayer {
+  id: string;
+  name: string;
+  intent: string | null;
+  defaultVisible: boolean;
+  locked: boolean;
+}
+
+export interface PdfLayersResult {
+  sha256: string;
+  pageCount: number;
+  totalBytes: number;
+  revisionCount: number;
+  revisions: PdfRevisionLayer[];
+  ocgLayers: PdfOcgLayer[];
+  cacheHit?: boolean;
+}
+
 export interface XfaEntry {
   path: string;
   name: string;

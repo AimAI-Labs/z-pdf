@@ -45,6 +45,18 @@ export interface PdfTextItem {
   dir?: string;
 }
 
+export interface PdfOptionalContentGroup {
+  name?: string | null;
+  intent?: string[] | null;
+  visible: boolean;
+}
+
+export interface PdfOptionalContentConfig extends Iterable<[string, PdfOptionalContentGroup]> {
+  setVisibility(id: string, visible?: boolean, preserveRB?: boolean): void;
+  getGroup(id: string): PdfOptionalContentGroup | null;
+  getOrder(): unknown[] | null;
+}
+
 export interface PdfPage {
   getViewport(settings: { scale: number }): Viewport;
   getXfa(): Promise<object | null>;
@@ -53,8 +65,10 @@ export interface PdfPage {
   render(settings: {
     canvas: HTMLCanvasElement;
     viewport: Viewport;
+    intent?: string;
     annotationMode?: number;
     transform?: number[];
+    optionalContentConfigPromise?: Promise<PdfOptionalContentConfig>;
   }): RenderTask;
   streamTextContent(): ReadableStream;
   cleanup(): boolean;
@@ -64,6 +78,7 @@ export interface PdfDocument {
   numPages: number;
   isPureXfa: boolean;
   getPage(pageNumber: number): Promise<PdfPage>;
+  getOptionalContentConfig?: (params?: { intent?: string }) => Promise<PdfOptionalContentConfig>;
   getMetadata(): Promise<{
     info?: {
       IsAcroFormPresent?: boolean;
@@ -167,6 +182,7 @@ export interface RenderPageCanvasOptions {
   viewport: Viewport;
   pixelRatio?: number;
   styleSize?: boolean;
+  optionalContentConfigPromise?: Promise<PdfOptionalContentConfig>;
 }
 
 export function renderPageToCanvas(
@@ -174,7 +190,13 @@ export function renderPageToCanvas(
   page: PdfPage,
   options: RenderPageCanvasOptions,
 ): RenderTask {
-  const { canvas, viewport, pixelRatio = 1, styleSize = true } = options;
+  const {
+    canvas,
+    viewport,
+    pixelRatio = 1,
+    styleSize = true,
+    optionalContentConfigPromise,
+  } = options;
   canvas.width = Math.max(1, Math.round(viewport.width * pixelRatio));
   canvas.height = Math.max(1, Math.round(viewport.height * pixelRatio));
   if (styleSize) {
@@ -184,7 +206,9 @@ export function renderPageToCanvas(
   return page.render({
     canvas,
     viewport,
+    intent: "display",
     annotationMode: pdf.AnnotationMode.ENABLE,
     transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0],
+    ...(optionalContentConfigPromise ? { optionalContentConfigPromise } : {}),
   });
 }

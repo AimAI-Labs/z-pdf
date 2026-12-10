@@ -58,6 +58,7 @@ const { viewport, displayViewport, pageReady, renderError, getXfaFieldInfo } = u
   visible: toRef(props, "visible"),
   showGuides: overlay.showGuides,
   paper,
+  ocgVisibility: overlay.ocgVisibility,
   onViewport: (payload) => emit("viewport", payload),
   onBeforeRender: () => {
     cursor.value = undefined;

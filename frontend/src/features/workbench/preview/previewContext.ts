@@ -18,6 +18,7 @@ export interface PreviewOverlayContext {
   firstCorner: Ref<{ pageNumber: number; coords: readonly [number, number] } | undefined>;
   showGuides: Ref<boolean>;
   pinGuidesEnabled: Ref<boolean>;
+  ocgVisibility: ComputedRef<ReadonlyMap<string, boolean> | undefined>;
   onSelectField: (name: string) => void;
   onStreamHover: (event: (StreamHighlight & { eventIndex: number }) | undefined) => void;
   onStreamSelect: (event: StreamHighlight & { eventIndex: number }) => void;
