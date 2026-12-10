@@ -1,17 +1,17 @@
 $ErrorActionPreference = 'Stop'
 
+$backendDirectory = Join-Path $PSScriptRoot 'backend'
+$devDirectory = Join-Path $PSScriptRoot 'dist/dev'
+$buildDirectory = Join-Path $devDirectory 'backend'
+$backendJar = Join-Path $buildDirectory 'zpdf-core.jar'
 $services = @(
-    @{
-        Name = 'backend'
-        Port = 8080
-        Directory = Join-Path $PSScriptRoot 'backend'
-        # Keep the backend in the launcher tree so failed startup can stop it.
-        Command = 'cmd.exe /d /s /c "set MVND_CLIENT=jvm&& mvnd.cmd -Dmvnd.noDaemon=true spring-boot:run -Dspring-boot.run.arguments=--server.port=8080"'
-    }
-    @{ Name = 'frontend'; Port = 5173; Directory = $PSScriptRoot; Command = 'pnpm dev:frontend --strictPort' }
+    @{ Name = 'backend'; Port = 8080; Directory = $backendDirectory; Command = "java -jar `"$backendJar`" --server.port=8080" }
+    @{ Name = 'frontend'; Port = 5173; Directory = $PSScriptRoot; Command = 'pnpm dev:frontend --strictPort --clearScreen false' }
 )
 $ports = $services.Port
-$backendClasses = [regex]::Escape((Join-Path $PSScriptRoot 'backend/target/classes').Replace('\', '/')) + '(?:[;"/\s]|$)'
+$backendPath = [regex]::Escape($backendDirectory.Replace('\', '/'))
+$backendClasses = $backendPath + '/target/classes(?:[;"/\s]|$)'
+$backendJarPath = [regex]::Escape($backendJar.Replace('\', '/'))
 $frontendModules = [regex]::Escape((Join-Path $PSScriptRoot 'frontend/node_modules').Replace('\', '/')) + '/'
 
 function Get-DevListeners {
@@ -24,7 +24,13 @@ function Test-ProjectListener($listener, $process) {
         return $process.Name -eq 'node.exe' -and ($command -replace '[\\/]+', '/') -match $frontendModules -and $command -match 'vite'
     }
 
-    if ($process.Name -ne 'java.exe' -or $command -notmatch 'io\.github\.aimailabs\.zpdf\.ZpdfCoreApplication') {
+    if ($process.Name -ne 'java.exe') {
+        return $false
+    }
+    if (($command -replace '[\\/]+', '/') -match ('\s-jar\s+"?' + $backendJarPath + '(?:"|\s|$)')) {
+        return $true
+    }
+    if ($command -notmatch 'io\.github\.aimailabs\.zpdf\.ZpdfCoreApplication') {
         return $false
     }
 
@@ -50,15 +56,22 @@ function Get-ProjectListeners($listeners) {
 }
 
 $mise = (Get-Command mise -CommandType Application | Select-Object -First 1).Source
-$logDirectory = Join-Path $PSScriptRoot 'dist/dev'
-$null = New-Item -ItemType Directory -Path $logDirectory -Force
-$lock = [IO.File]::Open((Join-Path $logDirectory 'launch.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+$null = New-Item -ItemType Directory -Path $devDirectory -Force
+$lock = [IO.File]::Open((Join-Path $devDirectory 'launch.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 $started = @()
 try {
     $running = Get-ProjectListeners (Get-DevListeners)
+    # Reap Maven JVMs left by the previous dev.ps1, including those whose server has exited.
+    $legacyLaunchers = Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" | Where-Object {
+        ($_.CommandLine -replace '[\\/]+', '/') -match ('-Dmaven\.multiModuleProjectDirectory=' + $backendPath + '(?:"|\s|$)') -and
+        $_.CommandLine -match '-Dmvnd\.noDaemon=true\s+spring-boot:run\s+-Dspring-boot\.run\.arguments=--server\.port=8080(?:\s|$)'
+    }
+    if ($legacyLaunchers) {
+        Stop-Process -Id $legacyLaunchers.ProcessId
+    }
     if ($running) {
         Write-Host 'Restarting frontend and backend...'
-        Stop-Process -Id ($running.OwningProcess | Sort-Object -Unique)
+        Get-Process -Id ($running.OwningProcess | Sort-Object -Unique) -ErrorAction SilentlyContinue | Stop-Process
         $deadline = [DateTime]::UtcNow.AddSeconds(10)
         while (Get-DevListeners) {
             if ([DateTime]::UtcNow -ge $deadline) { throw 'The development ports did not close.' }
@@ -68,18 +81,28 @@ try {
         Write-Host 'Starting frontend and backend...'
     }
 
+    Push-Location $backendDirectory
+    try {
+        Write-Host 'Building backend...'
+        $mvnd = & $mise which mvnd
+        if ($LASTEXITCODE -ne 0) { throw 'Could not locate the mvnd installation managed by mise.' }
+        $maven = Join-Path (Split-Path (Split-Path $mvnd)) 'mvn/bin/mvn.cmd'
+        & $mise exec -- $maven -B '-Dmaven.test.skip=true' "-Dzpdf.build.directory=$buildDirectory" package
+        if ($LASTEXITCODE -ne 0) { throw "Backend build failed with exit code $LASTEXITCODE." }
+    } finally {
+        Pop-Location
+    }
+
     foreach ($service in $services) {
         $service.Process = Start-Process -FilePath $mise -ArgumentList "exec -- $($service.Command)" `
-            -WorkingDirectory $service.Directory -WindowStyle Hidden -PassThru `
-            -RedirectStandardOutput (Join-Path $logDirectory "$($service.Name).log") `
-            -RedirectStandardError (Join-Path $logDirectory "$($service.Name).err.log")
+            -WorkingDirectory $service.Directory -NoNewWindow -PassThru
         $started += $service.Process
     }
 
     $deadline = [DateTime]::UtcNow.AddMinutes(2)
     do {
         foreach ($service in $services) {
-            if ($service.Process.HasExited) { throw "$($service.Name) exited. See $logDirectory for logs." }
+            if ($service.Process.HasExited) { throw "$($service.Name) exited with code $($service.Process.ExitCode)." }
         }
 
         $listeners = @(Get-DevListeners)
@@ -87,14 +110,13 @@ try {
             $projectListeners = @(Get-ProjectListeners $listeners)
             if (@($projectListeners.LocalPort | Sort-Object -Unique).Count -eq $services.Count) { break }
         }
-        if ([DateTime]::UtcNow -ge $deadline) { throw "Startup timed out. See $logDirectory for logs." }
+        if ([DateTime]::UtcNow -ge $deadline) { throw 'Startup timed out.' }
         Start-Sleep -Milliseconds 500
     } while ($true)
 
     foreach ($service in $services) {
         Write-Host "$($service.Name) http://127.0.0.1:$($service.Port)"
     }
-    Write-Host "Logs in $logDirectory"
 } catch {
     foreach ($process in $started) {
         if (!$process.HasExited) {
