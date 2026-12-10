@@ -304,7 +304,9 @@ defineExpose({ focusField });
         </TabsContent>
         <TabsContent value="layers" class="detail-panel-flex p-4">
           <LayersInspector
+            :key="snapshot.key"
             :layers="currentLayers"
+            :bytes="snapshot.bytes"
             :loading="layersLoading"
             :error="layersError"
             :active-revision="activeRevision"

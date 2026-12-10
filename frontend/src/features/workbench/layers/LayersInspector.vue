@@ -2,16 +2,17 @@
 import { ChevronDown, Download, Eye, EyeOff, RefreshCw, RotateCcw } from "@lucide/vue";
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
 import { computed, ref, useTemplateRef, watch } from "vue";
-import CodePreview from "@/components/ui/CodePreview.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { formatBytes } from "@/lib/format";
 import type { PdfLayersResult, PdfOcgLayer, PdfRevisionLayer, RevisionLayerKind } from "../api";
+import RevisionStream from "./RevisionStream.vue";
 import { groupRevisionObjects, type ObjectKindCategory } from "./revisionObjectLabels";
 
 const props = defineProps<{
   layers?: PdfLayersResult;
+  bytes: Uint8Array;
   loading: boolean;
   error: string;
   activeRevision: number | null;
@@ -449,20 +450,12 @@ function formatDateTime(value: string | null) {
               </CollapsibleContent>
             </Collapsible>
 
-            <div
-              v-if="selectedLayer.deltaPreview"
-              class="flex min-h-52 min-w-0 flex-1 flex-col gap-1.5"
-              :class="{
-                'border-t border-foreground/[0.07] pt-2': selectedLayer.changedObjects.length === 0,
-              }"
-            >
-              <CodePreview
-                v-if="active"
-                :text="selectedLayer.deltaPreview"
-                :title="`L${selectedLayer.revision} 增量原始片段`"
-                language="plaintext"
-              />
-            </div>
+            <RevisionStream
+              v-if="active"
+              :bytes="bytes"
+              :revisions="layers.revisions"
+              :selected-layer="selectedLayer"
+            />
           </TabsContent>
         </TabsRoot>
       </section>

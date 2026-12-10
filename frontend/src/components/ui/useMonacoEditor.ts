@@ -33,6 +33,7 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
   let editorApi: typeof editor | undefined;
   let instance: editor.IStandaloneCodeEditor | undefined;
   let model: editor.ITextModel | undefined;
+  let decorations: editor.IEditorDecorationsCollection | undefined;
   let contentListener: { dispose: () => void } | undefined;
   let generation = 0;
   let applyingProgrammaticEdit = false;
@@ -96,6 +97,7 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
     contentListener = undefined;
     instance?.dispose();
     instance = undefined;
+    decorations = undefined;
     model?.dispose();
     model = undefined;
     ready.value = false;
@@ -140,6 +142,17 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
     instance?.updateOptions(next);
   }
 
+  function setDecorations(next: readonly editor.IModelDeltaDecoration[], revealLine?: number) {
+    if (!instance) return;
+    if (next.length > 0) {
+      decorations ??= instance.createDecorationsCollection();
+      decorations.set([...next]);
+    } else {
+      decorations?.clear();
+    }
+    if (revealLine !== undefined) instance.revealLineInCenter(revealLine);
+  }
+
   function selectAll(): boolean {
     if (!instance || !model) return false;
     instance.focus();
@@ -165,6 +178,7 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
     getValue,
     hasModel,
     updateOptions,
+    setDecorations,
     selectAll,
     find,
   };

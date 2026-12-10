@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { PanelRightOpen, X } from "@lucide/vue";
+import type { editor } from "monaco-editor";
 import {
   DialogClose,
   DialogContent,
@@ -21,6 +22,8 @@ defineProps<{
   title: string;
   language: "xml" | "plaintext";
   lineNumbers?: readonly number[];
+  decorations?: readonly editor.IModelDeltaDecoration[];
+  revealLine?: number;
   drawerOnly?: boolean;
 }>();
 
@@ -93,6 +96,8 @@ const drawerBody = useTemplateRef<HTMLDivElement>("drawerBody");
         :title="title"
         :language="language"
         :line-numbers="lineNumbers"
+        :decorations="decorations"
+        :reveal-line="revealLine"
       >
         <slot />
       </CodeViewer>

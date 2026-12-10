@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Search } from "@lucide/vue";
+import type { editor } from "monaco-editor";
 import { onMounted, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { type MonacoLanguage, useMonacoEditor } from "./useMonacoEditor";
@@ -9,6 +10,8 @@ const props = defineProps<{
   language: MonacoLanguage;
   title: string;
   lineNumbers?: readonly number[];
+  decorations?: readonly editor.IModelDeltaDecoration[];
+  revealLine?: number;
 }>();
 
 const host = useTemplateRef<HTMLDivElement>("host");
@@ -17,7 +20,7 @@ function lineNumberOption(original?: readonly number[]) {
   return original ? (line: number) => String(original[line - 1] ?? line) : ("on" as const);
 }
 
-const { ready, failed, mount, setModel, updateOptions, find } = useMonacoEditor({
+const { ready, failed, mount, setModel, updateOptions, setDecorations, find } = useMonacoEditor({
   buildOptions: () => ({
     readOnly: true,
     domReadOnly: true,
@@ -30,7 +33,7 @@ const { ready, failed, mount, setModel, updateOptions, find } = useMonacoEditor(
 
 onMounted(() => {
   if (!host.value) return;
-  void mount(host.value, { text: props.text, language: props.language, resetScroll: true });
+  void mount(host.value, { text: () => props.text, language: props.language, resetScroll: true });
 });
 
 watch(
@@ -44,6 +47,13 @@ watch(
 watch(
   () => props.title,
   (ariaLabel) => updateOptions({ ariaLabel }),
+);
+watch(
+  [ready, () => props.decorations, () => props.revealLine, () => props.text, () => props.language],
+  ([isReady, decorations, revealLine]) => {
+    if (isReady) setDecorations(decorations ?? [], revealLine);
+  },
+  { flush: "post" },
 );
 </script>
 
