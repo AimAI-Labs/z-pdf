@@ -7,6 +7,7 @@ import type {
   MockStampResult,
   PdfLayersResult,
   PdfRawStreamResult,
+  PdfResourcesResult,
   PdfStreamResult,
   PdfXfaResult,
   RecentPdf,
@@ -390,6 +391,18 @@ export async function verifyPdf(
     signal,
   });
   return readJsonResult<VerifyResult>(response);
+}
+
+export async function inspectPdfResources(
+  bytes: Uint8Array,
+  filename: string,
+  signal?: AbortSignal,
+  cacheKey?: string,
+): Promise<PdfResourcesResult> {
+  const response = await requestWithPdf("/pdf/resources", bytes, filename, cacheKey, undefined, {
+    signal,
+  });
+  return readJsonResult<PdfResourcesResult>(response);
 }
 
 export async function openCacheDir(signal?: AbortSignal): Promise<{ opened: boolean }> {

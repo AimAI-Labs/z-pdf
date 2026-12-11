@@ -19,6 +19,7 @@ import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfFullRawStreamExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.pdf.PdfLayerAnalyzer;
+import io.github.aimailabs.zpdf.pdf.PdfResourceProfiler;
 import io.github.aimailabs.zpdf.pdf.PdfSignatureLocator;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
 import io.github.aimailabs.zpdf.pdf.PdfTextEditor;
@@ -46,6 +47,7 @@ public class PdfWorkbenchService {
     private final PdfContentStreamExtractor streamExtractor;
     private final PdfFullRawStreamExtractor fullRawStreamExtractor;
     private final PdfLayerAnalyzer layerAnalyzer;
+    private final PdfResourceProfiler resourceProfiler;
     private final PdfXfaExtractor xfaExtractor;
     private final PdfXfaTemplateEditor xfaTemplateEditor;
     private final PdfTextEditor textEditor;
@@ -56,8 +58,9 @@ public class PdfWorkbenchService {
     public PdfWorkbenchService(PdfTempWorkspace workspace, PdfCacheStore cacheStore, PdfInspection inspection,
             PdfSignatureLocator signatureLocator, PdfFields fields, PdfContentStreamExtractor streamExtractor,
             PdfFullRawStreamExtractor fullRawStreamExtractor, PdfLayerAnalyzer layerAnalyzer,
-            PdfXfaExtractor xfaExtractor, PdfXfaTemplateEditor xfaTemplateEditor, PdfTextEditor textEditor,
-            SigningService signing, MockStampService mockStamp, WorkbenchProperties properties) {
+            PdfResourceProfiler resourceProfiler, PdfXfaExtractor xfaExtractor, PdfXfaTemplateEditor xfaTemplateEditor,
+            PdfTextEditor textEditor, SigningService signing, MockStampService mockStamp,
+            WorkbenchProperties properties) {
         this.workspace = workspace;
         this.cacheStore = cacheStore;
         this.inspection = inspection;
@@ -66,6 +69,7 @@ public class PdfWorkbenchService {
         this.streamExtractor = streamExtractor;
         this.fullRawStreamExtractor = fullRawStreamExtractor;
         this.layerAnalyzer = layerAnalyzer;
+        this.resourceProfiler = resourceProfiler;
         this.xfaExtractor = xfaExtractor;
         this.xfaTemplateEditor = xfaTemplateEditor;
         this.textEditor = textEditor;
@@ -340,6 +344,30 @@ public class PdfWorkbenchService {
         }
     }
 
+    public ResourcesView profileResources(PdfInput input, UUID traceId) throws IOException {
+        long started = System.nanoTime();
+        try (var lease = acquireSource(input)) {
+            var captured = lease.captured();
+            var profile = resourceProfiler.profile(captured.path(), captured.size());
+            lease.cacheIfUploaded(cacheStore);
+            log.info("pdf_op action=RESOURCES result=SUCCEEDED traceId={} bytes={} pages={} objects={} fonts={} "
+                    + "images={} cacheHit={} durationMs={}",
+                    traceId, captured.size(), profile.pageCount(), profile.totalObjects(),
+                    profile.fonts().size(), profile.images().size(), lease.fromCache(), elapsedMs(started));
+            return new ResourcesView(
+                    captured.sha256(),
+                    profile.fileBytes(),
+                    profile.pageCount(),
+                    profile.totalObjects(),
+                    profile.totalStreamBytes(),
+                    profile.buckets(),
+                    profile.topObjects(),
+                    profile.fonts(),
+                    profile.images(),
+                    lease.fromCache());
+        }
+    }
+
     public XfaView extractXfa(PdfInput input, UUID traceId) throws IOException {
         long started = System.nanoTime();
         try (var lease = acquireSource(input)) {
@@ -555,6 +583,19 @@ public class PdfWorkbenchService {
 
     public record LayersView(String sha256, int pageCount, long totalBytes, int revisionCount,
             List<PdfLayerAnalyzer.RevisionLayer> revisions, List<PdfLayerAnalyzer.OcgLayer> ocgLayers,
+            boolean cacheHit) {
+    }
+
+    public record ResourcesView(
+            String sha256,
+            long fileBytes,
+            int pageCount,
+            int totalObjects,
+            long totalStreamBytes,
+            List<PdfResourceProfiler.SizeBucket> buckets,
+            List<PdfResourceProfiler.LargeObject> topObjects,
+            List<PdfResourceProfiler.FontEntry> fonts,
+            List<PdfResourceProfiler.ImageEntry> images,
             boolean cacheHit) {
     }
 

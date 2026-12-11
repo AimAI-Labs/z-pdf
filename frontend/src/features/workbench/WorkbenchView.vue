@@ -34,6 +34,7 @@ import WorkbenchEmptyState from "./components/WorkbenchEmptyState.vue";
 import WorkbenchLoadingSkeleton from "./components/WorkbenchLoadingSkeleton.vue";
 import WorkbenchTopBar from "./components/WorkbenchTopBar.vue";
 import { useDiscardGuard } from "./composables/useDiscardGuard";
+import { usePdfDiagnostics } from "./composables/usePdfDiagnostics";
 import { useResizableSidebar } from "./composables/useResizableSidebar";
 import { useStreamSync } from "./composables/useStreamSync";
 import { useTextEditing } from "./edit/useTextEditing";
@@ -55,6 +56,7 @@ const fieldErrors = ref(new Map<string, string>());
 const active = ref<string | null>(null);
 const page = ref(1);
 const tab = ref("fields");
+const diagnosticsSubTab = ref("resources");
 const base64Open = ref(false);
 const textEditOpen = ref(false);
 const recentOpen = ref(false);
@@ -174,6 +176,12 @@ const streamSync = useStreamSync({
   page,
 });
 
+const diagnostics = usePdfDiagnostics({
+  currentSnapshot: displayedSnapshot,
+  active: computed(() => tab.value === "diagnostics" && !base64Open.value && !textEditOpen.value),
+  subTab: diagnosticsSubTab,
+});
+
 const xfaWorkspace = useXfaWorkspace({
   currentSnapshot: displayedSnapshot,
   readOnly: revisionPreview,
@@ -219,6 +227,7 @@ resetEditingStateImpl = () => {
   textEditOpen.value = false;
   textEditing.reset();
   streamSync.resetStreamState();
+  diagnostics.resetDiagnosticsState();
   xfaWorkspace.resetXfaState();
 };
 
@@ -748,7 +757,13 @@ onBeforeUnmount(() => {
           :ocg-layers="pdfLayers.ocgLayers.value"
           :ocg-error="pdfLayers.ocgError.value"
           :text-editing="textEditing"
+          :diagnostics-sub-tab="diagnosticsSubTab"
+          :resources="diagnostics.resources.value"
+          :resources-loading="diagnostics.resourcesLoading.value"
+          :resources-error="diagnostics.resourcesError.value"
           @update:tab="tab = $event"
+          @update:diagnostics-sub-tab="diagnosticsSubTab = $event"
+          @diagnostics-retry-resources="diagnostics.retryResources"
           @update:page="page = $event"
           @update:busy="busy = $event"
           @update:stream-keyword="streamSync.streamKeyword.value = $event"

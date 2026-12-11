@@ -564,3 +564,60 @@ export interface RecentPdf {
 export interface RecentPdfList {
   items: RecentPdf[];
 }
+
+export interface ResourceSizeBucket {
+  key: string;
+  label: string;
+  compressedBytes: number;
+  uncompressedBytes: number;
+  objectCount: number;
+}
+
+export interface ResourceLargeObject {
+  objNum: number;
+  genNum: number;
+  objRef: string;
+  category: string;
+  subtype: string | null;
+  compressedBytes: number;
+  uncompressedBytes: number;
+}
+
+export interface ResourceFontEntry {
+  objRef: string | null;
+  name: string;
+  subtype: string;
+  encoding: string | null;
+  embedded: boolean;
+  subset: boolean;
+  hasToUnicode: boolean;
+  standard14: boolean;
+  streamBytes: number;
+  pages: number[];
+  pageCount: number;
+}
+
+export interface ResourceImageEntry {
+  objRef: string | null;
+  resourceName: string;
+  pageNumber: number;
+  pixelWidth: number;
+  pixelHeight: number;
+  bitsPerComponent: number | null;
+  colorSpace: string | null;
+  filter: string | null;
+  compressedBytes: number;
+}
+
+export interface PdfResourcesResult {
+  sha256: string;
+  fileBytes: number;
+  pageCount: number;
+  totalObjects: number;
+  totalStreamBytes: number;
+  buckets: ResourceSizeBucket[];
+  topObjects: ResourceLargeObject[];
+  fonts: ResourceFontEntry[];
+  images: ResourceImageEntry[];
+  cacheHit?: boolean;
+}

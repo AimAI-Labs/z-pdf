@@ -1,0 +1,87 @@
+<script setup lang="ts">
+import { BarChart3, Network, ShieldCheck } from "@lucide/vue";
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
+import { computed } from "vue";
+import InfoNotice from "@/components/ui/InfoNotice.vue";
+import type { PdfResourcesResult } from "../api";
+import ResourceProfilerTab from "./ResourceProfilerTab.vue";
+
+const props = defineProps<{
+  subTab: string;
+  resources?: PdfResourcesResult;
+  resourcesLoading: boolean;
+  resourcesError: string;
+}>();
+
+const emit = defineEmits<{
+  "update:sub-tab": [tab: string];
+  "retry-resources": [];
+  "open-cos-ref": [objRef: string];
+  "jump-page": [pageNumber: number];
+}>();
+
+const currentTab = computed(() => props.subTab || "resources");
+</script>
+
+<template>
+  <section class="flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label="PDF 底层诊断与审计">
+    <TabsRoot
+      :model-value="currentTab"
+      class="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
+      @update:model-value="emit('update:sub-tab', String($event))"
+    >
+      <TabsList
+        class="grid w-full grid-cols-3 gap-1 rounded-md border border-foreground/[0.08] bg-background p-1"
+      >
+        <TabsTrigger
+          value="preflight"
+          class="inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+        >
+          <ShieldCheck class="size-3" />
+          预检清单
+        </TabsTrigger>
+        <TabsTrigger
+          value="resources"
+          class="inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+        >
+          <BarChart3 class="size-3" />
+          资源与体积
+        </TabsTrigger>
+        <TabsTrigger
+          value="cos"
+          class="inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+        >
+          <Network class="size-3" />
+          COS 对象树
+        </TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="preflight" class="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        <InfoNotice
+          tone="info"
+          title="预检清单即将接入"
+          description="请先使用「资源与体积」审计字体嵌入、ToUnicode、图片资源及流体积构成。"
+        />
+      </TabsContent>
+
+      <TabsContent value="resources" class="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        <ResourceProfilerTab
+          :data="resources"
+          :loading="resourcesLoading"
+          :error="resourcesError"
+          @retry="emit('retry-resources')"
+          @open-cos-ref="emit('open-cos-ref', $event)"
+          @jump-page="emit('jump-page', $event)"
+        />
+      </TabsContent>
+
+      <TabsContent value="cos" class="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        <InfoNotice
+          tone="info"
+          title="COS 对象树即将接入"
+          description="支持从 Trailer/Catalog 按需懒加载浏览 PDF 底层对象与流内容。"
+        />
+      </TabsContent>
+    </TabsRoot>
+  </section>
+</template>

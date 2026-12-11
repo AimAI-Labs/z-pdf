@@ -8,6 +8,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Stamp,
+  Stethoscope,
   X,
 } from "@lucide/vue";
 import { computed, useTemplateRef } from "vue";
@@ -25,6 +26,7 @@ import type {
   PdfLayersResult,
   PdfOcgLayer,
   PdfRawStreamResult,
+  PdfResourcesResult,
   PdfRevisionLayer,
   PdfStreamResult,
   PdfXfaResult,
@@ -39,6 +41,7 @@ import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
 import TextEditPanel from "../edit/TextEditPanel.vue";
 import type { TextEditing } from "../edit/useTextEditing";
 import LayersInspector from "../layers/LayersInspector.vue";
+import DiagnosticsInspector from "../diagnostics/DiagnosticsInspector.vue";
 import SigningPanel from "../signing/SigningPanel.vue";
 import StreamInspector from "../stream/StreamInspector.vue";
 import XfaInspector from "../xfa/XfaInspector.vue";
@@ -96,6 +99,11 @@ const props = defineProps<{
   ocgVisibility: ReadonlyMap<string, boolean>;
   // 文本编辑
   textEditing: TextEditing;
+  // 诊断与审计
+  diagnosticsSubTab: string;
+  resources?: PdfResourcesResult;
+  resourcesLoading: boolean;
+  resourcesError: string;
 }>();
 
 const emit = defineEmits<{
@@ -144,6 +152,9 @@ const emit = defineEmits<{
   "text-edit-apply": [];
   "text-edit-clear": [];
   "close-text-edit": [];
+  // 诊断与审计
+  "update:diagnostics-sub-tab": [tab: string];
+  "diagnostics-retry-resources": [];
 }>();
 
 const fieldEditor = useTemplateRef<InstanceType<typeof FieldEditor>>("fieldEditor");
@@ -251,6 +262,10 @@ defineExpose({ focusField });
             <TabsTrigger value="stream" class="gap-1 px-1.5 text-[12px]">
               <Code2 class="size-3.5" />
               数据流
+            </TabsTrigger>
+            <TabsTrigger value="diagnostics" class="gap-1 px-1.5 text-[12px]">
+              <Stethoscope class="size-3.5" />
+              诊断
             </TabsTrigger>
           </TabsList>
         </div>
@@ -386,6 +401,19 @@ defineExpose({ focusField });
             @retry-raw="emit('stream-raw-retry')"
             @select="emit('stream-select', $event)"
             @hover="emit('stream-hover', $event)"
+            @jump-page="emit('update:page', $event)"
+          />
+        </TabsContent>
+        <TabsContent v-if="snapshot.inspected" value="diagnostics" class="detail-panel-flex p-4">
+          <DiagnosticsInspector
+            :key="snapshot.key"
+            :sub-tab="diagnosticsSubTab"
+            :resources="resources"
+            :resources-loading="resourcesLoading"
+            :resources-error="resourcesError"
+            @update:sub-tab="emit('update:diagnostics-sub-tab', $event)"
+            @retry-resources="emit('diagnostics-retry-resources')"
+            @open-cos-ref="emit('update:diagnostics-sub-tab', 'cos')"
             @jump-page="emit('update:page', $event)"
           />
         </TabsContent>
