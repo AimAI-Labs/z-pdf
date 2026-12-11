@@ -9,6 +9,7 @@ import {
   type Viewport,
 } from "@/lib/pdfjs";
 import { collectXfaPageFieldMap, type XfaCanvasFieldInfo } from "../xfaLocate";
+import type { DocumentSlideState } from "./previewContext";
 import { pageContentWidth, previewViewportScale } from "./previewPageGeometry";
 
 export interface UsePdfPageRendererOptions {
@@ -20,6 +21,7 @@ export interface UsePdfPageRendererOptions {
   showGuides: Ref<boolean>;
   paper: Ref<HTMLElement | null>;
   ocgVisibility?: Ref<ReadonlyMap<string, boolean> | undefined>;
+  documentSlide?: Ref<DocumentSlideState>;
   onViewport: (payload: {
     pageNumber: number;
     viewport: Viewport | undefined;
@@ -44,6 +46,21 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
   const textEditEnabled = computed(() => options.textEditEnabled?.value === true);
   const ocgVisibility = computed(() => options.ocgVisibility?.value);
   let displayedCanvas: HTMLCanvasElement | undefined;
+  let exitingCanvas: HTMLCanvasElement | undefined;
+  let activeSlideAnimations: Animation[] = [];
+  let lastAnimatedSlideToken = 0;
+
+  function cleanupSlideTransition() {
+    for (const animation of activeSlideAnimations) {
+      animation.cancel();
+    }
+    activeSlideAnimations = [];
+    if (exitingCanvas) {
+      exitingCanvas.remove();
+      releaseCanvas(exitingCanvas);
+      exitingCanvas = undefined;
+    }
+  }
 
   // 宽度或缩放刚变化、高清画布尚在重绘时，先以目标缩放推算实时视口，保证标尺与叠层立即对齐。
   const displayViewport = computed(() => {
@@ -58,12 +75,14 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
   });
 
   function replacePage(target: HTMLElement, ...layers: HTMLElement[]) {
+    cleanupSlideTransition();
     target.replaceChildren(...layers);
     if (displayedCanvas) releaseCanvas(displayedCanvas);
     displayedCanvas = undefined;
   }
 
   onBeforeUnmount(() => {
+    cleanupSlideTransition();
     if (displayedCanvas) releaseCanvas(displayedCanvas);
     displayedCanvas = undefined;
   });
@@ -126,6 +145,19 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
       if (pageNumber < 1 || pageNumber > document.numPages) return;
       if (!preservePreviousCanvas) {
         options.onViewport({ pageNumber, viewport: viewport.value, ready: false });
+      }
+
+      const slideState = options.documentSlide?.value;
+      let slideDirection: -1 | 0 | 1 = 0;
+      if (
+        preservePreviousCanvas &&
+        document !== prevDoc &&
+        slideState &&
+        slideState.direction !== 0 &&
+        slideState.token !== lastAnimatedSlideToken
+      ) {
+        slideDirection = slideState.direction;
+        lastAnimatedSlideToken = slideState.token;
       }
 
       let cancelled = false;
@@ -217,10 +249,69 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           await render.promise;
           cancelRender = undefined;
           if (cancelled) return;
-          // 保留旧画布，等新画布完成后一次替换，避免调整宽度时闪白。
-          replacePage(target, canvas, text);
-          displayedCanvas = canvas;
-          published = true;
+          const prefersReducedMotion =
+            typeof window !== "undefined" &&
+            window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+
+          if (
+            slideDirection !== 0 &&
+            displayedCanvas &&
+            !prefersReducedMotion &&
+            typeof canvas.animate === "function"
+          ) {
+            cleanupSlideTransition();
+            const prevCanvas = displayedCanvas;
+            const nextCanvas = canvas;
+            prevCanvas.style.position = "absolute";
+            prevCanvas.style.inset = "0";
+            prevCanvas.style.zIndex = "0";
+            prevCanvas.style.pointerEvents = "none";
+            prevCanvas.style.willChange = "transform, opacity";
+
+            nextCanvas.style.position = "relative";
+            nextCanvas.style.zIndex = "1";
+            nextCanvas.style.willChange = "transform, opacity";
+
+            target.replaceChildren(prevCanvas, nextCanvas, text);
+            displayedCanvas = nextCanvas;
+            exitingCanvas = prevCanvas;
+            published = true;
+
+            const easing = "cubic-bezier(0.22, 1, 0.36, 1)";
+            const exitAnim = prevCanvas.animate(
+              [
+                { transform: "translate3d(0, 0, 0) scale(1)", opacity: 1 },
+                {
+                  transform: `translate3d(${-slideDirection * 32}%, 0, 0) scale(0.985)`,
+                  opacity: 0,
+                },
+              ],
+              { duration: 300, easing, fill: "both" },
+            );
+            const enterAnim = nextCanvas.animate(
+              [
+                { transform: `translate3d(${slideDirection * 36}%, 0, 0)`, opacity: 0.25 },
+                { transform: "translate3d(0, 0, 0)", opacity: 1 },
+              ],
+              { duration: 300, easing, fill: "both" },
+            );
+            activeSlideAnimations = [exitAnim, enterAnim];
+            enterAnim.onfinish = () => {
+              if (exitingCanvas !== prevCanvas) return;
+              prevCanvas.remove();
+              releaseCanvas(prevCanvas);
+              exitingCanvas = undefined;
+              activeSlideAnimations = [];
+              nextCanvas.style.position = "";
+              nextCanvas.style.zIndex = "";
+              nextCanvas.style.willChange = "";
+            };
+          } else {
+            // 保留旧画布，等新画布完成后一次替换，避免调整宽度时闪白。
+            replacePage(target, canvas, text);
+            displayedCanvas = canvas;
+            published = true;
+          }
           viewport.value = view;
           pageReady.value = true;
           options.onViewport({ pageNumber, viewport: view, ready: true });

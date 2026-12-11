@@ -4,6 +4,11 @@ import type { StreamHighlight, XRayOptions } from "../api";
 import type { TextEditing } from "../edit/useTextEditing";
 import type { XfaPageField } from "../xfaLocate";
 
+export interface DocumentSlideState {
+  direction: -1 | 0 | 1;
+  token: number;
+}
+
 export interface PreviewOverlayContext {
   activeField: ComputedRef<string | null | undefined>;
   /** 页面文本编辑工作区；仅在编辑标签页启用，未启用时各叠加层不应读取内容。 */
@@ -20,6 +25,7 @@ export interface PreviewOverlayContext {
   pinGuidesEnabled: Ref<boolean>;
   xray: Ref<XRayOptions>;
   ocgVisibility: ComputedRef<ReadonlyMap<string, boolean> | undefined>;
+  documentSlide: Ref<DocumentSlideState>;
   onSelectField: (name: string) => void;
   onStreamHover: (event: (StreamHighlight & { eventIndex: number }) | undefined) => void;
   onStreamSelect: (event: StreamHighlight & { eventIndex: number }) => void;

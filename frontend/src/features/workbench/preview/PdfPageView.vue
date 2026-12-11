@@ -63,6 +63,7 @@ const { viewport, displayViewport, pageReady, renderError, getXfaFieldInfo } = u
   showGuides: overlay.showGuides,
   paper,
   ocgVisibility: overlay.ocgVisibility,
+  documentSlide: overlay.documentSlide,
   onViewport: (payload) => emit("viewport", payload),
   onBeforeRender: () => {
     cursor.value = undefined;

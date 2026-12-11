@@ -41,7 +41,7 @@ import PreviewCanvasDock from "./PreviewCanvasDock.vue";
 import PreviewLoadingSkeleton from "./PreviewLoadingSkeleton.vue";
 import { type PageMarker } from "./pdfCoords";
 import { resolvePdfTypeNotice } from "./pdfTypeNotice";
-import { PREVIEW_OVERLAY_KEY } from "./previewContext";
+import { type DocumentSlideState, PREVIEW_OVERLAY_KEY } from "./previewContext";
 import { usePdfDocument } from "./usePdfDocument";
 import { usePlacementPicker } from "./usePlacementPicker";
 import { usePreviewViewport } from "./usePreviewViewport";
@@ -201,6 +201,46 @@ const {
 
 const placementPanelBottom = computed(() => Math.round(dockHeight.value + 24));
 
+function stripRevisionSuffix(key: string | undefined): string {
+  return key ? key.replace(/:rev:\d+$/, "") : "";
+}
+
+function revisionOrder(revision: number | undefined): number {
+  return revision ?? Number.POSITIVE_INFINITY;
+}
+
+const documentSlide = shallowRef<DocumentSlideState>({ direction: 0, token: 0 });
+let lastSnapshotMeta = {
+  key: props.snapshotKey,
+  revision: props.activeRevisionLayer?.revision,
+};
+
+watch(
+  () => props.snapshotKey,
+  (nextKey) => {
+    const nextRev = props.activeRevisionLayer?.revision;
+    const prevBase = stripRevisionSuffix(lastSnapshotMeta.key);
+    const nextBase = stripRevisionSuffix(nextKey);
+    const sameSource = Boolean(prevBase && nextBase && prevBase === nextBase);
+
+    let direction: -1 | 0 | 1 = 0;
+    if (sameSource) {
+      const nextOrder = revisionOrder(nextRev);
+      const prevOrder = revisionOrder(lastSnapshotMeta.revision);
+      if (nextOrder > prevOrder) direction = 1;
+      else if (nextOrder < prevOrder) direction = -1;
+    }
+
+    if (direction !== 0) {
+      documentSlide.value = { direction, token: documentSlide.value.token + 1 };
+    } else if (!sameSource) {
+      documentSlide.value = { direction: 0, token: documentSlide.value.token };
+    }
+    lastSnapshotMeta = { key: nextKey, revision: nextRev };
+  },
+  { flush: "sync" },
+);
+
 const {
   pdfDocument,
   loadError,
@@ -264,6 +304,7 @@ provide(PREVIEW_OVERLAY_KEY, {
   pinGuidesEnabled,
   xray,
   ocgVisibility: computed(() => props.ocgVisibility),
+  documentSlide,
   onSelectField: (name) => emit("field", name),
   onStreamHover: (event) => emit("stream-hover", event),
   onStreamSelect: (event) => emit("stream-select", event),
