@@ -17,6 +17,7 @@ import {
 } from "./pdfCoords";
 import { PREVIEW_OVERLAY_KEY } from "./previewContext";
 import { usePdfPageRenderer } from "./usePdfPageRenderer";
+import { fitPreviewPage, pageContentWidth } from "./previewPageGeometry";
 
 const props = defineProps<{
   pdfDocument: PdfDocument;
@@ -109,12 +110,11 @@ const boxSize = computed(() => {
   if (displayViewport.value) {
     return { width: displayViewport.value.width, height: displayViewport.value.height };
   }
-  const gutters = overlay.showGuides.value ? GUIDE_GUTTER * 2 : 0;
-  const usableWidth = Math.max(1, props.availableWidth - gutters);
-  const aspect = props.fallbackAspectRatio ?? 1.414;
-  const maxDimension = Math.max(1, aspect);
-  const width = Math.min(usableWidth * props.zoom, 6400 / maxDimension);
-  return { width, height: width * aspect };
+  const contentWidth = Math.max(
+    1,
+    pageContentWidth(props.availableWidth, overlay.showGuides.value),
+  );
+  return fitPreviewPage(contentWidth, props.zoom, props.fallbackAspectRatio);
 });
 
 const paperScaleStyle = computed(() => {

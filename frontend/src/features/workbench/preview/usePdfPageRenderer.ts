@@ -9,9 +9,7 @@ import {
   type Viewport,
 } from "@/lib/pdfjs";
 import { collectXfaPageFieldMap, type XfaCanvasFieldInfo } from "../xfaLocate";
-import { GUIDE_GUTTER } from "./pdfCoords";
-
-const MAX_PAGE_DIMENSION = 6400;
+import { pageContentWidth, previewViewportScale } from "./previewPageGeometry";
 
 export interface UsePdfPageRendererOptions {
   pdfDocument: Ref<PdfDocument>;
@@ -51,16 +49,9 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
   const displayViewport = computed(() => {
     const view = viewport.value;
     if (!view) return undefined;
-    const gutters = options.showGuides.value ? GUIDE_GUTTER * 2 : 0;
-    const usableWidth = options.availableWidth.value - gutters;
+    const usableWidth = pageContentWidth(options.availableWidth.value, options.showGuides.value);
     if (usableWidth <= 0) return view;
-    const baseWidth = view.width / view.scale;
-    const baseHeight = view.height / view.scale;
-    const maxDimension = Math.max(baseWidth, baseHeight);
-    const nextScale = Math.min(
-      (usableWidth / baseWidth) * options.zoom.value,
-      MAX_PAGE_DIMENSION / maxDimension,
-    );
+    const nextScale = previewViewportScale(view, usableWidth, options.zoom.value);
     if (!Number.isFinite(nextScale) || nextScale <= 0) return view;
     if (Math.abs(nextScale - view.scale) <= 1e-4) return view;
     return view.clone({ scale: nextScale });
@@ -104,7 +95,7 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
         viewport.value = undefined;
       }
 
-      const usableWidth = availableWidth - (guides ? GUIDE_GUTTER * 2 : 0);
+      const usableWidth = pageContentWidth(availableWidth, guides);
       if (!document || !target || !visible || usableWidth <= 0) {
         xfaFieldMap.clear();
         if (target) replacePage(target);
@@ -136,10 +127,8 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
           page = await document.getPage(pageNumber);
           if (cancelled) return;
           const initial = page.getViewport({ scale: 1 });
-          const maxDimension = Math.max(initial.width, initial.height);
-          const scale = (usableWidth / initial.width) * magnification;
           const view = page.getViewport({
-            scale: Math.min(scale, MAX_PAGE_DIMENSION / maxDimension),
+            scale: previewViewportScale(initial, usableWidth, magnification),
           });
           if (
             !Number.isFinite(view.width) ||

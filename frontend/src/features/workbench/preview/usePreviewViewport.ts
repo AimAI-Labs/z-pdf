@@ -1,6 +1,7 @@
 import { nextTick, onBeforeUnmount, ref, watch, type Ref } from "vue";
 import { WHEEL_ZOOM_THRESHOLD, normalizeWheelDeltaY, stepZoom } from "../previewZoom";
 import { GUIDE_GUTTER } from "./pdfCoords";
+import { fitPreviewPage, pageContentWidth } from "./previewPageGeometry";
 import { useVisiblePagesObserver } from "./useVisiblePagesObserver";
 
 const RAIL_WIDTH = 156;
@@ -30,6 +31,7 @@ export interface UsePreviewViewportOptions {
   resolvedPageCount: Ref<number>;
   showGuides: Ref<boolean>;
   initialRailOpen: boolean;
+  getPageAspectRatio: (pageNumber: number) => number;
   onPageEmit: (page: number) => void;
 }
 
@@ -231,13 +233,20 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
       activeRailTransition = ctx;
     }
 
-    const gutters = showGuides.value ? GUIDE_GUTTER * 2 : 0;
-    const paperW = (contentW: number) => Math.max(1, contentW - gutters) * zoom.value;
+    const aspectRatio = options.getPageAspectRatio(ctx.anchorPage);
+    const paperWidth = (availableWidth: number) =>
+      fitPreviewPage(
+        Math.max(1, pageContentWidth(availableWidth, showGuides.value)),
+        zoom.value,
+        aspectRatio,
+      ).width;
     const targetIsNarrow = nextOpen;
     const fromW = ctx.renderedIsNarrow ? ctx.baseNarrowWidth : ctx.baseWideWidth;
     const toW = targetIsNarrow ? ctx.baseNarrowWidth : ctx.baseWideWidth;
     const endScale =
-      targetIsNarrow === ctx.renderedIsNarrow ? 1 : paperW(toW) / Math.max(1, paperW(fromW));
+      targetIsNarrow === ctx.renderedIsNarrow
+        ? 1
+        : paperWidth(toW) / Math.max(1, paperWidth(fromW));
     const clampedLeft = ctx.prevScrollLeft - ctx.actualScrollLeft;
     const endTx = ctx.hasHorizontalOverflow
       ? targetIsNarrow

@@ -40,6 +40,7 @@ import { PREVIEW_OVERLAY_KEY } from "./previewContext";
 import { usePdfDocument } from "./usePdfDocument";
 import { usePlacementPicker } from "./usePlacementPicker";
 import { usePreviewViewport } from "./usePreviewViewport";
+import { DEFAULT_PAGE_ASPECT_RATIO } from "./previewPageGeometry";
 
 interface PageRenderState {
   viewport: Viewport | undefined;
@@ -100,7 +101,7 @@ const thumbnailsOpen = ref(
   typeof window === "undefined" ? true : window.matchMedia("(min-width: 961px)").matches,
 );
 const pageStates = shallowRef(new Map<number, PageRenderState>());
-const fallbackAspectRatio = ref(1.414);
+const fallbackAspectRatio = ref(DEFAULT_PAGE_ASPECT_RATIO);
 const hasMeasuredAspect = ref(false);
 
 const resolvedPageCount = computed(() => pdfDocument.value?.numPages ?? props.pageCount ?? 0);
@@ -125,6 +126,10 @@ const {
   resolvedPageCount,
   showGuides,
   initialRailOpen: thumbnailsOpen.value,
+  getPageAspectRatio: (page) => {
+    const viewport = pageStates.value.get(page)?.viewport;
+    return viewport ? viewport.height / viewport.width : fallbackAspectRatio.value;
+  },
   onPageEmit: (nextPage) => emit("page", nextPage),
 });
 
@@ -176,7 +181,7 @@ const {
   onBeforeReset: () => {
     infoDialogOpen.value = false;
     pageStates.value = new Map();
-    fallbackAspectRatio.value = 1.414;
+    fallbackAspectRatio.value = DEFAULT_PAGE_ASPECT_RATIO;
     hasMeasuredAspect.value = false;
     resetScrollState();
     resetPicker();
