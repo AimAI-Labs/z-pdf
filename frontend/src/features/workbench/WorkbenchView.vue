@@ -732,6 +732,8 @@ onBeforeUnmount(() => {
     <WorkbenchTopBar
       :snapshot="displayedSnapshot"
       :current-sha256="currentSnapshot?.inspected?.sha256"
+      :source-inspected="Boolean(currentSnapshot?.inspected)"
+      :fallback-format="currentSnapshot?.inspected?.format"
       :health="health"
       :base64-open="base64Open"
       :text-edit-open="textEditOpen"

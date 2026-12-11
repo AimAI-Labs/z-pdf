@@ -222,8 +222,25 @@ const {
     resetScrollState();
     resetPicker();
   },
-  onLoaded: (snapshotKey, count, dynamicXfa) => {
+  onLoaded: (snapshotKey, count, dynamicXfa, sameSource) => {
     emit("loaded", snapshotKey, count, dynamicXfa);
+    if (sameSource) {
+      let hasStale = false;
+      for (const pageNum of pageStates.value.keys()) {
+        if (pageNum > count) {
+          hasStale = true;
+          break;
+        }
+      }
+      if (hasStale) {
+        const nextStates = new Map<number, PageRenderState>();
+        for (const [pageNum, state] of pageStates.value) {
+          if (pageNum <= count) nextStates.set(pageNum, state);
+        }
+        pageStates.value = nextStates;
+      }
+      return;
+    }
     if (props.pageNumber > 1) {
       void nextTick(() => scrollToPage(props.pageNumber));
     }

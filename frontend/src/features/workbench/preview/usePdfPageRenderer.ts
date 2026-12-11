@@ -86,17 +86,35 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
       onCleanup,
     ) => {
       renderError.value = "";
-      pageReady.value = false;
-      options.onBeforeRender?.();
+      const usableWidth = pageContentWidth(availableWidth, guides);
+      const preservePreviousCanvas = Boolean(
+        displayedCanvas &&
+        document &&
+        target &&
+        visible &&
+        usableWidth > 0 &&
+        pageNumber >= 1 &&
+        pageNumber <= document.numPages &&
+        pageNumber === prevPage &&
+        target === previousTarget &&
+        !document.isPureXfa,
+      );
 
-      if (document !== prevDoc || pageNumber !== prevPage || target !== previousTarget) {
-        if (previousTarget) replacePage(previousTarget);
+      if (preservePreviousCanvas) {
         xfaFieldMap.clear();
-        viewport.value = undefined;
+      } else {
+        pageReady.value = false;
+        options.onBeforeRender?.();
+
+        if (document !== prevDoc || pageNumber !== prevPage || target !== previousTarget) {
+          if (previousTarget) replacePage(previousTarget);
+          xfaFieldMap.clear();
+          viewport.value = undefined;
+        }
       }
 
-      const usableWidth = pageContentWidth(availableWidth, guides);
       if (!document || !target || !visible || usableWidth <= 0) {
+        pageReady.value = false;
         xfaFieldMap.clear();
         if (target) replacePage(target);
         if (magnification !== prevZoom || availableWidth !== prevWidth || guides !== prevGuides) {
@@ -106,7 +124,9 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
         return;
       }
       if (pageNumber < 1 || pageNumber > document.numPages) return;
-      options.onViewport({ pageNumber, viewport: viewport.value, ready: false });
+      if (!preservePreviousCanvas) {
+        options.onViewport({ pageNumber, viewport: viewport.value, ready: false });
+      }
 
       let cancelled = false;
       let cancelRender: (() => void) | undefined;

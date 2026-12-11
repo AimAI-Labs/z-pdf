@@ -21,7 +21,7 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
   const selection = shallowRef<{ layer: PdfRevisionLayer; snapshot: PdfSnapshot }>();
   const documentOcgVisibility = shallowRef(new Map<string, boolean>());
   const revisionOcgVisibility = shallowRef(new Map<string, boolean>());
-  let revisionSequence = 0;
+  const revisionInspectCache = new Map<string, InspectResult>();
 
   const {
     data: currentLayers,
@@ -48,11 +48,16 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
     revisionTarget,
     (snapshot, signal) =>
       inspectPdf(snapshot.bytes, snapshot.filename, signal, undefined, { recordRecent: false }),
+    (data) => {
+      const key = revisionTarget.value?.key;
+      if (key) revisionInspectCache.set(key, data);
+    },
   );
   const revisionSnapshot = computed<PdfSnapshot | undefined>(() => {
     const target = revisionTarget.value;
     if (!target) return undefined;
-    const inspected = revisionInspection.data.value;
+    const inspected =
+      target.inspected ?? revisionInspection.data.value ?? revisionInspectCache.get(target.key);
     return {
       ...target,
       inspected,
@@ -83,6 +88,7 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
 
   function resetLayersState(): void {
     selectRevision(null);
+    revisionInspectCache.clear();
     resetOcgLayers();
     resetLayersResource();
   }
@@ -98,18 +104,24 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
     const layer = currentLayers.value?.revisions.find((item) => item.revision === revision);
     if (!source || !layer?.extractable || revision === activeRevision.value) return;
 
+    const key = `${source.key}:rev:${layer.revision}`;
+    const cachedInspect = revisionInspectCache.get(key);
     const snapshot: PdfSnapshot = {
-      key: `${source.key}:rev:${++revisionSequence}`,
+      key,
       filename: revisionFilename(source, layer),
       bytes: source.bytes.subarray(0, layer.byteEnd),
       pageCount: layer.pageCount,
       kind: "REVISION",
+      inspected: cachedInspect,
+      cacheKey: cachedInspect?.cached ? cachedInspect.sha256 : undefined,
     };
     selection.value = { layer, snapshot };
     resetOcgLayers();
     revisionInspection.reset();
     revisionLayers.reset();
-    void revisionInspection.load(snapshot);
+    if (!cachedInspect) {
+      void revisionInspection.load(snapshot);
+    }
   }
 
   function handleRevisionPreviewLoaded(key: string, pageCount: number, dynamicXfa: boolean): void {

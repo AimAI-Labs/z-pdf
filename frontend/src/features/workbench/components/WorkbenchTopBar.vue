@@ -18,13 +18,15 @@ import ScrollingText from "@/components/shared/ScrollingText.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/format";
-import type { Health, RecentPdf } from "../api";
+import type { Health, PdfFormat, RecentPdf } from "../api";
 import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
 import RecentPdfQuickOpen from "./RecentPdfQuickOpen.vue";
 
 defineProps<{
   snapshot?: PdfSnapshot;
   currentSha256?: string;
+  sourceInspected?: boolean;
+  fallbackFormat?: PdfFormat;
   health?: Health;
   base64Open: boolean;
   textEditOpen: boolean;
@@ -86,7 +88,12 @@ const emit = defineEmits<{
         命中缓存
       </StatusBadge>
       <small class="shrink-0 whitespace-nowrap text-[12px] tabular-nums text-muted-foreground">
-        {{ snapshot.inspected ? `${snapshot.inspected.format} · ` : "" }}
+        {{
+          (snapshot.inspected?.format ??
+          (snapshot.kind === "REVISION" ? fallbackFormat : undefined))
+            ? `${snapshot.inspected?.format ?? fallbackFormat} · `
+            : ""
+        }}
         {{ snapshot.pageCount ? `${snapshot.pageCount} 页 · ` : "" }}
         {{ formatBytes(snapshot.bytes.byteLength) }}
       </small>
@@ -124,7 +131,7 @@ const emit = defineEmits<{
         <ArrowLeftRight aria-hidden="true" />
       </Button>
       <Button
-        v-if="snapshot.inspected"
+        v-if="sourceInspected || snapshot.inspected"
         type="button"
         variant="outline"
         size="icon"
@@ -138,11 +145,11 @@ const emit = defineEmits<{
         <PenLine aria-hidden="true" />
       </Button>
       <Button
-        v-if="snapshot.inspected && health?.features.writeEnabled"
+        v-if="(sourceInspected || snapshot.inspected) && health?.features.writeEnabled"
         type="button"
         variant="outline"
         size="icon"
-        :disabled="busy || inspecting"
+        :disabled="busy || inspecting || snapshot.kind === 'REVISION'"
         aria-label="展平与清洗"
         title="AcroForm 展平（Flatten）与文档清洗净化（Sanitize）"
         @click="emit('open-transform')"

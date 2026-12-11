@@ -35,6 +35,7 @@ export function useThumbnailRenderer(options: UseThumbnailRendererOptions) {
 
   const paperHosts = new Map<number, HTMLElement>();
   const renderedCanvases = new Map<number, HTMLCanvasElement>();
+  const stalePages = new Set<number>();
   const queuedErrors = new Set<number>();
 
   let renderToken = 0;
@@ -90,6 +91,7 @@ export function useThumbnailRenderer(options: UseThumbnailRendererOptions) {
       disposeThumbCanvas(canvas);
     }
     renderedCanvases.clear();
+    stalePages.clear();
     for (const host of paperHosts.values()) {
       host.replaceChildren();
     }
@@ -120,7 +122,12 @@ export function useThumbnailRenderer(options: UseThumbnailRendererOptions) {
     let bestPage: number | undefined;
     let bestDistance = Number.POSITIVE_INFINITY;
     for (const pageNum of visiblePages.value) {
-      if (renderedCanvases.has(pageNum) || queuedErrors.has(pageNum)) continue;
+      if (
+        (renderedCanvases.has(pageNum) && !stalePages.has(pageNum)) ||
+        queuedErrors.has(pageNum)
+      ) {
+        continue;
+      }
       if (!paperHosts.has(pageNum)) continue;
       const distance = Math.abs(pageNum - options.activePage.value);
       if (distance < bestDistance) {
@@ -218,8 +225,13 @@ export function useThumbnailRenderer(options: UseThumbnailRendererOptions) {
             disposeThumbCanvas(canvas);
             continue;
           }
+          const previousCanvas = renderedCanvases.get(nextPage);
           currentHost.replaceChildren(canvas);
+          if (previousCanvas && previousCanvas !== canvas) {
+            releaseCanvas(previousCanvas);
+          }
           renderedCanvases.set(nextPage, canvas);
+          stalePages.delete(nextPage);
           evictExcessThumbs();
         } catch {
           activeTask = undefined;
@@ -242,10 +254,42 @@ export function useThumbnailRenderer(options: UseThumbnailRendererOptions) {
     }
   }
 
-  watch(options.pdfDocument, () => {
-    clearRenderedThumbs();
-    pageHeights.value = new Map();
-    fallbackAspectRatio.value = 1.414;
+  watch(options.pdfDocument, (nextDoc, prevDoc) => {
+    if (!nextDoc || !prevDoc || nextDoc.isPureXfa || prevDoc.isPureXfa) {
+      clearRenderedThumbs();
+      pageHeights.value = new Map();
+      fallbackAspectRatio.value = 1.414;
+      if (options.open.value) {
+        void nextTick(() => pumpRenderQueue());
+      }
+      return;
+    }
+
+    pauseRenderQueue();
+    queuedErrors.clear();
+    stalePages.clear();
+
+    let trimmedHeights = false;
+    for (const pageNum of renderedCanvases.keys()) {
+      if (pageNum > nextDoc.numPages) {
+        const canvas = renderedCanvases.get(pageNum);
+        renderedCanvases.delete(pageNum);
+        if (canvas) disposeThumbCanvas(canvas);
+        paperHosts.get(pageNum)?.replaceChildren();
+      } else {
+        stalePages.add(pageNum);
+      }
+    }
+    for (const pageNum of pageHeights.value.keys()) {
+      if (pageNum > nextDoc.numPages) {
+        pageHeights.value.delete(pageNum);
+        trimmedHeights = true;
+      }
+    }
+    if (trimmedHeights) {
+      triggerRef(pageHeights);
+    }
+
     if (options.open.value) {
       void nextTick(() => pumpRenderQueue());
     }

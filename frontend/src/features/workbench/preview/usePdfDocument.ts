@@ -1,4 +1,4 @@
-import { ref, shallowRef, watch, type Ref } from "vue";
+import { nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
 import {
   enqueuePdfDestroy,
   loadDocument,
@@ -42,8 +42,23 @@ function cleanTrappedValue(value: unknown): string | null {
 export interface UsePdfDocumentOptions {
   bytes: Ref<Uint8Array>;
   snapshotKey: Ref<string>;
-  onLoaded: (snapshotKey: string, pageCount: number, dynamicXfa: boolean) => void;
+  onLoaded: (
+    snapshotKey: string,
+    pageCount: number,
+    dynamicXfa: boolean,
+    sameSource: boolean,
+  ) => void;
   onBeforeReset?: () => void;
+}
+
+function stripRevisionSuffix(key: string | undefined): string {
+  return key ? key.replace(/:rev:\d+$/, "") : "";
+}
+
+function isSameSourceSnapshot(prevKey: string | undefined, nextKey: string): boolean {
+  const prevBase = stripRevisionSuffix(prevKey);
+  const nextBase = stripRevisionSuffix(nextKey);
+  return Boolean(prevBase && nextBase && prevBase === nextBase);
 }
 
 export function usePdfDocument(options: UsePdfDocumentOptions) {
@@ -54,38 +69,59 @@ export function usePdfDocument(options: UsePdfDocumentOptions) {
   const hasXfa = ref(false);
   const pdfVersion = ref("");
   const pdfMetadataInfo = shallowRef<PdfLocalMetadataInfo | null>(null);
+  let activeTask: LoadingTask | undefined;
+  let pendingTask: LoadingTask | undefined;
+
+  onBeforeUnmount(() => {
+    const pending = pendingTask;
+    const active = activeTask;
+    pendingTask = undefined;
+    activeTask = undefined;
+    if (pending) void enqueuePdfDestroy(pending);
+    if (active && active !== pending) void enqueuePdfDestroy(active);
+  });
 
   watch(
     () => options.snapshotKey.value,
-    (snapshotKey, _, onCleanup) => {
-      pdfDocument.value = undefined;
-      loadError.value = "";
-      xfaFallback.value = false;
-      hasAcroForm.value = false;
-      hasXfa.value = false;
-      pdfVersion.value = "";
-      pdfMetadataInfo.value = null;
-      options.onBeforeReset?.();
+    (snapshotKey, prevKey, onCleanup) => {
+      const sameSource = Boolean(pdfDocument.value) && isSameSourceSnapshot(prevKey, snapshotKey);
+
+      if (!sameSource) {
+        pdfDocument.value = undefined;
+        loadError.value = "";
+        xfaFallback.value = false;
+        hasAcroForm.value = false;
+        hasXfa.value = false;
+        pdfVersion.value = "";
+        pdfMetadataInfo.value = null;
+        options.onBeforeReset?.();
+        if (activeTask) {
+          const previousActive = activeTask;
+          activeTask = undefined;
+          void enqueuePdfDestroy(previousActive);
+        }
+      }
 
       const bytes = options.bytes.value;
       let cancelled = false;
       let task: LoadingTask | undefined;
-      let destroyWait = Promise.resolve();
 
       onCleanup(() => {
         cancelled = true;
-        if (task) {
-          destroyWait = enqueuePdfDestroy(task);
+        if (pendingTask) {
+          const taskToDestroy = pendingTask;
+          pendingTask = undefined;
+          void enqueuePdfDestroy(taskToDestroy);
         }
       });
 
       void (async () => {
         try {
-          await destroyWait;
           await enqueuePdfDestroy(undefined);
           const pdf = await loadPdfModule();
           if (cancelled) return;
           task = loadDocument(pdf, bytes);
+          pendingTask = task;
           let fallback = false;
           let xfaError: unknown;
           let loaded = await task.promise.catch((error: unknown) => {
@@ -105,14 +141,25 @@ export function usePdfDocument(options: UsePdfDocumentOptions) {
             }
             const failedTask = task;
             task = undefined;
+            if (pendingTask === failedTask) pendingTask = undefined;
             await enqueuePdfDestroy(failedTask);
             if (cancelled) return;
             task = loadDocument(pdf, bytes, false);
+            pendingTask = task;
             loaded = await task.promise;
           }
           if (!cancelled) {
+            const previousActive = activeTask;
+            activeTask = task;
+            if (pendingTask === task) pendingTask = undefined;
+            loadError.value = "";
             xfaFallback.value = fallback;
             pdfDocument.value = loaded;
+            if (previousActive && previousActive !== task) {
+              void nextTick(() => {
+                void enqueuePdfDestroy(previousActive);
+              });
+            }
             void loaded
               .getMetadata()
               .then((meta) => {
@@ -160,10 +207,25 @@ export function usePdfDocument(options: UsePdfDocumentOptions) {
                 }
               })
               .catch(() => undefined);
-            options.onLoaded(snapshotKey, loaded.numPages, loaded.isPureXfa);
+            options.onLoaded(
+              snapshotKey,
+              loaded.numPages,
+              Boolean(loaded.isPureXfa && !fallback),
+              sameSource,
+            );
           }
         } catch (error) {
+          if (task && pendingTask === task) {
+            pendingTask = undefined;
+            void enqueuePdfDestroy(task);
+          }
           if (!cancelled) {
+            if (activeTask) {
+              const previousActive = activeTask;
+              activeTask = undefined;
+              void enqueuePdfDestroy(previousActive);
+            }
+            pdfDocument.value = undefined;
             if (import.meta.env.DEV) console.error("[PdfPreview] load failed", error);
             loadError.value = "PDF 加载失败。请检查文件完整性或同源预览资源。";
           }
