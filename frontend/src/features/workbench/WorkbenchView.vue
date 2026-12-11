@@ -21,17 +21,22 @@ import {
   editPdf,
   editPdfText,
   errorText,
+  mergePdfFiles,
   openCacheDir,
+  operatePdfPages,
   RequestError,
   transformPdf,
   type BinaryPdfResult,
   type FieldValue,
   type Health,
   type MockStampResult,
+  type PageCropMargin,
+  type PageOperateRequest,
   type PdfTransformOptions,
   type SignaturePlacement,
 } from "./api";
 import DocumentTransformDialog from "./components/DocumentTransformDialog.vue";
+import PageSurgeryDialogs from "./components/PageSurgeryDialogs.vue";
 import WorkbenchDetailSidebar from "./components/WorkbenchDetailSidebar.vue";
 import WorkbenchEmptyState from "./components/WorkbenchEmptyState.vue";
 import WorkbenchLoadingSkeleton from "./components/WorkbenchLoadingSkeleton.vue";
@@ -63,6 +68,9 @@ const diagnosticsSubTab = ref("preflight");
 const base64Open = ref(false);
 const textEditOpen = ref(false);
 const transformDialogOpen = ref(false);
+const cropDialogOpen = ref(false);
+const mergeDialogOpen = ref(false);
+const cropSelectedPages = ref<number[]>([]);
 const recentOpen = ref(false);
 const signaturePlacement = shallowRef<SignaturePlacement>();
 const lifetime = new AbortController();
@@ -236,6 +244,8 @@ resetEditingStateImpl = () => {
   active.value = null;
   textEditOpen.value = false;
   transformDialogOpen.value = false;
+  cropDialogOpen.value = false;
+  mergeDialogOpen.value = false;
   textEditing.reset();
   streamSync.resetStreamState();
   diagnostics.resetDiagnosticsState();
@@ -475,6 +485,64 @@ async function handleTransformSubmit(options: PdfTransformOptions) {
       transformDialogOpen.value = false;
       const actionLabel = options.flattenForm ? "展平与重写" : "清洗净化";
       toast.success(`已完成文档${actionLabel}，新 PDF 已载入工作台。`);
+    }
+  } catch (failure) {
+    if (!lifetime.signal.aborted) {
+      toast.error(errorText(failure));
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleOperatePages(request: PageOperateRequest) {
+  const snapshot = writeSnapshot.value;
+  if (!snapshot?.inspected || busy.value || inspecting.value) return;
+  busy.value = true;
+  try {
+    const operated = await operatePdfPages(
+      snapshot.bytes,
+      snapshot.filename,
+      request,
+      lifetime.signal,
+      snapshot.cacheKey,
+    );
+    if (lifetime.signal.aborted) return;
+    const updated = await commitBinaryResult(operated, "EDITED");
+    if (updated) {
+      cropDialogOpen.value = false;
+      page.value = 1;
+      toast.success(`页面手术已完成（共 ${operated.pageCount} 页），已载入工作台。`);
+    }
+  } catch (failure) {
+    if (!lifetime.signal.aborted) {
+      toast.error(errorText(failure));
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+function handleOpenCrop(selected: number[]) {
+  cropSelectedPages.value = selected;
+  cropDialogOpen.value = true;
+}
+
+function handleSubmitCrop(crop: PageCropMargin) {
+  void handleOperatePages({ crop });
+}
+
+async function handleSubmitMerge(files: Array<{ filename: string; bytes: Uint8Array }>) {
+  if (busy.value || inspecting.value) return;
+  busy.value = true;
+  try {
+    const merged = await mergePdfFiles(files, lifetime.signal);
+    if (lifetime.signal.aborted) return;
+    const updated = await commitBinaryResult(merged, "EDITED");
+    if (updated) {
+      mergeDialogOpen.value = false;
+      page.value = 1;
+      toast.success(`已合并 ${files.length} 份 PDF（共 ${merged.pageCount} 页），新样本已载入。`);
     }
   } catch (failure) {
     if (!lifetime.signal.aborted) {
@@ -737,6 +805,14 @@ onBeforeUnmount(() => {
           :show-revision-scrubber="tab === 'layers' || Boolean(pdfLayers.activeRevisionLayer.value)"
           :active-revision-layer="pdfLayers.activeRevisionLayer.value"
           :ocg-visibility="pdfLayers.ocgVisibility.value"
+          :page-surgery-enabled="
+            !revisionPreview &&
+            health?.features.writeEnabled === true &&
+            Boolean(inspected) &&
+            !inspected?.hasSignature &&
+            !isXfaDocument
+          "
+          :busy="busy || inspecting"
           @loaded="handlePreviewLoaded"
           @placement="signaturePlacement = $event"
           @page="page = $event"
@@ -750,6 +826,9 @@ onBeforeUnmount(() => {
           @xray-need-stream="
             displayedSnapshot?.inspected && streamSync.loadStream(displayedSnapshot)
           "
+          @operate-pages="handleOperatePages"
+          @open-crop="handleOpenCrop"
+          @open-merge="mergeDialogOpen = true"
         />
 
         <WorkbenchDetailSidebar
@@ -904,6 +983,18 @@ onBeforeUnmount(() => {
       :inspected="inspected"
       :busy="busy || inspecting"
       @submit="handleTransformSubmit"
+    />
+
+    <PageSurgeryDialogs
+      v-model:crop-open="cropDialogOpen"
+      v-model:merge-open="mergeDialogOpen"
+      :selected-pages="cropSelectedPages"
+      :page-count="displayedSnapshot?.pageCount ?? 0"
+      :current-filename="displayedSnapshot?.filename"
+      :current-bytes="displayedSnapshot?.bytes"
+      :busy="busy || inspecting"
+      @submit-crop="handleSubmitCrop"
+      @submit-merge="handleSubmitMerge"
     />
   </div>
 </template>

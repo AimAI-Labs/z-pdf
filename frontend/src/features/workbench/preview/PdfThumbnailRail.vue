@@ -1,7 +1,18 @@
 <script setup lang="ts">
-import { PanelLeftClose, PanelLeftOpen } from "@lucide/vue";
-import { computed, toRef, useTemplateRef } from "vue";
+import {
+  CheckSquare,
+  Crop,
+  FilePlus2,
+  Layers,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RotateCw,
+  Scissors,
+  Trash2,
+} from "@lucide/vue";
+import { computed, ref, toRef, useTemplateRef, watch } from "vue";
 import type { PdfDocument } from "@/lib/pdfjs";
+import type { PageOperateRequest } from "../api";
 import { THUMB_WIDTH, useThumbnailRenderer } from "./useThumbnailRenderer";
 
 const props = defineProps<{
@@ -10,12 +21,17 @@ const props = defineProps<{
   activePage: number;
   open: boolean;
   deferRender?: boolean;
+  surgeryEnabled?: boolean;
+  busy?: boolean;
 }>();
 
 const emit = defineEmits<{
   select: [pageNumber: number];
   toggle: [];
   close: [];
+  "operate-pages": [request: PageOperateRequest];
+  "open-crop": [selectedPages: number[]];
+  "open-merge": [];
 }>();
 
 const railScroll = useTemplateRef<HTMLElement>("railScroll");
@@ -33,6 +49,68 @@ const pageNumbers = computed(() =>
 );
 
 const isPureXfa = computed(() => props.pdfDocument?.isPureXfa === true);
+const manageMode = ref(false);
+const selectedPages = ref<number[]>([]);
+
+watch([() => props.pdfDocument, () => props.pageCount, () => props.surgeryEnabled], () => {
+  selectedPages.value = [];
+  if (!props.surgeryEnabled) {
+    manageMode.value = false;
+  }
+});
+
+const selectedSet = computed(() => new Set(selectedPages.value));
+const orderedSelected = computed(() => [...selectedPages.value].sort((a, b) => a - b));
+
+function togglePageSelection(pageNum: number) {
+  if (selectedSet.value.has(pageNum)) {
+    selectedPages.value = selectedPages.value.filter((p) => p !== pageNum);
+  } else {
+    selectedPages.value = [...selectedPages.value, pageNum];
+  }
+}
+
+function handleItemClick(pageNum: number) {
+  if (manageMode.value) {
+    togglePageSelection(pageNum);
+  } else {
+    emit("select", pageNum);
+  }
+}
+
+function toggleSelectAll() {
+  if (selectedPages.value.length === props.pageCount) {
+    selectedPages.value = [];
+  } else {
+    selectedPages.value = pageNumbers.value;
+  }
+}
+
+function extractSelectedPages() {
+  if (orderedSelected.value.length === 0 || props.busy) return;
+  emit("operate-pages", { pages: orderedSelected.value });
+}
+
+function deleteSelectedPages() {
+  if (
+    orderedSelected.value.length === 0 ||
+    orderedSelected.value.length >= props.pageCount ||
+    props.busy
+  ) {
+    return;
+  }
+  const remaining = pageNumbers.value.filter((p) => !selectedSet.value.has(p));
+  emit("operate-pages", { pages: remaining });
+}
+
+function rotateSelectedPages() {
+  if (orderedSelected.value.length === 0 || props.busy) return;
+  const rotations: Record<number, number> = {};
+  for (const p of orderedSelected.value) {
+    rotations[p] = 90;
+  }
+  emit("operate-pages", { pages: pageNumbers.value, rotations });
+}
 </script>
 
 <template>
@@ -58,6 +136,84 @@ const isPureXfa = computed(() => props.pdfDocument?.isPureXfa === true);
           <span v-if="pageCount > 0" class="text-[11px] tabular-nums text-muted-foreground">
             {{ pageCount }}
           </span>
+        </div>
+        <button
+          v-if="surgeryEnabled && pageCount > 0"
+          type="button"
+          class="inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+          :class="{
+            'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground':
+              manageMode,
+          }"
+          :aria-pressed="manageMode"
+          title="页面手术模式：提取 / 删除 / 旋转 / 裁剪 / 合并"
+          @click="manageMode = !manageMode"
+        >
+          <Scissors class="size-3.5" />
+        </button>
+      </div>
+
+      <div
+        v-if="manageMode && surgeryEnabled && pageCount > 0"
+        class="grid gap-1.5 border-b border-foreground/[0.06] bg-card/70 px-2 py-2"
+      >
+        <div class="flex items-center justify-between text-[10px] text-muted-foreground">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 hover:text-foreground"
+            @click="toggleSelectAll"
+          >
+            <CheckSquare class="size-3" />
+            {{ selectedPages.length === pageCount ? "清空" : "全选" }}
+          </button>
+          <span class="tabular-nums">已选 {{ selectedPages.length }}</span>
+        </div>
+        <div class="grid grid-cols-5 gap-1">
+          <button
+            type="button"
+            :disabled="busy || selectedPages.length === 0"
+            title="仅提取选中页生成新 PDF"
+            class="inline-flex h-6 items-center justify-center rounded border border-foreground/[0.1] bg-background text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35"
+            @click="extractSelectedPages"
+          >
+            <FilePlus2 class="size-3" />
+          </button>
+          <button
+            type="button"
+            :disabled="busy || selectedPages.length === 0 || selectedPages.length >= pageCount"
+            title="删除选中页（至少保留 1 页）"
+            class="inline-flex h-6 items-center justify-center rounded border border-foreground/[0.1] bg-background text-destructive hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
+            @click="deleteSelectedPages"
+          >
+            <Trash2 class="size-3" />
+          </button>
+          <button
+            type="button"
+            :disabled="busy || selectedPages.length === 0"
+            title="将选中页顺时针旋转 90°"
+            class="inline-flex h-6 items-center justify-center rounded border border-foreground/[0.1] bg-background text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35"
+            @click="rotateSelectedPages"
+          >
+            <RotateCw class="size-3" />
+          </button>
+          <button
+            type="button"
+            :disabled="busy"
+            title="裁剪页面边距 (CropBox)"
+            class="inline-flex h-6 items-center justify-center rounded border border-foreground/[0.1] bg-background text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35"
+            @click="emit('open-crop', orderedSelected)"
+          >
+            <Crop class="size-3" />
+          </button>
+          <button
+            type="button"
+            :disabled="busy"
+            title="合并多份本地 PDF"
+            class="inline-flex h-6 items-center justify-center rounded border border-foreground/[0.1] bg-background text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35"
+            @click="emit('open-merge')"
+          >
+            <Layers class="size-3" />
+          </button>
         </div>
       </div>
 
@@ -103,20 +259,34 @@ const isPureXfa = computed(() => props.pdfDocument?.isPureXfa === true);
             role="listitem"
             :data-thumb-page="num"
             :aria-current="num === activePage ? 'page' : undefined"
-            :aria-label="`跳转到第 ${num} 页`"
+            :aria-label="manageMode ? `选中第 ${num} 页` : `跳转到第 ${num} 页`"
             class="group flex w-full flex-col items-center gap-1.5 rounded-sm p-1 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             :class="{ 'thumb-item-deferred': num > 10 }"
-            @click="emit('select', num)"
+            @click="handleItemClick(num)"
           >
             <span
               class="relative block overflow-hidden rounded-[5px] bg-card transition-shadow duration-150"
               :class="
-                num === activePage
+                manageMode && selectedSet.has(num)
                   ? 'ring-2 ring-primary ring-offset-2 ring-offset-secondary'
-                  : 'ring-1 ring-foreground/[0.08] group-hover:ring-foreground/25'
+                  : num === activePage
+                    ? 'ring-2 ring-primary ring-offset-2 ring-offset-secondary'
+                    : 'ring-1 ring-foreground/[0.08] group-hover:ring-foreground/25'
               "
               :style="{ width: `${THUMB_WIDTH}px`, height: `${thumbHeight(num)}px` }"
             >
+              <span
+                v-if="manageMode"
+                class="absolute left-1.5 top-1.5 z-10 inline-flex size-4 items-center justify-center rounded border text-[10px] font-bold shadow-xs"
+                :class="
+                  selectedSet.has(num)
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-foreground/30 bg-background/90 text-transparent'
+                "
+                aria-hidden="true"
+              >
+                ✓
+              </span>
               <span
                 v-if="isPureXfa"
                 class="flex size-full flex-col items-center justify-center gap-1.5 bg-card p-3 text-muted-foreground"

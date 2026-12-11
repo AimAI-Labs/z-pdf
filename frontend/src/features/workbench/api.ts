@@ -5,6 +5,7 @@ import type {
   InspectResult,
   MockStampOptions,
   MockStampResult,
+  PageOperateRequest,
   PdfCosNodeResult,
   PdfCosRootResult,
   PdfLayersResult,
@@ -482,6 +483,50 @@ export async function transformPdf(
     },
   );
   return readBinaryResult(response, filename);
+}
+
+export async function operatePdfPages(
+  bytes: Uint8Array,
+  filename: string,
+  payload: PageOperateRequest,
+  signal?: AbortSignal,
+  cacheKey?: string,
+): Promise<BinaryPdfResult> {
+  const response = await requestWithPdf(
+    "/pdf/pages/operate",
+    bytes,
+    filename,
+    cacheKey,
+    (form) => {
+      form.append(
+        "request",
+        new Blob([JSON.stringify(payload)], { type: "application/json" }),
+        "request.json",
+      );
+    },
+    {
+      headers: { Accept: "application/pdf, application/problem+json" },
+      signal,
+    },
+  );
+  return readBinaryResult(response, filename);
+}
+
+export async function mergePdfFiles(
+  files: ReadonlyArray<{ filename: string; bytes: Uint8Array }>,
+  signal?: AbortSignal,
+): Promise<BinaryPdfResult> {
+  const form = new FormData();
+  for (const item of files) {
+    form.append("files", pdfBlob(item.bytes), item.filename);
+  }
+  const response = await request("/pdf/pages/merge", {
+    method: "POST",
+    body: form,
+    headers: { Accept: "application/pdf, application/problem+json" },
+    signal,
+  });
+  return readBinaryResult(response, "merged-sample.pdf");
 }
 
 export async function openCacheDir(signal?: AbortSignal): Promise<{ opened: boolean }> {

@@ -21,6 +21,7 @@ import type { Viewport } from "@/lib/pdfjs";
 import type {
   InspectResult,
   PageGeometry,
+  PageOperateRequest,
   PdfFormat,
   PdfRevisionLayer,
   PdfVersionInfo,
@@ -81,6 +82,8 @@ const props = defineProps<{
   showRevisionScrubber?: boolean;
   activeRevisionLayer?: PdfRevisionLayer;
   ocgVisibility?: ReadonlyMap<string, boolean>;
+  pageSurgeryEnabled?: boolean;
+  busy?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -95,6 +98,9 @@ const emit = defineEmits<{
   "exit-revision-preview": [];
   "download-revision": [layer: PdfRevisionLayer];
   "xray-need-stream": [];
+  "operate-pages": [request: PageOperateRequest];
+  "open-crop": [selectedPages: number[]];
+  "open-merge": [];
 }>();
 
 const scrollArea = useTemplateRef<HTMLElement>("scrollArea");
@@ -569,9 +575,14 @@ function handleScrubberCommit(step: number) {
         :active-page="pageNumber"
         :open="thumbnailsOpen"
         :defer-render="railAnimating"
+        :surgery-enabled="pageSurgeryEnabled"
+        :busy="busy"
         @select="handleSelectThumbnail"
         @toggle="toggleThumbnails"
         @close="closeThumbnails"
+        @operate-pages="emit('operate-pages', $event)"
+        @open-crop="emit('open-crop', $event)"
+        @open-merge="emit('open-merge')"
       />
 
       <div

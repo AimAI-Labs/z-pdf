@@ -13,6 +13,7 @@ import io.github.aimailabs.zpdf.error.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
 import io.github.aimailabs.zpdf.pdf.PdfDocumentTransformService;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
+import io.github.aimailabs.zpdf.pdf.PdfPageSurgeryService;
 import io.github.aimailabs.zpdf.pdf.PdfTextEditor;
 import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
 import io.github.aimailabs.zpdf.signing.MockStampService;
@@ -275,6 +276,55 @@ public class PdfController {
                     result -> writePdfResponse(result, response));
             return null;
         });
+    }
+
+    @PostMapping(value = "/pages/operate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public void operatePages(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            HttpServletRequest request,
+            HttpServletResponse response) throws IOException, ServletException {
+        PdfPageSurgeryService.PageOperateRequest payload = readJsonPart(
+                request, "request", PdfPageSurgeryService.PageOperateRequest.class, true);
+        withResolvedInput(file, cacheKey, filename, input -> {
+            service.operatePages(input, payload, ApiRequest.traceId(request),
+                    result -> writePdfResponse(result, response));
+            return null;
+        });
+    }
+
+    @PostMapping(value = "/pages/merge", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public void mergePages(
+            @RequestParam("files") List<MultipartFile> files,
+            HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        if (files == null || files.size() < 2 || files.size() > 10) {
+            throw ApiProblem.badRequest("Provide between 2 and 10 PDF files to merge.");
+        }
+        acquire();
+        List<InputStream> openedStreams = new java.util.ArrayList<>(files.size());
+        try {
+            List<PdfInput> inputs = new java.util.ArrayList<>(files.size());
+            for (MultipartFile mf : files) {
+                if (mf == null || mf.isEmpty()) {
+                    throw ApiProblem.badRequest("Merged PDF files must not be empty.");
+                }
+                InputStream in = mf.getInputStream();
+                openedStreams.add(in);
+                inputs.add(PdfInput.uploaded(mf.getOriginalFilename(), in));
+            }
+            service.mergePages(inputs, ApiRequest.traceId(request), result -> writePdfResponse(result, response));
+        } finally {
+            for (InputStream in : openedStreams) {
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                    // Best-effort cleanup
+                }
+            }
+            transferSlots.release();
+        }
     }
 
     @PostMapping(value = "/text-edit", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

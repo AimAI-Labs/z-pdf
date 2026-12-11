@@ -707,3 +707,17 @@ export interface PdfTransformOptions {
   flattenRevisions: boolean;
   allowInvalidateSignature: boolean;
 }
+
+export interface PageCropMargin {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  targetPages?: number[];
+}
+
+export interface PageOperateRequest {
+  pages?: number[];
+  rotations?: Record<number, number>;
+  crop?: PageCropMargin;
+}
