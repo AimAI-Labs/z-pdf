@@ -88,7 +88,7 @@ const display = computed(() => {
     const selected = layer?.revision === props.selectedLayer.revision;
     const label = layer ? `第 ${layer.revision} 层 · ${layer.label}` : "未识别修订层";
     const body = formatRevisionStream(props.bytes, cursor, stop, formatOptions).replace(/\n$/, "");
-    const section = `── ${label} ──\n${body}`;
+    const section = modes.annotated ? `── ${label} ──\n${body}` : body;
     const sectionLines = section.split("\n");
     const lineCount = sectionLines.length;
     const lastLineLength = sectionLines[lineCount - 1]?.length ?? 0;
