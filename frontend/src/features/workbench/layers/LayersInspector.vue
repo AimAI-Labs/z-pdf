@@ -139,13 +139,14 @@ const visualPos = computed(() =>
     : activeTimelinePos.value,
 );
 
-const visualPercent = computed(() =>
-  maxTimelineIndex.value <= 0 ? 0 : (visualPos.value / maxTimelineIndex.value) * 100,
-);
+const visualPercent = computed(() => {
+  const total = props.layers?.revisions.length ?? 0;
+  return total <= 0 ? 0 : ((visualPos.value + 0.5) / total) * 100;
+});
 
 function nodePercent(idx: number): number {
-  if (maxTimelineIndex.value <= 0) return 0;
-  return (idx / maxTimelineIndex.value) * 100;
+  const total = props.layers?.revisions.length ?? 0;
+  return total <= 0 ? 0 : ((idx + 0.5) / total) * 100;
 }
 
 function showNodeLabel(idx: number): boolean {
@@ -156,11 +157,12 @@ function showNodeLabel(idx: number): boolean {
 
 function pointerPositionToRaw(clientX: number): number {
   const el = timelineTrack.value;
-  if (!el || maxTimelineIndex.value <= 0) return 0;
+  const total = props.layers?.revisions.length ?? 0;
+  if (!el || total <= 1) return 0;
   const rect = el.getBoundingClientRect();
   if (rect.width <= 0) return 0;
   const ratio = Math.min(Math.max(0, (clientX - rect.left) / rect.width), 1);
-  return ratio * maxTimelineIndex.value;
+  return Math.min(Math.max(0, ratio * total - 0.5), total - 1);
 }
 
 function selectLayerByTimelineStep(step: number, commitPreview: boolean) {
@@ -359,7 +361,7 @@ function formatDateTime(value: string | null) {
                 <ChevronLeft class="size-3.5" />
               </button>
 
-              <div class="min-w-0 flex-1 px-1.5">
+              <div class="min-w-0 flex-1">
                 <div
                   ref="timelineTrack"
                   role="slider"
@@ -430,14 +432,17 @@ function formatDateTime(value: string | null) {
               </button>
             </div>
 
-            <div class="flex items-center justify-between gap-1 px-7">
+            <div
+              class="grid items-center px-8"
+              :style="{ gridTemplateColumns: `repeat(${layers.revisions.length}, minmax(0, 1fr))` }"
+            >
               <button
                 v-for="(layer, idx) in layers.revisions"
                 :key="`tick-${layer.revision}`"
                 type="button"
                 :disabled="busy"
                 :title="`Rev ${layer.revision} (${layer.label})：+${formatBytes(layer.deltaBytes)}`"
-                class="inline-flex h-4 min-w-0 items-center justify-center rounded px-1 font-mono text-[10px] tabular-nums transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.94] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
+                class="inline-flex h-4 min-w-0 items-center justify-center justify-self-center rounded px-1 font-mono text-[10px] tabular-nums transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.94] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
                 :class="
                   selectedLayer.revision === layer.revision
                     ? 'bg-primary/10 font-semibold text-primary'
@@ -450,26 +455,30 @@ function formatDateTime(value: string | null) {
               </button>
             </div>
 
-            <div
-              class="flex h-1.5 w-full overflow-hidden rounded-full bg-muted/70"
-              title="各修订层增量体积占比分布"
-            >
-              <button
-                v-for="layer in layers.revisions"
-                :key="`bar-${layer.revision}`"
-                type="button"
-                :title="`Rev ${layer.revision} (${layer.label})：+${formatBytes(layer.deltaBytes)}`"
-                class="h-full border-r border-background/80 transition-opacity last:border-r-0 hover:opacity-100"
-                :class="[
-                  KIND_DOT_CLASS[layer.kind],
-                  selectedLayer.revision === layer.revision ? 'opacity-100' : 'opacity-40',
-                ]"
-                :style="{ flexGrow: Math.max(1, layer.deltaBytes) }"
-                @click="
-                  selectedRevision = layer.revision;
-                  layer.extractable && !busy && emit('select-revision', layer.revision);
-                "
-              ></button>
+            <div class="px-8">
+              <div
+                class="grid h-1.5 w-full overflow-hidden rounded-full bg-muted/70"
+                :style="{
+                  gridTemplateColumns: `repeat(${layers.revisions.length}, minmax(0, 1fr))`,
+                }"
+                title="各修订层分段定位（点击可切换预览）"
+              >
+                <button
+                  v-for="layer in layers.revisions"
+                  :key="`bar-${layer.revision}`"
+                  type="button"
+                  :title="`Rev ${layer.revision} (${layer.label})：+${formatBytes(layer.deltaBytes)}`"
+                  class="h-full border-r border-background/80 transition-opacity last:border-r-0 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
+                  :class="[
+                    KIND_DOT_CLASS[layer.kind],
+                    selectedLayer.revision === layer.revision ? 'opacity-100' : 'opacity-40',
+                  ]"
+                  @click="
+                    selectedRevision = layer.revision;
+                    layer.extractable && !busy && emit('select-revision', layer.revision);
+                  "
+                ></button>
+              </div>
             </div>
           </div>
 
