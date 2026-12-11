@@ -20,6 +20,7 @@ import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfFullRawStreamExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.pdf.PdfLayerAnalyzer;
+import io.github.aimailabs.zpdf.pdf.PdfPreflightService;
 import io.github.aimailabs.zpdf.pdf.PdfResourceProfiler;
 import io.github.aimailabs.zpdf.pdf.PdfSignatureLocator;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
@@ -50,6 +51,7 @@ public class PdfWorkbenchService {
     private final PdfLayerAnalyzer layerAnalyzer;
     private final PdfResourceProfiler resourceProfiler;
     private final PdfCosExplorer cosExplorer;
+    private final PdfPreflightService preflightService;
     private final PdfXfaExtractor xfaExtractor;
     private final PdfXfaTemplateEditor xfaTemplateEditor;
     private final PdfTextEditor textEditor;
@@ -60,9 +62,9 @@ public class PdfWorkbenchService {
     public PdfWorkbenchService(PdfTempWorkspace workspace, PdfCacheStore cacheStore, PdfInspection inspection,
             PdfSignatureLocator signatureLocator, PdfFields fields, PdfContentStreamExtractor streamExtractor,
             PdfFullRawStreamExtractor fullRawStreamExtractor, PdfLayerAnalyzer layerAnalyzer,
-            PdfResourceProfiler resourceProfiler, PdfCosExplorer cosExplorer, PdfXfaExtractor xfaExtractor,
-            PdfXfaTemplateEditor xfaTemplateEditor, PdfTextEditor textEditor, SigningService signing,
-            MockStampService mockStamp, WorkbenchProperties properties) {
+            PdfResourceProfiler resourceProfiler, PdfCosExplorer cosExplorer, PdfPreflightService preflightService,
+            PdfXfaExtractor xfaExtractor, PdfXfaTemplateEditor xfaTemplateEditor, PdfTextEditor textEditor,
+            SigningService signing, MockStampService mockStamp, WorkbenchProperties properties) {
         this.workspace = workspace;
         this.cacheStore = cacheStore;
         this.inspection = inspection;
@@ -73,6 +75,7 @@ public class PdfWorkbenchService {
         this.layerAnalyzer = layerAnalyzer;
         this.resourceProfiler = resourceProfiler;
         this.cosExplorer = cosExplorer;
+        this.preflightService = preflightService;
         this.xfaExtractor = xfaExtractor;
         this.xfaTemplateEditor = xfaTemplateEditor;
         this.textEditor = textEditor;
@@ -416,6 +419,27 @@ public class PdfWorkbenchService {
         }
     }
 
+    public PreflightView preflight(PdfInput input, UUID traceId) throws IOException {
+        long started = System.nanoTime();
+        try (var lease = acquireSource(input)) {
+            var captured = lease.captured();
+            var report = preflightService.check(captured.path(), captured.size());
+            lease.cacheIfUploaded(cacheStore);
+            log.info("pdf_op action=PREFLIGHT result=SUCCEEDED traceId={} score={} pass={} warn={} fail={} "
+                    + "cacheHit={} durationMs={}",
+                    traceId, report.score(), report.passCount(), report.warnCount(), report.failCount(),
+                    lease.fromCache(), elapsedMs(started));
+            return new PreflightView(
+                    captured.sha256(),
+                    report.score(),
+                    report.passCount(),
+                    report.warnCount(),
+                    report.failCount(),
+                    report.items(),
+                    lease.fromCache());
+        }
+    }
+
     public XfaView extractXfa(PdfInput input, UUID traceId) throws IOException {
         long started = System.nanoTime();
         try (var lease = acquireSource(input)) {
@@ -669,6 +693,16 @@ public class PdfWorkbenchService {
             String summary,
             List<PdfCosExplorer.CosEntry> entries,
             PdfCosExplorer.StreamPreview stream,
+            boolean cacheHit) {
+    }
+
+    public record PreflightView(
+            String sha256,
+            int score,
+            int passCount,
+            int warnCount,
+            int failCount,
+            List<PdfPreflightService.CheckItem> items,
             boolean cacheHit) {
     }
 

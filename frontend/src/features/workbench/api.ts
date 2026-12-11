@@ -8,6 +8,7 @@ import type {
   PdfCosNodeResult,
   PdfCosRootResult,
   PdfLayersResult,
+  PdfPreflightResult,
   PdfRawStreamResult,
   PdfResourcesResult,
   PdfStreamResult,
@@ -441,6 +442,18 @@ export async function inspectPdfCosNode(
     { signal },
   );
   return readJsonResult<PdfCosNodeResult>(response);
+}
+
+export async function inspectPdfPreflight(
+  bytes: Uint8Array,
+  filename: string,
+  signal?: AbortSignal,
+  cacheKey?: string,
+): Promise<PdfPreflightResult> {
+  const response = await requestWithPdf("/pdf/preflight", bytes, filename, cacheKey, undefined, {
+    signal,
+  });
+  return readJsonResult<PdfPreflightResult>(response);
 }
 
 export async function openCacheDir(signal?: AbortSignal): Promise<{ opened: boolean }> {

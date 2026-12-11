@@ -2,13 +2,21 @@
 import { BarChart3, Network, ShieldCheck } from "@lucide/vue";
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
 import { computed } from "vue";
-import InfoNotice from "@/components/ui/InfoNotice.vue";
-import type { PdfCosNodeResult, PdfCosRootResult, PdfResourcesResult } from "../api";
+import type {
+  PdfCosNodeResult,
+  PdfCosRootResult,
+  PdfPreflightResult,
+  PdfResourcesResult,
+} from "../api";
 import CosTreeTab from "./CosTreeTab.vue";
+import PreflightTab from "./PreflightTab.vue";
 import ResourceProfilerTab from "./ResourceProfilerTab.vue";
 
 const props = defineProps<{
   subTab: string;
+  preflight?: PdfPreflightResult;
+  preflightLoading: boolean;
+  preflightError: string;
   resources?: PdfResourcesResult;
   resourcesLoading: boolean;
   resourcesError: string;
@@ -23,14 +31,16 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:sub-tab": [tab: string];
+  "retry-preflight": [];
   "retry-resources": [];
   "retry-cos-root": [];
   "load-cos-node": [objNum: number, genNum: number, includeStream: boolean];
   "open-cos-ref": [objRef: string];
+  "locate-field": [fieldName: string];
   "jump-page": [pageNumber: number];
 }>();
 
-const currentTab = computed(() => props.subTab || "resources");
+const currentTab = computed(() => props.subTab || "preflight");
 </script>
 
 <template>
@@ -67,10 +77,14 @@ const currentTab = computed(() => props.subTab || "resources");
       </TabsList>
 
       <TabsContent value="preflight" class="min-h-0 flex-1 overflow-y-auto pr-0.5">
-        <InfoNotice
-          tone="info"
-          title="预检清单即将接入"
-          description="请先使用「资源与体积」审计字体嵌入、ToUnicode、图片资源及流体积构成。"
+        <PreflightTab
+          :data="preflight"
+          :loading="preflightLoading"
+          :error="preflightError"
+          @retry="emit('retry-preflight')"
+          @jump-page="emit('jump-page', $event)"
+          @locate-field="emit('locate-field', $event)"
+          @open-cos-ref="emit('open-cos-ref', $event)"
         />
       </TabsContent>
 

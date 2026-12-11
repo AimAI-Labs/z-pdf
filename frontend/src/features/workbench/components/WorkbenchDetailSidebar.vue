@@ -27,6 +27,7 @@ import type {
   PdfCosNodeResult,
   PdfCosRootResult,
   PdfOcgLayer,
+  PdfPreflightResult,
   PdfRawStreamResult,
   PdfResourcesResult,
   PdfRevisionLayer,
@@ -103,6 +104,9 @@ const props = defineProps<{
   textEditing: TextEditing;
   // 诊断与审计
   diagnosticsSubTab: string;
+  preflight?: PdfPreflightResult;
+  preflightLoading: boolean;
+  preflightError: string;
   resources?: PdfResourcesResult;
   resourcesLoading: boolean;
   resourcesError: string;
@@ -163,10 +167,12 @@ const emit = defineEmits<{
   "close-text-edit": [];
   // 诊断与审计
   "update:diagnostics-sub-tab": [tab: string];
+  "diagnostics-retry-preflight": [];
   "diagnostics-retry-resources": [];
   "diagnostics-retry-cos-root": [];
   "diagnostics-load-cos-node": [objNum: number, genNum: number, includeStream: boolean];
   "diagnostics-open-cos-ref": [objRef: string];
+  "diagnostics-locate-field": [fieldName: string];
 }>();
 
 const fieldEditor = useTemplateRef<InstanceType<typeof FieldEditor>>("fieldEditor");
@@ -420,6 +426,9 @@ defineExpose({ focusField });
           <DiagnosticsInspector
             :key="snapshot.key"
             :sub-tab="diagnosticsSubTab"
+            :preflight="preflight"
+            :preflight-loading="preflightLoading"
+            :preflight-error="preflightError"
             :resources="resources"
             :resources-loading="resourcesLoading"
             :resources-error="resourcesError"
@@ -431,10 +440,12 @@ defineExpose({ focusField });
             :cos-errors="cosErrors"
             :active-cos-target="activeCosTarget"
             @update:sub-tab="emit('update:diagnostics-sub-tab', $event)"
+            @retry-preflight="emit('diagnostics-retry-preflight')"
             @retry-resources="emit('diagnostics-retry-resources')"
             @retry-cos-root="emit('diagnostics-retry-cos-root')"
             @load-cos-node="(n, g, s) => emit('diagnostics-load-cos-node', n, g, s)"
             @open-cos-ref="emit('diagnostics-open-cos-ref', $event)"
+            @locate-field="emit('diagnostics-locate-field', $event)"
             @jump-page="emit('update:page', $event)"
           />
         </TabsContent>

@@ -3,9 +3,11 @@ import {
   errorText,
   inspectPdfCosNode,
   inspectPdfCosRoot,
+  inspectPdfPreflight,
   inspectPdfResources,
   type PdfCosNodeResult,
   type PdfCosRootResult,
+  type PdfPreflightResult,
   type PdfResourcesResult,
 } from "../api";
 import { useSnapshotResource } from "./useSnapshotResource";
@@ -27,6 +29,12 @@ export function parseCosObjRef(raw: string): { objNum: number; genNum: number } 
 }
 
 export function usePdfDiagnostics(options: UsePdfDiagnosticsOptions) {
+  const preflight = useSnapshotResource<PdfPreflightResult, PdfSnapshot>(
+    options.currentSnapshot,
+    (snapshot, signal) =>
+      inspectPdfPreflight(snapshot.bytes, snapshot.filename, signal, snapshot.cacheKey),
+  );
+
   const resources = useSnapshotResource<PdfResourcesResult, PdfSnapshot>(
     options.currentSnapshot,
     (snapshot, signal) =>
@@ -51,7 +59,9 @@ export function usePdfDiagnostics(options: UsePdfDiagnosticsOptions) {
     ([active, subTab]) => {
       const snapshot = options.currentSnapshot.value;
       if (!active || !snapshot?.inspected) return;
-      if (subTab === "resources") {
+      if (subTab === "preflight") {
+        void preflight.load(snapshot);
+      } else if (subTab === "resources") {
         void resources.load(snapshot);
       } else if (subTab === "cos") {
         void cosRoot.load(snapshot);
@@ -127,6 +137,7 @@ export function usePdfDiagnostics(options: UsePdfDiagnosticsOptions) {
   function resetDiagnosticsState(): void {
     cosAbort?.abort();
     cosAbort = undefined;
+    preflight.reset();
     resources.reset();
     cosRoot.reset();
     cosNodes.value = new Map();
@@ -136,6 +147,14 @@ export function usePdfDiagnostics(options: UsePdfDiagnosticsOptions) {
   }
 
   return {
+    preflight: preflight.data,
+    preflightLoading: preflight.loading,
+    preflightError: preflight.error,
+    loadPreflight: () => {
+      const snapshot = options.currentSnapshot.value;
+      return snapshot?.inspected ? preflight.load(snapshot) : Promise.resolve();
+    },
+    retryPreflight: preflight.retry,
     resources: resources.data,
     resourcesLoading: resources.loading,
     resourcesError: resources.error,

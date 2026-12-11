@@ -56,7 +56,7 @@ const fieldErrors = ref(new Map<string, string>());
 const active = ref<string | null>(null);
 const page = ref(1);
 const tab = ref("fields");
-const diagnosticsSubTab = ref("resources");
+const diagnosticsSubTab = ref("preflight");
 const base64Open = ref(false);
 const textEditOpen = ref(false);
 const recentOpen = ref(false);
@@ -764,6 +764,9 @@ onBeforeUnmount(() => {
           :ocg-error="pdfLayers.ocgError.value"
           :text-editing="textEditing"
           :diagnostics-sub-tab="diagnosticsSubTab"
+          :preflight="diagnostics.preflight.value"
+          :preflight-loading="diagnostics.preflightLoading.value"
+          :preflight-error="diagnostics.preflightError.value"
           :resources="diagnostics.resources.value"
           :resources-loading="diagnostics.resourcesLoading.value"
           :resources-error="diagnostics.resourcesError.value"
@@ -776,10 +779,12 @@ onBeforeUnmount(() => {
           :active-cos-target="diagnostics.activeCosTarget.value"
           @update:tab="tab = $event"
           @update:diagnostics-sub-tab="diagnosticsSubTab = $event"
+          @diagnostics-retry-preflight="diagnostics.retryPreflight"
           @diagnostics-retry-resources="diagnostics.retryResources"
           @diagnostics-retry-cos-root="diagnostics.retryCosRoot"
-          @diagnostics-load-cos-node="(n, g, s) => diagnostics.loadCosNode(n, g, s)"
+          @diagnostics-load-cos-node="diagnostics.loadCosNode"
           @diagnostics-open-cos-ref="openCosRef"
+          @diagnostics-locate-field="selectField"
           @update:page="page = $event"
           @update:busy="busy = $event"
           @update:stream-keyword="streamSync.streamKeyword.value = $event"

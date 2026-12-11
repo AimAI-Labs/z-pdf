@@ -193,6 +193,21 @@ public class PdfController {
         });
     }
 
+    @PostMapping(value = "/preflight", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public PdfWorkbenchService.PreflightView preflight(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        return withResolvedInput(file, cacheKey, filename, input -> {
+            var view = service.preflight(input, ApiRequest.traceId(request));
+            response.setHeader("X-Pdf-Cache-Hit", Boolean.toString(view.cacheHit()));
+            return view;
+        });
+    }
+
     @PostMapping(value = "/xfa", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public PdfWorkbenchService.XfaView xfa(

@@ -672,3 +672,27 @@ export interface PdfCosNodeResult {
   stream: CosStreamPreview | null;
   cacheHit?: boolean;
 }
+
+export type PreflightSeverity = "PASS" | "WARN" | "FAIL";
+
+export interface PreflightCheckItem {
+  id: string;
+  category: string;
+  severity: PreflightSeverity;
+  title: string;
+  detail: string;
+  suggestion: string | null;
+  anchorPage: number | null;
+  anchorField: string | null;
+  anchorObjRef: string | null;
+}
+
+export interface PdfPreflightResult {
+  sha256: string;
+  score: number;
+  passCount: number;
+  warnCount: number;
+  failCount: number;
+  items: PreflightCheckItem[];
+  cacheHit?: boolean;
+}
