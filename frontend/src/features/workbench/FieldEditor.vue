@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import {
+  AlertTriangle,
   ClipboardPaste,
   Eraser,
+  FlaskConical,
   LayoutList,
   MapPin,
   RotateCcw,
@@ -9,7 +11,7 @@ import {
   Search,
   Table2,
 } from "@lucide/vue";
-import { computed, ref, useTemplateRef } from "vue";
+import { computed, nextTick, ref, useTemplateRef } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -23,6 +25,8 @@ import {
 import { toast } from "@/components/ui/toast";
 import { type Field, type FieldValue, type InspectResult, problemText } from "./api";
 import { formatFieldValueForDisplay, parseBulkFieldPaste } from "./fieldBulkTools";
+import FieldStressTestDialog from "./fields/FieldStressTestDialog.vue";
+import { estimateFieldOverflows } from "./fields/fieldStressTools";
 
 const EMPTY_OPTION = "__zpdf_empty__";
 
@@ -54,6 +58,29 @@ const filterQuery = ref("");
 const filterMode = ref<"all" | "dirty" | "editable">("all");
 const pasteDialogOpen = ref(false);
 const pasteText = ref("");
+const stressDialogOpen = ref(false);
+
+const overflowMap = computed(() => estimateFieldOverflows(props.view.fields, props.draft));
+
+async function handleStressApply(
+  entries: Array<{ fullName: string; value: FieldValue }>,
+  commitAndPreview: boolean,
+) {
+  const limited = commitAndPreview && entries.length > 100 ? entries.slice(0, 100) : entries;
+  for (const entry of limited) {
+    emit("change", entry.fullName, entry.value);
+  }
+  stressDialogOpen.value = false;
+  if (commitAndPreview) {
+    if (entries.length > 100) {
+      toast.info("单次回填上限 100 项，已截取前 100 个字段发起回填预览。");
+    }
+    await nextTick();
+    emit("save");
+  } else {
+    toast.success(`已注入 ${limited.length} 个压测字段到草稿。`);
+  }
+}
 
 const canSave = computed(
   () => !props.readOnly && props.view.editable && props.draft.size > 0 && !props.busy,
@@ -220,6 +247,17 @@ function handleSelectChange(fullName: string, raw: unknown) {
           批量粘贴
         </Button>
         <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          :disabled="busy"
+          title="使用 JSON 边界数据压测回填并检测字段宽度溢出"
+          @click="stressDialogOpen = true"
+        >
+          <FlaskConical class="size-3" />
+          JSON 压测
+        </Button>
+        <Button
           v-if="draft.size > 0"
           type="button"
           variant="ghost"
@@ -329,12 +367,24 @@ function handleSelectChange(fullName: string, raw: unknown) {
             class="flex items-center justify-between gap-2 text-[13px] font-semibold tracking-[-0.012em] text-foreground"
           >
             <label :for="`pdf-input-${index}`" class="break-words">{{ field.fullName }}</label>
-            <span
-              v-if="readOnly || field.readOnly"
-              class="shrink-0 rounded-full border border-foreground/[0.08] bg-background px-2 py-0.5 text-[11px] font-normal text-muted-foreground"
-            >
-              只读
-            </span>
+            <div class="flex shrink-0 items-center gap-1">
+              <span
+                v-if="overflowMap.has(field.fullName)"
+                class="inline-flex items-center gap-0.5 rounded-full border border-amber-600/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200"
+                :title="`预计文本宽度 ${overflowMap.get(field.fullName)?.estimatedUnits} / 控件容量 ${overflowMap.get(field.fullName)?.capacityUnits}`"
+              >
+                <AlertTriangle class="size-2.5" />
+                {{
+                  overflowMap.get(field.fullName)?.exceedsMaxLength ? "超出最大长度" : "预计溢出"
+                }}
+              </span>
+              <span
+                v-if="readOnly || field.readOnly"
+                class="shrink-0 rounded-full border border-foreground/[0.08] bg-background px-2 py-0.5 text-[11px] font-normal text-muted-foreground"
+              >
+                只读
+              </span>
+            </div>
           </div>
 
           <Transition name="fade-soft">
@@ -502,6 +552,13 @@ function handleSelectChange(fullName: string, raw: unknown) {
                 <span v-if="readOnly || field.readOnly" class="text-amber-700 dark:text-amber-300"
                   >· 只读</span
                 >
+                <span
+                  v-if="overflowMap.has(field.fullName)"
+                  class="text-amber-700 dark:text-amber-300"
+                  :title="`预计宽度 ${overflowMap.get(field.fullName)?.estimatedUnits} / 容量 ${overflowMap.get(field.fullName)?.capacityUnits}`"
+                >
+                  · 溢出({{ overflowMap.get(field.fullName)?.ratio }}×)
+                </span>
               </div>
               <p v-if="errors.has(field.fullName)" class="mt-0.5 text-[10px] text-destructive">
                 {{ problemText(errors.get(field.fullName) ?? "") }}
@@ -599,6 +656,14 @@ function handleSelectChange(fullName: string, raw: unknown) {
         </div>
       </DialogContent>
     </Dialog>
+
+    <FieldStressTestDialog
+      v-model:open="stressDialogOpen"
+      :fields="view.fields"
+      :draft="draft"
+      :busy="busy"
+      @apply="handleStressApply"
+    />
   </form>
 </template>
 
