@@ -54,6 +54,8 @@ const scope = ref<EventScope>("PAGE");
 const activeMatchCursor = ref(0);
 const eventPage = ref(1);
 const expandedKey = ref<string | null>(null);
+const showEventAnnotated = ref(false);
+const showEventFormatted = ref(false);
 
 const pages = computed(() => props.stream?.pages ?? []);
 const currentPage = computed(() =>
@@ -479,6 +481,8 @@ async function jumpToMatch(index: number) {
             <StreamEventCard
               v-for="item in displayedEvents"
               :key="item.key"
+              v-model:annotated="showEventAnnotated"
+              v-model:formatted="showEventFormatted"
               :item="item"
               :selected="item.key === selectedKey"
               :hovered="item.key === hoveredKey"

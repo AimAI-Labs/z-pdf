@@ -81,6 +81,27 @@ export const DICT_KEY_COMMENTS: Record<string, string> = {
   "/MarkInfo": "标签化 PDF 标记信息",
   "/OCProperties": "可选内容图层（OCG）配置",
   "/ID": "文档唯一文件标识符 [永久ID 修订ID]",
+  "/P": "关联页面对象引用",
+  "/MK": "控件外观特征字典（边框色、背景色、标题等）",
+  "/BS": "边框样式字典（线宽、虚线、样式）",
+  "/Border": "旧版批注边框样式数组",
+  "/Opt": "列表框/组合框可选项或单选框导出值列表",
+  "/DV": "表单字段默认值",
+  "/TU": "字段无障碍提示名称（Tooltip）",
+  "/TM": "字段映射名称",
+  "/Q": "文本对齐方式（0=左对齐 1=居中 2=右对齐）",
+  "/MaxLen": "文本字段最大允许字符数",
+  "/H": "按钮点击高亮模式（/N /I /O /P）",
+  "/C": "批注或背景颜色分量数组",
+  "/CA": "批注或签章不透明度（0..1）",
+  "/Subj": "批注主题或图章分类名称",
+  "/NM": "批注唯一名称标识",
+  "/Prop_Build": "签名生成应用与安全处理器构建信息",
+  "/N": "正常态（Normal）外观流或状态字典",
+  "/R": "悬停态（Rollover）外观流或状态字典",
+  "/D": "按下态（Down）外观流或状态字典",
+  "/Lock": "签名域锁定规则字典（签后只读字段控制）",
+  "/SV": "签名域种子值（Seed Value）约束字典",
 };
 
 export const STREAM_OP_COMMENTS: Record<string, string> = {
@@ -393,8 +414,11 @@ function formatContentStreamStructured(body: string, annotated: boolean): string
       operands = [];
       inInlineImageDict = false;
       const eiEnd = findInlineImageEnd(body, i);
-      const imageLen = Math.max(0, eiEnd - i - 2);
-      const base = `${prefix}ID <inline image ${imageLen} B> EI`;
+      const rawPayload = body.slice(i, Math.max(i, eiEnd - 2)).trim();
+      const summary = /^<\d+\s+bytes>$/.test(rawPayload)
+        ? rawPayload
+        : `<inline image ${Math.max(0, eiEnd - i - 2)} B>`;
+      const base = `${prefix}ID ${summary} EI`;
       pushIndented(annotated ? `${base} % ${STREAM_OP_COMMENTS.EI}` : base);
       i = eiEnd;
       continue;

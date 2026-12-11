@@ -3,9 +3,11 @@ import { ChevronDown, Copy } from "@lucide/vue";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
+import { Switch } from "@/components/ui/switch";
 import { useClipboardCopy } from "@/lib/clipboard";
 import type { StreamEvent } from "../api";
 import type { TextSegment } from "../streamSearch";
+import { formatEventRawContent } from "./rawStreamFormatter";
 import { STREAM_EVENT_LABELS } from "./streamLabels";
 
 export interface DisplayStreamEventItem {
@@ -96,6 +98,8 @@ const props = defineProps<{
   selected: boolean;
   hovered: boolean;
   expanded: boolean;
+  annotated: boolean;
+  formatted: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -103,9 +107,26 @@ const emit = defineEmits<{
   mouseenter: [];
   focus: [];
   blur: [];
+  "update:annotated": [value: boolean];
+  "update:formatted": [value: boolean];
 }>();
 
 const { copy } = useClipboardCopy({ errorMessage: "复制失败，请手动选中复制。" });
+
+const displayedRawContent = computed(() => {
+  if (!props.expanded || !props.item.event.rawContent) return "";
+  return formatEventRawContent(props.item.event.rawContent, props.item.event.type, {
+    annotated: props.annotated,
+    formatted: props.formatted,
+  });
+});
+
+const rawCopyMessage = computed(() => {
+  if (props.formatted && props.annotated) return "已复制格式化与注释 Content 信息。";
+  if (props.formatted) return "已复制格式化 Content 信息。";
+  if (props.annotated) return "已复制带注释 Content 信息。";
+  return "已复制原始 Content 信息。";
+});
 
 function toneBucket(type: StreamEvent["type"]): "IMAGE" | "VECTOR" | "DEFAULT" {
   if (type === "IMAGE") return "IMAGE";
@@ -473,24 +494,49 @@ function formatBBox(bbox: readonly number[]) {
 
       <CollapsibleContent>
         <div v-if="item.event.rawContent" class="border-t border-foreground/[0.08] p-2">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
             <span class="text-[11px] font-semibold text-foreground">
               #{{ item.event.index }} · 原始 Content
             </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              class="h-6 px-1.5 text-[11px]"
-              @click="void copy(item.event.rawContent, undefined, '已复制原始 Content 信息。')"
-            >
-              <Copy class="size-3" />
-              复制
-            </Button>
+            <div class="flex flex-wrap items-center gap-2">
+              <label
+                class="inline-flex cursor-pointer items-center gap-1.5 select-none text-[11px] text-muted-foreground hover:text-foreground"
+                title="切换是否在 PDF 结构与指令旁显示中文注释"
+              >
+                <Switch
+                  :model-value="annotated"
+                  aria-label="注释"
+                  @update:model-value="emit('update:annotated', $event)"
+                />
+                <span :class="annotated ? 'font-medium text-foreground' : ''">注释</span>
+              </label>
+              <label
+                class="inline-flex cursor-pointer items-center gap-1.5 select-none text-[11px] text-muted-foreground hover:text-foreground"
+                title="切换是否按块缩进与字典分行格式化显示"
+              >
+                <Switch
+                  :model-value="formatted"
+                  aria-label="格式化"
+                  @update:model-value="emit('update:formatted', $event)"
+                />
+                <span :class="formatted ? 'font-medium text-foreground' : ''">格式化</span>
+              </label>
+              <span aria-hidden="true" class="h-3.5 w-px bg-border" />
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                class="h-6 px-1.5 text-[11px]"
+                @click="void copy(displayedRawContent, undefined, rawCopyMessage)"
+              >
+                <Copy class="size-3" />
+                复制
+              </Button>
+            </div>
           </div>
           <pre
             class="mt-1.5 max-h-72 overflow-auto rounded-[5px] bg-background p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground select-text"
-          ><code>{{ item.event.rawContent }}</code></pre>
+          ><code>{{ displayedRawContent }}</code></pre>
         </div>
       </CollapsibleContent>
     </Collapsible>

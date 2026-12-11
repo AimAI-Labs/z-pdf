@@ -158,17 +158,33 @@ final class PdfStreamCommandFormatter {
         StringBuilder out = new StringBuilder();
         String annotText = formatPdfDictionary(annot, MAX_EVENT_RAW_CHARS, false);
         if (annotText != null) {
+            if (apStream != null) {
+                out.append("% [批注字典]\n");
+            }
             out.append(annotText);
         }
         if (apStream != null) {
+            String apDictText = formatPdfDictionary(apStream, 2048, false);
+            byte[] bytes = null;
             try {
-                byte[] bytes = apStream.getBytes();
-                if (bytes != null && bytes.length > 0) {
-                    out.append("\n\n% [外观流 /AP /N]\n")
-                            .append(formatContentBytes(bytes, Math.min(bytes.length, 2048)));
-                }
+                bytes = apStream.getBytes();
             } catch (RuntimeException ignored) {
                 // Skip unreadable appearance stream bytes.
+            }
+            if (apDictText != null || (bytes != null && bytes.length > 0)) {
+                if (!out.isEmpty()) {
+                    out.append("\n\n");
+                }
+                out.append("% [外观流 /AP /N]\n");
+                if (apDictText != null) {
+                    out.append(apDictText).append('\n');
+                }
+                if (bytes != null && bytes.length > 0) {
+                    int remaining = Math.max(256, MAX_SIGNATURE_RAW_CHARS - out.length() - 32);
+                    out.append("stream\n")
+                            .append(formatContentBytes(bytes, Math.min(bytes.length, remaining)))
+                            .append("\nendstream");
+                }
             }
         }
         if (out.length() > MAX_SIGNATURE_RAW_CHARS) {
