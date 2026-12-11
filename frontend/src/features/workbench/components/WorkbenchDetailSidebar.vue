@@ -425,6 +425,8 @@ defineExpose({ focusField });
         <TabsContent v-if="snapshot.inspected" value="diagnostics" class="detail-panel-flex p-4">
           <DiagnosticsInspector
             :key="snapshot.key"
+            :snapshot="snapshot"
+            :layers="currentLayers"
             :sub-tab="diagnosticsSubTab"
             :preflight="preflight"
             :preflight-loading="preflightLoading"
