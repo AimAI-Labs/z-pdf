@@ -257,32 +257,36 @@ defineExpose({ focusField });
         class="flex min-h-0 min-w-0 flex-1 flex-col"
         @update:model-value="emit('update:tab', String($event))"
       >
-        <div class="shrink-0 border-b border-foreground/[0.06] bg-card px-3.5 py-2.5">
+        <div class="shrink-0 border-b border-foreground/[0.06] bg-card px-3 py-2.5">
           <TabsList aria-label="文档详情">
-            <TabsTrigger value="fields" class="gap-1 px-1.5 text-[12px]">
-              <SlidersHorizontal class="size-3.5" />
+            <TabsTrigger value="fields" class="gap-1 px-1 text-[11.5px] sm:text-[12px]">
+              <SlidersHorizontal class="size-3.5 shrink-0" />
               字段
             </TabsTrigger>
-            <TabsTrigger value="signing" class="gap-1 px-1.5 text-[12px]">
-              <Stamp class="size-3.5" />
+            <TabsTrigger value="signing" class="gap-1 px-1 text-[11.5px] sm:text-[12px]">
+              <Stamp class="size-3.5 shrink-0" />
               签章
             </TabsTrigger>
-            <TabsTrigger value="layers" class="gap-1 px-1.5 text-[12px]" :title="layersTabTitle">
-              <Layers class="size-3.5" />
+            <TabsTrigger
+              value="layers"
+              class="gap-1 px-1 text-[11.5px] sm:text-[12px]"
+              :title="layersTabTitle"
+            >
+              <Layers class="size-3.5 shrink-0" />
               分层
               <span
                 v-if="currentLayers"
-                class="rounded-full bg-foreground/[0.08] px-1.5 text-[10px] font-semibold tabular-nums leading-4 text-foreground/80"
+                class="rounded-full bg-foreground/[0.08] px-1 text-[10px] font-semibold tabular-nums leading-4 text-foreground/80"
               >
                 {{ currentLayers.revisionCount }}
               </span>
             </TabsTrigger>
-            <TabsTrigger value="stream" class="gap-1 px-1.5 text-[12px]">
-              <Code2 class="size-3.5" />
+            <TabsTrigger value="stream" class="gap-1 px-1 text-[11.5px] sm:text-[12px]">
+              <Code2 class="size-3.5 shrink-0" />
               数据流
             </TabsTrigger>
-            <TabsTrigger value="diagnostics" class="gap-1 px-1.5 text-[12px]">
-              <Stethoscope class="size-3.5" />
+            <TabsTrigger value="diagnostics" class="gap-1 px-1 text-[11.5px] sm:text-[12px]">
+              <Stethoscope class="size-3.5 shrink-0" />
               诊断
             </TabsTrigger>
           </TabsList>

@@ -140,7 +140,7 @@ function rotateSelectedPages() {
         <button
           v-if="surgeryEnabled && pageCount > 0"
           type="button"
-          class="inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+          class="inline-flex size-6 items-center justify-center rounded-[7px] text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-background hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
           :class="{
             'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground':
               manageMode,
@@ -155,12 +155,12 @@ function rotateSelectedPages() {
 
       <div
         v-if="manageMode && surgeryEnabled && pageCount > 0"
-        class="grid gap-1.5 border-b border-foreground/[0.06] bg-card/70 px-2 py-2"
+        class="grid gap-1.5 border-b border-foreground/[0.06] bg-card/85 px-2.5 py-2"
       >
         <div class="flex items-center justify-between text-[10px] text-muted-foreground">
           <button
             type="button"
-            class="inline-flex items-center gap-1 hover:text-foreground"
+            class="inline-flex items-center gap-1 rounded-[5px] px-1 py-0.5 font-semibold transition-[color,background-color,transform] duration-150 ease-out hover:bg-foreground/[0.05] hover:text-foreground active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
             @click="toggleSelectAll"
           >
             <CheckSquare class="size-3" />
@@ -173,7 +173,7 @@ function rotateSelectedPages() {
             type="button"
             :disabled="busy || selectedPages.length === 0"
             title="仅提取选中页生成新 PDF"
-            class="inline-flex h-6 items-center justify-center rounded border border-foreground/[0.1] bg-background text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35"
+            class="inline-flex h-6 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-background text-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
             @click="extractSelectedPages"
           >
             <FilePlus2 class="size-3" />
@@ -182,7 +182,7 @@ function rotateSelectedPages() {
             type="button"
             :disabled="busy || selectedPages.length === 0 || selectedPages.length >= pageCount"
             title="删除选中页（至少保留 1 页）"
-            class="inline-flex h-6 items-center justify-center rounded border border-foreground/[0.1] bg-background text-destructive hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
+            class="inline-flex h-6 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-background text-destructive transition-[color,background-color,transform] duration-150 ease-out hover:bg-destructive/10 active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
             @click="deleteSelectedPages"
           >
             <Trash2 class="size-3" />
@@ -191,7 +191,7 @@ function rotateSelectedPages() {
             type="button"
             :disabled="busy || selectedPages.length === 0"
             title="将选中页顺时针旋转 90°"
-            class="inline-flex h-6 items-center justify-center rounded border border-foreground/[0.1] bg-background text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35"
+            class="inline-flex h-6 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-background text-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
             @click="rotateSelectedPages"
           >
             <RotateCw class="size-3" />
@@ -200,7 +200,7 @@ function rotateSelectedPages() {
             type="button"
             :disabled="busy"
             title="裁剪页面边距 (CropBox)"
-            class="inline-flex h-6 items-center justify-center rounded border border-foreground/[0.1] bg-background text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35"
+            class="inline-flex h-6 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-background text-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
             @click="emit('open-crop', orderedSelected)"
           >
             <Crop class="size-3" />
@@ -209,7 +209,7 @@ function rotateSelectedPages() {
             type="button"
             :disabled="busy"
             title="合并多份本地 PDF"
-            class="inline-flex h-6 items-center justify-center rounded border border-foreground/[0.1] bg-background text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-35"
+            class="inline-flex h-6 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-background text-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
             @click="emit('open-merge')"
           >
             <Layers class="size-3" />
@@ -277,11 +277,11 @@ function rotateSelectedPages() {
             >
               <span
                 v-if="manageMode"
-                class="absolute left-1.5 top-1.5 z-10 inline-flex size-4 items-center justify-center rounded border text-[10px] font-bold shadow-xs"
+                class="absolute left-1.5 top-1.5 z-10 inline-flex size-4 items-center justify-center rounded-full border text-[10px] font-bold transition-[color,background-color,border-color,transform] duration-150"
                 :class="
                   selectedSet.has(num)
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-foreground/30 bg-background/90 text-transparent'
+                    ? 'scale-100 border-primary bg-primary text-primary-foreground'
+                    : 'border-foreground/30 bg-card/90 text-transparent'
                 "
                 aria-hidden="true"
               >

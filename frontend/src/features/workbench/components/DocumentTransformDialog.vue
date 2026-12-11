@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { AlertTriangle, LoaderCircle, Wand2 } from "@lucide/vue";
+import { AlertTriangle, LoaderCircle, Wand2, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import type { InspectResult, PdfTransformOptions } from "../types";
 
 const props = defineProps<{
@@ -101,128 +107,171 @@ function handleSubmit() {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="max-w-lg">
-      <div class="space-y-1">
-        <DialogTitle class="flex items-center gap-1.5 text-[15px] font-semibold">
-          <Wand2 class="size-4 text-primary" />
-          AcroForm 展平与文档清洗净化
-        </DialogTitle>
-        <DialogDescription class="text-[12px] text-muted-foreground">
-          在请求级临时区无状态重写
-          PDF：将表单控件烧录为静态内容（Flatten），或剥离隐含元数据、脚本动作与历史修订增量层（Sanitize）。
-        </DialogDescription>
-      </div>
-
-      <InfoNotice
-        v-if="isXfa"
-        tone="warn"
-        title="动态/混合 XFA 表单不支持 AcroForm 展平"
-        description="仍可执行元数据、脚本及修订层的清洗净化，但不可勾选 AcroForm 展平。"
-      />
-
-      <div class="grid gap-3 text-[12px]">
-        <div class="grid gap-2 rounded-md border border-foreground/[0.08] bg-background p-3">
-          <label
-            class="flex cursor-pointer items-start gap-2"
-            :class="{
-              'cursor-not-allowed opacity-50': !isAcroForm || flattenableFields.length === 0,
-            }"
-          >
-            <input
-              v-model="flattenForm"
-              type="checkbox"
-              :disabled="!isAcroForm || flattenableFields.length === 0"
-              class="mt-0.5 size-3.5 accent-primary"
-            />
-            <span>
-              <span class="block font-medium text-foreground"> 展平 AcroForm 表单（Flatten） </span>
-              <span class="block text-[11px] text-muted-foreground">
-                保留字段显示外观，移除可编辑表单域防止后续被篡改（共
-                {{ flattenableFields.length }} 个可展平字段）
-              </span>
-            </span>
-          </label>
-
+    <DialogContent
+      class="flex max-h-[85dvh] max-w-[min(32rem,calc(100%-2rem))] flex-col overflow-hidden p-0"
+    >
+      <div
+        class="flex shrink-0 items-start justify-between gap-3 border-b border-foreground/[0.06] px-6 py-4"
+      >
+        <div class="flex min-w-0 items-center gap-3">
           <div
-            v-if="flattenForm && isAcroForm && flattenableFields.length > 0"
-            class="ml-5 grid gap-2 border-l-2 border-primary/25 pl-3"
+            class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
           >
-            <div class="flex items-center gap-3 text-[11px]">
-              <label class="inline-flex cursor-pointer items-center gap-1.5">
-                <input v-model="flattenScope" type="radio" value="all" class="accent-primary" />
-                全部字段
-              </label>
-              <label class="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  v-model="flattenScope"
-                  type="radio"
-                  value="selected"
-                  class="accent-primary"
-                />
-                仅展平指定字段
-              </label>
-            </div>
-            <div
-              v-if="flattenScope === 'selected'"
-              class="grid max-h-32 gap-1 overflow-y-auto rounded border border-foreground/[0.08] bg-card p-2"
-            >
-              <label
-                v-for="field in flattenableFields"
-                :key="field.fullName"
-                class="flex cursor-pointer items-center gap-2 text-[11px]"
-              >
-                <input
-                  type="checkbox"
-                  :checked="selectedFieldNames.includes(field.fullName)"
-                  class="size-3.5 accent-primary"
-                  @change="toggleFieldName(field.fullName)"
-                />
-                <span class="truncate font-mono">{{ field.fullName }}</span>
-              </label>
-            </div>
+            <Wand2 class="size-4.5" aria-hidden="true" />
+          </div>
+          <div class="min-w-0">
+            <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-foreground">
+              AcroForm 展平与文档清洗净化
+            </DialogTitle>
+            <DialogDescription class="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
+              在请求级临时区无状态重写 PDF，输出干净单层文档。
+            </DialogDescription>
           </div>
         </div>
+        <DialogClose as-child>
+          <button
+            type="button"
+            class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
+            aria-label="关闭弹窗"
+          >
+            <X class="size-4" aria-hidden="true" />
+          </button>
+        </DialogClose>
+      </div>
 
-        <div class="grid gap-2 rounded-md border border-foreground/[0.08] bg-background p-3">
-          <div class="text-[11px] font-semibold text-foreground">清洗净化选项（Sanitize）</div>
-          <label class="flex cursor-pointer items-center gap-2">
-            <input
-              v-model="stripJavaScriptAndActions"
-              type="checkbox"
-              class="size-3.5 accent-primary"
-            />
-            <span>剥离 JavaScript、/OpenAction、/AA 与危险触发动作</span>
-          </label>
-          <label class="flex cursor-pointer items-center gap-2">
-            <input v-model="stripInfo" type="checkbox" class="size-3.5 accent-primary" />
-            <span>清除 Info 元信息（Title / Author / Producer / Creator 等）</span>
-          </label>
-          <label class="flex cursor-pointer items-center gap-2">
-            <input v-model="stripXmp" type="checkbox" class="size-3.5 accent-primary" />
-            <span>清除 Catalog XMP 元数据流（/Metadata）</span>
-          </label>
-          <label class="flex cursor-pointer items-center gap-2">
-            <input v-model="stripAnnotations" type="checkbox" class="size-3.5 accent-primary" />
-            <span>移除非控件批注（批注、链接框、手绘标注）</span>
-          </label>
-          <label class="flex cursor-pointer items-center gap-2">
-            <input v-model="flattenRevisions" type="checkbox" class="size-3.5 accent-primary" />
-            <span>非增量重写并压扁历史修订增量层（输出单层干净 PDF）</span>
-          </label>
-        </div>
+      <div
+        class="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-4 text-[13px] [scrollbar-gutter:stable]"
+      >
+        <InfoNotice
+          v-if="isXfa"
+          tone="warn"
+          title="动态/混合 XFA 表单不支持 AcroForm 展平"
+          description="仍可执行元数据、脚本及修订层的清洗净化，但不可勾选 AcroForm 展平。"
+        />
+
+        <section class="space-y-2">
+          <h3 class="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+            表单展平 (Flatten)
+          </h3>
+          <div
+            class="grid gap-2.5 rounded-[11px] border border-foreground/[0.08] bg-background/70 p-3.5"
+          >
+            <label
+              class="flex cursor-pointer items-start gap-2.5"
+              :class="{
+                'cursor-not-allowed opacity-50': !isAcroForm || flattenableFields.length === 0,
+              }"
+            >
+              <input
+                v-model="flattenForm"
+                type="checkbox"
+                :disabled="!isAcroForm || flattenableFields.length === 0"
+                class="mt-0.5 size-3.5 shrink-0 accent-primary"
+              />
+              <span>
+                <span class="block font-semibold text-foreground"> 展平 AcroForm 表单字段 </span>
+                <span class="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+                  保留字段外观，移除可编辑表单域防止篡改（共
+                  {{ flattenableFields.length }} 个可展平字段）
+                </span>
+              </span>
+            </label>
+
+            <div
+              v-if="flattenForm && isAcroForm && flattenableFields.length > 0"
+              class="ml-6 grid gap-2 border-l-2 border-primary/25 pl-3"
+            >
+              <div class="flex items-center gap-4 text-[12px]">
+                <label class="inline-flex cursor-pointer items-center gap-1.5">
+                  <input v-model="flattenScope" type="radio" value="all" class="accent-primary" />
+                  全部字段
+                </label>
+                <label class="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    v-model="flattenScope"
+                    type="radio"
+                    value="selected"
+                    class="accent-primary"
+                  />
+                  仅展平指定字段
+                </label>
+              </div>
+              <div
+                v-if="flattenScope === 'selected'"
+                class="grid max-h-32 gap-1 overflow-y-auto rounded-sm border border-foreground/[0.08] bg-card p-2.5"
+              >
+                <label
+                  v-for="field in flattenableFields"
+                  :key="field.fullName"
+                  class="flex cursor-pointer items-center gap-2 text-[11px]"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="selectedFieldNames.includes(field.fullName)"
+                    class="size-3.5 accent-primary"
+                    @change="toggleFieldName(field.fullName)"
+                  />
+                  <span class="truncate font-mono">{{ field.fullName }}</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="space-y-2">
+          <h3 class="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+            清洗净化 (Sanitize)
+          </h3>
+          <div
+            class="grid gap-2.5 rounded-[11px] border border-foreground/[0.08] bg-background/70 p-3.5 text-[12px]"
+          >
+            <label class="flex cursor-pointer items-center gap-2.5">
+              <input
+                v-model="stripJavaScriptAndActions"
+                type="checkbox"
+                class="size-3.5 shrink-0 accent-primary"
+              />
+              <span>剥离 JavaScript、/OpenAction、/AA 与危险触发动作</span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2.5">
+              <input v-model="stripInfo" type="checkbox" class="size-3.5 shrink-0 accent-primary" />
+              <span>清除 Info 元信息（Title / Author / Producer / Creator 等）</span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2.5">
+              <input v-model="stripXmp" type="checkbox" class="size-3.5 shrink-0 accent-primary" />
+              <span>清除 Catalog XMP 元数据流（/Metadata）</span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2.5">
+              <input
+                v-model="stripAnnotations"
+                type="checkbox"
+                class="size-3.5 shrink-0 accent-primary"
+              />
+              <span>移除非控件批注（批注、链接框、手绘标注）</span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2.5">
+              <input
+                v-model="flattenRevisions"
+                type="checkbox"
+                class="size-3.5 shrink-0 accent-primary"
+              />
+              <span>非增量重写并压扁历史修订增量层（输出单层干净 PDF）</span>
+            </label>
+          </div>
+        </section>
 
         <div
           v-if="hasSignature"
-          class="grid gap-2 rounded-md border border-destructive/40 bg-destructive/[0.06] p-3 text-destructive"
+          class="grid gap-2 rounded-[11px] border border-destructive/30 bg-destructive/[0.06] p-3.5 text-destructive"
         >
-          <div class="flex items-center gap-1.5 font-semibold">
+          <div class="flex items-center gap-1.5 text-[13px] font-semibold">
             <AlertTriangle class="size-4 shrink-0" />
             当前 PDF 包含数字签名
           </div>
           <p class="text-[11px] leading-relaxed">
             展平或非增量重写清洗会破坏原有数字签名 ByteRange，系统将一并剥离旧签名字典。
           </p>
-          <label class="flex cursor-pointer items-center gap-2 text-[11px] font-medium">
+          <label class="flex cursor-pointer items-center gap-2 text-[12px] font-semibold">
             <input
               v-model="confirmSignatureInvalidation"
               type="checkbox"
@@ -233,7 +282,9 @@ function handleSubmit() {
         </div>
       </div>
 
-      <div class="flex justify-end gap-2">
+      <div
+        class="flex shrink-0 items-center justify-end gap-2.5 border-t border-foreground/[0.06] bg-background/50 px-6 py-3.5"
+      >
         <Button type="button" variant="outline" size="sm" @click="emit('update:open', false)">
           取消
         </Button>

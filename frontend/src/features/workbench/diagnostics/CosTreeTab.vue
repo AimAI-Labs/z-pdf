@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FileCode2, RefreshCw, Search } from "@lucide/vue";
+import { FileCode2, RefreshCw, Search, X } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import CodeViewer from "@/components/ui/CodeViewer.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
@@ -106,7 +106,7 @@ watch(
   <div class="grid gap-3">
     <p
       v-if="loading && !root"
-      class="rounded-md border border-foreground/[0.08] bg-background px-3 py-6 text-center text-[12px] text-muted-foreground"
+      class="rounded-[11px] border border-foreground/[0.08] bg-background/70 px-3.5 py-6 text-center text-[12px] text-muted-foreground"
       role="status"
     >
       正在加载 PDF COS 对象索引与 Trailer…
@@ -114,7 +114,7 @@ watch(
 
     <div
       v-else-if="error && !root"
-      class="space-y-2 rounded-md border border-destructive/25 bg-destructive/[0.05] px-3 py-3 text-[12px] text-destructive"
+      class="space-y-2.5 rounded-[11px] border border-destructive/25 bg-destructive/[0.05] px-3.5 py-3 text-[12px] text-destructive"
       role="alert"
     >
       <p>{{ error }}</p>
@@ -125,13 +125,13 @@ watch(
     </div>
 
     <template v-else-if="root">
-      <div class="grid gap-2 rounded-md border border-foreground/[0.08] bg-background p-2.5">
+      <div class="grid gap-2.5 rounded-[11px] border border-foreground/[0.08] bg-background/80 p-3">
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div class="flex items-center gap-1.5">
             <StatusBadge>{{ root.xrefType }}</StatusBadge>
-            <span class="font-mono text-muted-foreground"
-              >共 {{ root.objectCount }} 个间接对象</span
-            >
+            <span class="font-mono tabular-nums text-muted-foreground">
+              共 {{ root.objectCount }} 对象
+            </span>
           </div>
           <div class="flex flex-wrap items-center gap-1">
             <Button
@@ -176,20 +176,20 @@ watch(
         <form class="flex flex-wrap items-center gap-1.5" @submit.prevent="handleJumpSubmit">
           <label class="relative min-w-[130px] flex-1">
             <Search
-              class="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
             />
             <input
               v-model="searchInput"
               type="text"
               placeholder="输入对象号如 12 或 12 0 R…"
-              class="h-7 w-full rounded-sm border border-input bg-card pl-7 pr-2 font-mono text-[11px] text-foreground focus:border-ring focus:outline-none"
+              class="h-8 w-full rounded-sm border border-input bg-card pl-8 pr-2.5 font-mono text-[11px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-none"
             />
           </label>
-          <Button type="submit" variant="outline" size="xs">跳转对象</Button>
+          <Button type="submit" variant="outline" size="xs">跳转</Button>
           <select
             v-if="root.pages.length > 0"
             aria-label="跳转到页面对象"
-            class="h-7 rounded-sm border border-input bg-card px-2 text-[11px] text-foreground focus:border-ring focus:outline-none"
+            class="h-8 rounded-sm border border-input bg-card px-2 text-[11px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-none"
             @change="handlePageSelect"
           >
             <option value="">页面对象…</option>
@@ -202,9 +202,13 @@ watch(
 
       <div
         v-if="viewMode === 'trailer'"
-        class="rounded-md border border-foreground/[0.08] bg-background p-2"
+        class="rounded-[11px] border border-foreground/[0.08] bg-background/85 p-2.5"
       >
-        <div class="mb-1.5 px-1 text-[11px] font-semibold text-foreground">PDF Trailer 根字典</div>
+        <div
+          class="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground"
+        >
+          Trailer 根字典
+        </div>
         <CosEntryRow
           v-for="(entry, idx) in root.trailerEntries"
           :key="`${entry.key}-${idx}`"
@@ -218,9 +222,9 @@ watch(
         />
       </div>
 
-      <div v-else class="rounded-md border border-foreground/[0.08] bg-background p-2">
+      <div v-else class="rounded-[11px] border border-foreground/[0.08] bg-background/85 p-2.5">
         <div
-          class="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.06] pb-1.5 px-1"
+          class="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.06] px-1 pb-2"
         >
           <div class="flex items-center gap-1.5 text-[11px]">
             <span class="font-mono font-semibold text-foreground">{{ focusedRefKey }}</span>
@@ -244,7 +248,7 @@ watch(
         >
           正在读取对象 {{ focusedRefKey }}…
         </p>
-        <p v-else-if="focusedError" class="py-2 text-[11px] text-destructive">
+        <p v-else-if="focusedError" class="px-1 py-2 text-[11px] text-destructive">
           {{ focusedError }}
         </p>
         <template v-else-if="focusedNode">
@@ -267,7 +271,7 @@ watch(
 
       <div
         v-if="streamPreviewNode"
-        class="grid gap-2 rounded-md border border-primary/25 bg-card p-2.5"
+        class="grid gap-2 rounded-[11px] border border-primary/25 bg-card p-3"
       >
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -293,10 +297,11 @@ watch(
           </div>
           <button
             type="button"
-            class="text-[11px] text-muted-foreground hover:text-foreground"
+            class="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100"
+            aria-label="关闭流预览"
             @click="streamPreviewNode = null"
           >
-            关闭预览
+            <X class="size-3.5" />
           </button>
         </div>
 
@@ -313,7 +318,7 @@ watch(
           >
             流内容已按安全上限截断预览。
           </p>
-          <div class="h-64 overflow-hidden rounded border border-foreground/[0.08]">
+          <div class="h-64 overflow-hidden rounded-sm border border-foreground/[0.08]">
             <CodeViewer
               :text="streamPreviewNode.stream.content"
               language="plaintext"

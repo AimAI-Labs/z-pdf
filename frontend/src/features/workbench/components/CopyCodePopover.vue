@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { Check, Code2, Copy, Eye } from "@lucide/vue";
+import { Check, Code2, Copy, Eye, X } from "@lucide/vue";
 import { ref } from "vue";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useClipboardCopy } from "@/lib/clipboard";
 import type { CodeSnippetItem } from "../fields/codeGenTools";
@@ -57,15 +63,25 @@ function handlePreview(item: CodeSnippetItem) {
       </Button>
     </PopoverTrigger>
     <PopoverContent :side="side" :align="align" class="w-72 p-2">
-      <div class="mb-1.5 px-1.5 text-[11px] font-semibold text-foreground">研发联调代码与契约</div>
+      <div
+        class="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground"
+      >
+        联调代码与契约
+      </div>
       <div class="grid gap-1">
         <div
           v-for="item in items"
           :key="item.id"
-          class="flex items-center justify-between gap-1.5 rounded-md border border-transparent px-2 py-1.5 transition-colors hover:border-foreground/[0.08] hover:bg-foreground/[0.03]"
+          class="flex items-center justify-between gap-1.5 rounded-[9px] border border-transparent px-2 py-1.5 transition-colors hover:border-foreground/[0.08] hover:bg-foreground/[0.04]"
         >
-          <button type="button" class="min-w-0 flex-1 text-left" @click="handleCopy(item)">
-            <span class="block truncate text-[12px] font-medium text-foreground">
+          <button
+            type="button"
+            class="min-w-0 flex-1 text-left transition-transform active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
+            @click="handleCopy(item)"
+          >
+            <span
+              class="block truncate text-[12px] font-semibold tracking-[-0.01em] text-foreground"
+            >
               {{ item.label }}
             </span>
             <span class="block truncate text-[10px] text-muted-foreground">
@@ -75,7 +91,7 @@ function handlePreview(item: CodeSnippetItem) {
           <div class="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
-              class="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+              class="inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted hover:text-foreground active:scale-[0.94] motion-reduce:active:scale-100"
               title="预览代码"
               @click="handlePreview(item)"
             >
@@ -83,7 +99,7 @@ function handlePreview(item: CodeSnippetItem) {
             </button>
             <button
               type="button"
-              class="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+              class="inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted hover:text-foreground active:scale-[0.94] motion-reduce:active:scale-100"
               title="复制到剪贴板"
               @click="handleCopy(item)"
             >
@@ -97,30 +113,64 @@ function handlePreview(item: CodeSnippetItem) {
   </Popover>
 
   <Dialog v-model:open="previewOpen">
-    <DialogContent class="max-w-2xl">
-      <div class="flex items-start justify-between gap-2">
-        <div class="space-y-0.5">
-          <DialogTitle class="text-[15px] font-semibold">
-            {{ previewItem?.label ?? "代码预览" }}
-          </DialogTitle>
-          <DialogDescription v-if="previewItem" class="text-[12px] text-muted-foreground">
-            {{ previewItem.hint }}
-          </DialogDescription>
+    <DialogContent
+      class="flex max-h-[85dvh] max-w-[min(42rem,calc(100%-2rem))] flex-col overflow-hidden p-0"
+    >
+      <div
+        class="flex shrink-0 items-start justify-between gap-3 border-b border-foreground/[0.06] px-6 py-4"
+      >
+        <div class="flex min-w-0 items-center gap-3">
+          <div
+            class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+          >
+            <Code2 class="size-4.5" aria-hidden="true" />
+          </div>
+          <div class="min-w-0">
+            <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-foreground">
+              {{ previewItem?.label ?? "代码预览" }}
+            </DialogTitle>
+            <DialogDescription
+              v-if="previewItem"
+              class="mt-0.5 truncate text-[12px] text-muted-foreground"
+            >
+              {{ previewItem.hint }}
+            </DialogDescription>
+          </div>
         </div>
+        <DialogClose as-child>
+          <button
+            type="button"
+            class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
+            aria-label="关闭弹窗"
+          >
+            <X class="size-4" aria-hidden="true" />
+          </button>
+        </DialogClose>
+      </div>
+
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-4">
+        <pre
+          class="overflow-auto rounded-[11px] border border-foreground/[0.08] bg-background/80 p-4 font-mono text-[12px] leading-relaxed text-foreground select-all"
+        ><code>{{ previewCode }}</code></pre>
+      </div>
+
+      <div
+        class="flex shrink-0 items-center justify-end gap-2.5 border-t border-foreground/[0.06] bg-background/50 px-6 py-3.5"
+      >
+        <Button type="button" variant="outline" size="sm" @click="previewOpen = false">
+          关闭
+        </Button>
         <Button
           type="button"
-          variant="outline"
-          size="xs"
+          variant="default"
+          size="sm"
           @click="copy(previewCode, previewItem?.id)"
         >
-          <Check v-if="copiedKey === previewItem?.id" class="size-3 text-emerald-600" />
-          <Copy v-else class="size-3" />
+          <Check v-if="copiedKey === previewItem?.id" class="size-3.5" />
+          <Copy v-else class="size-3.5" />
           复制全部
         </Button>
       </div>
-      <pre
-        class="max-h-[55vh] overflow-auto rounded-md border border-foreground/[0.08] bg-muted/40 p-3 font-mono text-[12px] leading-relaxed text-foreground select-all"
-      ><code>{{ previewCode }}</code></pre>
     </DialogContent>
   </Dialog>
 </template>

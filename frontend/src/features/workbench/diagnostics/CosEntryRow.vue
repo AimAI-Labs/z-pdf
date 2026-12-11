@@ -67,13 +67,13 @@ function toggleExpand() {
 <template>
   <div class="grid">
     <div
-      class="flex items-start gap-1 rounded px-1.5 py-1 text-[11px] hover:bg-muted/50"
+      class="flex items-start gap-1 rounded-[6px] px-1.5 py-1 text-[11px] transition-colors hover:bg-foreground/[0.04]"
       :style="{ paddingLeft: `${6 + level * 14}px` }"
     >
       <button
         v-if="hasChildren"
         type="button"
-        class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+        class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.92] motion-reduce:active:scale-100"
         :aria-expanded="expanded"
         @click="toggleExpand"
       >
@@ -89,7 +89,7 @@ function toggleExpand() {
         <button
           v-if="entry.refObjNum !== null"
           type="button"
-          class="text-left text-primary hover:underline"
+          class="text-left text-primary transition-transform active:scale-[0.98] hover:underline"
           :class="{ 'opacity-60': isCycle }"
           @click="toggleExpand"
         >
@@ -99,7 +99,7 @@ function toggleExpand() {
 
         <span
           v-if="isCycle"
-          class="ml-1.5 rounded bg-amber-500/15 px-1 py-0.5 text-[10px] text-amber-800 dark:text-amber-200"
+          class="ml-1.5 rounded-full border border-amber-600/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-800 dark:text-amber-200"
         >
           循环引用
         </span>
@@ -108,7 +108,7 @@ function toggleExpand() {
       <button
         v-if="entry.refObjNum !== null && isStreamTarget"
         type="button"
-        class="inline-flex shrink-0 items-center gap-0.5 rounded border border-foreground/[0.1] bg-background px-1.5 py-0.5 text-[10px] text-primary hover:bg-primary/[0.08]"
+        class="inline-flex shrink-0 items-center gap-0.5 rounded-[6px] border border-foreground/[0.1] bg-card px-1.5 py-0.5 text-[10px] text-primary transition-[background-color,transform] duration-150 ease-out hover:bg-primary/[0.08] active:scale-[0.95] motion-reduce:active:scale-100"
         title="加载并查看该流对象的内容"
         @click="emit('inspect-stream', entry.refObjNum, entry.refGenNum ?? 0)"
       >

@@ -259,30 +259,34 @@ const XRAY_ITEMS: ReadonlyArray<{
             </button>
           </PopoverTrigger>
           <PopoverContent side="top" align="center" class="w-72 p-3">
-            <div class="mb-2 flex items-center justify-between gap-2">
-              <span class="text-[12px] font-semibold text-foreground">X-Ray 视觉诊断叠加层</span>
+            <div class="mb-2 flex items-center justify-between gap-2 px-1">
+              <span class="text-[12px] font-semibold tracking-[-0.012em] text-foreground">
+                X-Ray 视觉诊断叠加层
+              </span>
               <button
                 type="button"
-                class="text-[11px] font-medium text-primary hover:underline"
+                class="rounded-[6px] px-1.5 py-0.5 text-[11px] font-semibold text-primary transition-[color,background-color,transform] duration-150 ease-out hover:bg-primary/10 active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
                 @click="setAllXray(activeXrayCount < XRAY_ITEMS.length)"
               >
                 {{ activeXrayCount < XRAY_ITEMS.length ? "全部开启" : "全部关闭" }}
               </button>
             </div>
-            <div class="grid gap-1.5">
+            <div class="grid gap-1">
               <label
                 v-for="item in XRAY_ITEMS"
                 :key="item.key"
-                class="flex cursor-pointer items-start gap-2 rounded-md border border-transparent px-2 py-1.5 transition-colors hover:border-foreground/[0.08] hover:bg-foreground/[0.03]"
+                class="flex cursor-pointer items-start gap-2.5 rounded-[9px] border border-transparent px-2 py-1.5 transition-[color,background-color,border-color] duration-150 hover:border-foreground/[0.08] hover:bg-foreground/[0.04]"
               >
                 <input
                   type="checkbox"
                   :checked="xray[item.key]"
-                  class="mt-0.5 size-3.5 shrink-0 rounded border-input accent-primary"
+                  class="mt-0.5 size-3.5 shrink-0 rounded-[4px] border-input accent-primary"
                   @change="toggleXrayKey(item.key)"
                 />
                 <span class="min-w-0 flex-1">
-                  <span class="flex items-center gap-1.5 text-[12px] font-medium text-foreground">
+                  <span
+                    class="flex items-center gap-1.5 text-[12px] font-semibold tracking-[-0.01em] text-foreground"
+                  >
                     <span class="size-2 shrink-0 rounded-full" :class="item.swatchClass" />
                     {{ item.label }}
                   </span>
@@ -294,7 +298,7 @@ const XRAY_ITEMS: ReadonlyArray<{
             </div>
             <p
               v-if="streamLoading && (xray.textRuns || xray.hotspots)"
-              class="mt-2 text-[11px] text-muted-foreground"
+              class="mt-2 px-1 text-[11px] text-muted-foreground"
               role="status"
             >
               正在提取页面数据流用于切片与热区透视…

@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { BarChart3, FileDown, LoaderCircle, Network, ShieldCheck } from "@lucide/vue";
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
+import { BarChart3, FileDown, LoaderCircle, Network, ShieldCheck, X } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
 import { triggerTextDownload } from "@/lib/download";
 import {
@@ -134,9 +140,9 @@ async function exportDiagnosticReport() {
 
 <template>
   <section class="flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label="PDF 底层诊断与审计">
-    <div class="flex items-center justify-between gap-2">
-      <span class="text-[11px] font-medium text-muted-foreground">
-        底层预检 · 资源审计 · COS 对象树
+    <div class="flex shrink-0 items-center justify-between gap-2">
+      <span class="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+        深度诊断
       </span>
       <Button
         type="button"
@@ -151,38 +157,32 @@ async function exportDiagnosticReport() {
       </Button>
     </div>
 
-    <TabsRoot
+    <Tabs
       :model-value="currentTab"
+      activation-mode="manual"
+      :unmount-on-hide="false"
       class="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
       @update:model-value="emit('update:sub-tab', String($event))"
     >
-      <TabsList
-        class="grid w-full grid-cols-3 gap-1 rounded-md border border-foreground/[0.08] bg-background p-1"
-      >
-        <TabsTrigger
-          value="preflight"
-          class="inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-        >
-          <ShieldCheck class="size-3" />
+      <TabsList aria-label="诊断视图" class="shrink-0">
+        <TabsTrigger value="preflight" class="gap-1 px-2 text-[12px]">
+          <ShieldCheck class="size-3.5" />
           预检清单
         </TabsTrigger>
-        <TabsTrigger
-          value="resources"
-          class="inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-        >
-          <BarChart3 class="size-3" />
+        <TabsTrigger value="resources" class="gap-1 px-2 text-[12px]">
+          <BarChart3 class="size-3.5" />
           资源与体积
         </TabsTrigger>
-        <TabsTrigger
-          value="cos"
-          class="inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-        >
-          <Network class="size-3" />
+        <TabsTrigger value="cos" class="gap-1 px-2 text-[12px]">
+          <Network class="size-3.5" />
           COS 对象树
         </TabsTrigger>
       </TabsList>
 
-      <TabsContent value="preflight" class="min-h-0 flex-1 overflow-y-auto pr-0.5">
+      <TabsContent
+        value="preflight"
+        class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
+      >
         <PreflightTab
           :data="preflight"
           :loading="preflightLoading"
@@ -194,7 +194,10 @@ async function exportDiagnosticReport() {
         />
       </TabsContent>
 
-      <TabsContent value="resources" class="min-h-0 flex-1 overflow-y-auto pr-0.5">
+      <TabsContent
+        value="resources"
+        class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
+      >
         <ResourceProfilerTab
           :data="resources"
           :loading="resourcesLoading"
@@ -205,7 +208,10 @@ async function exportDiagnosticReport() {
         />
       </TabsContent>
 
-      <TabsContent value="cos" class="min-h-0 flex-1 overflow-y-auto pr-0.5">
+      <TabsContent
+        value="cos"
+        class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
+      >
         <CosTreeTab
           :root="cosRoot"
           :loading="cosRootLoading"
@@ -219,87 +225,129 @@ async function exportDiagnosticReport() {
           @focus-ref="emit('open-cos-ref', $event)"
         />
       </TabsContent>
-    </TabsRoot>
+    </Tabs>
 
     <Dialog v-model:open="exportDialogOpen">
-      <DialogContent class="max-w-md">
-        <div class="space-y-1">
-          <DialogTitle class="text-[15px] font-semibold">导出脱敏排障诊断报告</DialogTitle>
-          <DialogDescription class="text-[12px] text-muted-foreground">
-            报告仅包含结构、预检清单、修订层、验签算法对照与字体体积审计；自动屏蔽所有表单字段值、XFA
-            业务数据、页面正文及标题作者等敏感元信息。
-          </DialogDescription>
+      <DialogContent
+        class="flex max-h-[85dvh] max-w-[min(30rem,calc(100%-2rem))] flex-col overflow-hidden p-0"
+      >
+        <div
+          class="flex shrink-0 items-start justify-between gap-3 border-b border-foreground/[0.06] px-6 py-4"
+        >
+          <div class="flex min-w-0 items-center gap-3">
+            <div
+              class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+            >
+              <FileDown class="size-4.5" aria-hidden="true" />
+            </div>
+            <div class="min-w-0">
+              <DialogTitle class="text-[16px] font-semibold tracking-[-0.015em] text-foreground">
+                导出脱敏排障诊断报告
+              </DialogTitle>
+              <DialogDescription class="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
+                仅包含技术结构、预检与算法对照，自动剔除字段值与正文。
+              </DialogDescription>
+            </div>
+          </div>
+          <DialogClose as-child>
+            <button
+              type="button"
+              class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
+              aria-label="关闭弹窗"
+            >
+              <X class="size-4" aria-hidden="true" />
+            </button>
+          </DialogClose>
         </div>
 
-        <div class="grid gap-3 text-[12px]">
-          <div class="grid gap-1.5">
-            <span class="font-medium text-foreground">报告格式</span>
-            <div class="grid grid-cols-2 gap-2">
+        <div
+          class="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-4 text-[13px] [scrollbar-gutter:stable]"
+        >
+          <section class="space-y-2">
+            <h3 class="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+              报告格式
+            </h3>
+            <div class="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                class="rounded-md border px-3 py-2 text-left transition-colors"
+                class="rounded-[11px] border px-3.5 py-2.5 text-left transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
                 :class="
                   reportFormat === 'md'
-                    ? 'border-primary bg-primary/[0.08] font-medium text-foreground'
-                    : 'border-foreground/[0.1] bg-background text-muted-foreground'
+                    ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/25 text-foreground'
+                    : 'border-foreground/[0.08] bg-background/70 text-muted-foreground hover:border-foreground/20 hover:text-foreground'
                 "
                 @click="reportFormat = 'md'"
               >
-                <span class="block">Markdown (.md)</span>
-                <span class="block text-[10px] opacity-80">适合贴入工单或 Issue</span>
+                <span class="block text-[13px] font-semibold text-foreground">Markdown (.md)</span>
+                <span class="mt-0.5 block text-[11px] text-muted-foreground"
+                  >适合贴入工单或 PR</span
+                >
               </button>
               <button
                 type="button"
-                class="rounded-md border px-3 py-2 text-left transition-colors"
+                class="rounded-[11px] border px-3.5 py-2.5 text-left transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
                 :class="
                   reportFormat === 'html'
-                    ? 'border-primary bg-primary/[0.08] font-medium text-foreground'
-                    : 'border-foreground/[0.1] bg-background text-muted-foreground'
+                    ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/25 text-foreground'
+                    : 'border-foreground/[0.08] bg-background/70 text-muted-foreground hover:border-foreground/20 hover:text-foreground'
                 "
                 @click="reportFormat = 'html'"
               >
-                <span class="block">自包含网页 (.html)</span>
-                <span class="block text-[10px] opacity-80">独立渲染，适合发送归档</span>
+                <span class="block text-[13px] font-semibold text-foreground"
+                  >独立网页 (.html)</span
+                >
+                <span class="mt-0.5 block text-[11px] text-muted-foreground">单文件排版归档</span>
               </button>
             </div>
-          </div>
+          </section>
 
-          <label
-            class="flex cursor-pointer items-start gap-2 rounded-md border border-foreground/[0.08] bg-background px-2.5 py-2"
-          >
-            <input
-              v-model="fetchMissingSections"
-              type="checkbox"
-              class="mt-0.5 size-3.5 accent-primary"
-            />
-            <span>
-              <span class="block font-medium text-foreground"
-                >自动补全尚未加载的诊断与验签数据</span
+          <section class="space-y-2">
+            <h3 class="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+              采集与脱敏边界
+            </h3>
+            <div class="grid gap-2">
+              <label
+                class="flex cursor-pointer items-start gap-2.5 rounded-[11px] border border-foreground/[0.08] bg-background/70 px-3.5 py-2.5 transition-colors hover:bg-background"
               >
-              <span class="block text-[11px] text-muted-foreground">
-                导出前自动补齐预检、资源审计、修订层与签章验签详情
-              </span>
-            </span>
-          </label>
+                <input
+                  v-model="fetchMissingSections"
+                  type="checkbox"
+                  class="mt-0.5 size-3.5 shrink-0 accent-primary"
+                />
+                <span>
+                  <span class="block text-[13px] font-semibold text-foreground">
+                    自动补全未加载的诊断与验签数据
+                  </span>
+                  <span class="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+                    导出前自动拉齐预检、资源审计、修订层与签章验签结果
+                  </span>
+                </span>
+              </label>
 
-          <label
-            class="flex cursor-pointer items-start gap-2 rounded-md border border-foreground/[0.08] bg-background px-2.5 py-2"
-          >
-            <input
-              v-model="includeOriginalFilename"
-              type="checkbox"
-              class="mt-0.5 size-3.5 accent-primary"
-            />
-            <span>
-              <span class="block font-medium text-foreground">在报告中保留原始文件名</span>
-              <span class="block text-[11px] text-muted-foreground">
-                默认关闭，以 SHA-256 前 12 位替代原文件名防止泄露业务信息
-              </span>
-            </span>
-          </label>
+              <label
+                class="flex cursor-pointer items-start gap-2.5 rounded-[11px] border border-foreground/[0.08] bg-background/70 px-3.5 py-2.5 transition-colors hover:bg-background"
+              >
+                <input
+                  v-model="includeOriginalFilename"
+                  type="checkbox"
+                  class="mt-0.5 size-3.5 shrink-0 accent-primary"
+                />
+                <span>
+                  <span class="block text-[13px] font-semibold text-foreground">
+                    保留原始文件名
+                  </span>
+                  <span class="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+                    默认关闭，使用 SHA-256 前 12 位作为脱敏文件标识
+                  </span>
+                </span>
+              </label>
+            </div>
+          </section>
         </div>
 
-        <div class="flex justify-end gap-2">
+        <div
+          class="flex shrink-0 items-center justify-end gap-2.5 border-t border-foreground/[0.06] bg-background/50 px-6 py-3.5"
+        >
           <Button type="button" variant="outline" size="sm" @click="exportDialogOpen = false">
             取消
           </Button>

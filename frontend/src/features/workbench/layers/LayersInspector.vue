@@ -281,11 +281,13 @@ function formatDateTime(value: string | null) {
         >
           <div
             v-if="layers.revisions.length > 1"
-            class="grid gap-1.5 rounded-md border border-foreground/[0.08] bg-card/70 px-2.5 py-2"
+            class="grid gap-1.5 rounded-[11px] border border-foreground/[0.08] bg-card/85 p-3"
             aria-label="修订层时间轴滑块"
           >
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span class="inline-flex items-center gap-1.5 font-medium text-foreground">
+              <span
+                class="inline-flex items-center gap-1.5 font-semibold tracking-[-0.01em] text-foreground"
+              >
                 <History class="size-3 text-primary" aria-hidden="true" />
                 时间轴 · Rev {{ selectedLayer.revision }}/{{ layers.revisionCount }}
               </span>
@@ -302,7 +304,7 @@ function formatDateTime(value: string | null) {
                 aria-label="上一修订层"
                 title="切换到上一修订层预览"
                 :disabled="busy || timelineIndex <= 1"
-                class="inline-flex size-6 shrink-0 items-center justify-center rounded border border-foreground/[0.08] bg-background text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40"
+                class="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-background text-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40"
                 @click="stepTimeline(-1)"
               >
                 <ChevronLeft class="size-3.5" />
@@ -322,13 +324,15 @@ function formatDateTime(value: string | null) {
                   $event?.[0] !== undefined && selectLayerByTimelineStep($event[0], true)
                 "
               >
-                <SliderTrack class="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <SliderTrack
+                  class="relative h-1.5 w-full overflow-hidden rounded-full bg-foreground/[0.1]"
+                >
                   <SliderRange class="absolute h-full rounded-full bg-primary" />
                 </SliderTrack>
                 <SliderThumb
                   aria-label="拖动切换修订层预览"
                   :aria-valuetext="`第 ${selectedLayer.revision} 层：${selectedLayer.label}，增量 ${formatBytes(selectedLayer.deltaBytes)}`"
-                  class="block size-3.5 rounded-full border-2 border-primary bg-card shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  class="block size-3.5 rounded-full border-[2.5px] border-primary bg-card transition-transform duration-150 active:scale-110 motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 />
               </SliderRoot>
 
@@ -337,7 +341,7 @@ function formatDateTime(value: string | null) {
                 aria-label="下一修订层"
                 title="切换到下一修订层预览"
                 :disabled="busy || timelineIndex >= layers.revisions.length"
-                class="inline-flex size-6 shrink-0 items-center justify-center rounded border border-foreground/[0.08] bg-background text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40"
+                class="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-background text-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40"
                 @click="stepTimeline(1)"
               >
                 <ChevronRight class="size-3.5" />

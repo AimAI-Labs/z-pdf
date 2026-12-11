@@ -60,7 +60,7 @@ function scoreToneClass(score: number): string {
   <div class="grid gap-3">
     <p
       v-if="loading && !data"
-      class="rounded-md border border-foreground/[0.08] bg-background px-3 py-6 text-center text-[12px] text-muted-foreground"
+      class="rounded-[11px] border border-foreground/[0.08] bg-background/70 px-3.5 py-6 text-center text-[12px] text-muted-foreground"
       role="status"
     >
       正在执行签章与表单预检体检…
@@ -68,7 +68,7 @@ function scoreToneClass(score: number): string {
 
     <div
       v-else-if="error && !data"
-      class="space-y-2 rounded-md border border-destructive/25 bg-destructive/[0.05] px-3 py-3 text-[12px] text-destructive"
+      class="space-y-2.5 rounded-[11px] border border-destructive/25 bg-destructive/[0.05] px-3.5 py-3 text-[12px] text-destructive"
       role="alert"
     >
       <p>{{ error }}</p>
@@ -80,37 +80,39 @@ function scoreToneClass(score: number): string {
 
     <template v-else-if="data">
       <div
-        class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-foreground/[0.08] bg-background px-3 py-2.5"
+        class="flex flex-wrap items-center justify-between gap-2.5 rounded-[11px] border border-foreground/[0.06] bg-background/80 px-3.5 py-3"
       >
         <div class="flex items-baseline gap-2">
-          <span class="text-[11px] text-muted-foreground">预检健康分</span>
+          <span class="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+            健康度
+          </span>
           <span
-            class="font-mono text-[22px] font-bold tabular-nums leading-none"
+            class="font-display text-[26px] font-semibold leading-none tracking-[-0.02em] tabular-nums"
             :class="scoreToneClass(data.score)"
           >
             {{ data.score }}
           </span>
         </div>
-        <div class="flex flex-wrap items-center gap-1 text-[11px]">
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
           <button
             type="button"
-            class="rounded-full border px-2 py-0.5 transition-colors"
+            class="rounded-full border px-2.5 py-0.5 tracking-[-0.01em] transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
             :class="
               filter === 'ALL'
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-foreground/[0.1] bg-card text-foreground'
+                ? 'border-primary/40 bg-primary/[0.08] font-semibold text-primary'
+                : 'border-foreground/[0.08] bg-card text-muted-foreground hover:border-foreground/20 hover:text-foreground'
             "
             @click="filter = 'ALL'"
           >
-            全部 ({{ data.items.length }})
+            全部 {{ data.items.length }}
           </button>
           <button
             type="button"
-            class="rounded-full border px-2 py-0.5 transition-colors"
+            class="rounded-full border px-2.5 py-0.5 tracking-[-0.01em] transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
             :class="
               filter === 'FAIL'
-                ? 'border-destructive bg-destructive text-destructive-foreground'
-                : 'border-destructive/30 bg-destructive/[0.06] text-destructive'
+                ? 'border-destructive/45 bg-destructive/[0.12] font-semibold text-destructive'
+                : 'border-foreground/[0.08] bg-card text-destructive/85 hover:border-destructive/30'
             "
             @click="filter = 'FAIL'"
           >
@@ -118,11 +120,11 @@ function scoreToneClass(score: number): string {
           </button>
           <button
             type="button"
-            class="rounded-full border px-2 py-0.5 transition-colors"
+            class="rounded-full border px-2.5 py-0.5 tracking-[-0.01em] transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
             :class="
               filter === 'WARN'
-                ? 'border-amber-600 bg-amber-600 text-white'
-                : 'border-amber-600/30 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                ? 'border-amber-600/45 bg-amber-500/15 font-semibold text-amber-800 dark:text-amber-200'
+                : 'border-foreground/[0.08] bg-card text-amber-700/90 hover:border-amber-600/30 dark:text-amber-300/90'
             "
             @click="filter = 'WARN'"
           >
@@ -130,11 +132,11 @@ function scoreToneClass(score: number): string {
           </button>
           <button
             type="button"
-            class="rounded-full border px-2 py-0.5 transition-colors"
+            class="rounded-full border px-2.5 py-0.5 tracking-[-0.01em] transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
             :class="
               filter === 'PASS'
-                ? 'border-emerald-600 bg-emerald-600 text-white'
-                : 'border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+                ? 'border-emerald-600/45 bg-emerald-500/15 font-semibold text-emerald-800 dark:text-emerald-200'
+                : 'border-foreground/[0.08] bg-card text-emerald-700/90 hover:border-emerald-600/30 dark:text-emerald-300/90'
             "
             @click="filter = 'PASS'"
           >
@@ -145,7 +147,7 @@ function scoreToneClass(score: number): string {
 
       <p
         v-if="filteredItems.length === 0"
-        class="rounded border border-foreground/[0.06] bg-background px-3 py-4 text-center text-[11px] text-muted-foreground"
+        class="rounded-[11px] border border-foreground/[0.06] bg-background/70 px-3 py-5 text-center text-[12px] text-muted-foreground"
       >
         当前筛选下无预检项
       </p>
@@ -154,16 +156,16 @@ function scoreToneClass(score: number): string {
         <article
           v-for="item in filteredItems"
           :key="item.id"
-          class="grid gap-1.5 rounded-md border bg-background p-2.5 text-[12px]"
+          class="grid gap-1.5 rounded-[11px] border bg-background/85 p-3 text-[12px]"
           :class="
             item.severity === 'FAIL'
-              ? 'border-destructive/35'
+              ? 'border-destructive/30'
               : item.severity === 'WARN'
-                ? 'border-amber-600/30'
+                ? 'border-amber-600/25'
                 : 'border-foreground/[0.08]'
           "
         >
-          <div class="flex items-start gap-2">
+          <div class="flex items-start gap-2.5">
             <XCircle
               v-if="item.severity === 'FAIL'"
               class="mt-0.5 size-4 shrink-0 text-destructive"
@@ -182,18 +184,20 @@ function scoreToneClass(score: number): string {
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span
-                  class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                  class="rounded-[5px] border border-foreground/[0.07] bg-card px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.03em] text-muted-foreground"
                 >
                   {{ CATEGORY_LABELS[item.category] ?? item.category }}
                 </span>
-                <h4 class="font-semibold text-foreground">{{ item.title }}</h4>
+                <h4 class="text-[13px] font-semibold tracking-[-0.012em] text-foreground">
+                  {{ item.title }}
+                </h4>
               </div>
-              <p class="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              <p class="mt-1 text-[12px] leading-relaxed text-muted-foreground">
                 {{ item.detail }}
               </p>
               <p
                 v-if="item.suggestion"
-                class="mt-1 rounded bg-muted/45 px-2 py-1 text-[11px] leading-relaxed text-foreground/90"
+                class="mt-1.5 rounded-sm border border-foreground/[0.06] bg-card px-2.5 py-1.5 text-[11px] leading-relaxed text-foreground/90"
               >
                 建议：{{ item.suggestion }}
               </p>

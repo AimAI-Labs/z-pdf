@@ -567,46 +567,54 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
 .xray-tag {
   position: absolute;
   left: 4px;
-  padding: 1px 5px;
-  border-radius: 4px;
+  padding: 1px 6px;
+  border-radius: 9999px;
   font-size: 10px;
-  line-height: 1.25;
+  line-height: 1.3;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  background: rgb(15 23 42 / 82%);
-  color: #f8fafc;
+  background: rgb(29 29 31 / 88%);
+  color: #ffffff;
   white-space: nowrap;
 }
 .xray-text-run {
-  border: 1px solid rgb(217 119 6 / 75%);
+  border: 1px solid rgb(217 119 6 / 72%);
   background: rgb(245 158 11 / 8%);
+  border-radius: 2px;
 }
 .xray-field {
-  border: 1.5px solid rgb(37 99 235 / 85%);
-  background: rgb(37 99 235 / 8%);
+  border: 1.5px solid rgb(0 102 204 / 85%);
+  background: rgb(0 102 204 / 8%);
+  border-radius: 3px;
 }
 .xray-field-label {
   position: absolute;
   left: 0;
-  top: -15px;
+  top: -16px;
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 4px;
-  border-radius: 3px;
+  padding: 0 5px;
+  border-radius: 5px;
   font-size: 10px;
-  line-height: 1.35;
+  line-height: 1.4;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  background: rgb(37 99 235 / 90%);
+  background: rgb(29 29 31 / 88%);
   color: #ffffff;
 }
 .xray-hotspot-sig {
   border: 2px solid rgb(225 29 72 / 85%);
-  background: rgb(225 29 72 / 12%);
+  background: rgb(225 29 72 / 10%);
+  border-radius: 4px;
 }
 .xray-hotspot-annot {
-  border: 1.5px dashed rgb(147 51 234 / 85%);
-  background: rgb(147 51 234 / 10%);
+  border: 1.5px dashed rgb(147 51 234 / 82%);
+  background: rgb(147 51 234 / 8%);
+  border-radius: 4px;
 }
 .xray-hotspot-label {
   position: absolute;
@@ -616,11 +624,13 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 1px 4px;
-  border-radius: 3px;
+  padding: 1px 5px;
+  border-radius: 5px;
   font-size: 10px;
-  line-height: 1.25;
-  background: rgb(136 19 55 / 88%);
+  line-height: 1.3;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgb(29 29 31 / 88%);
   color: #ffffff;
 }
 </style>
