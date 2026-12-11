@@ -2,12 +2,10 @@ package io.github.aimailabs.zpdf.pdf;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -27,8 +25,6 @@ import javax.security.auth.x500.X500Principal;
 
 import com.itextpdf.forms.PdfAcroForm;
 import com.itextpdf.forms.fields.PdfFormField;
-import com.itextpdf.io.source.RandomAccessSourceFactory;
-import com.itextpdf.kernel.pdf.MemoryLimitsAwareHandler;
 import com.itextpdf.kernel.pdf.PdfArray;
 import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfDocument;
@@ -38,7 +34,6 @@ import com.itextpdf.kernel.pdf.PdfObject;
 import com.itextpdf.kernel.pdf.PdfPage;
 import com.itextpdf.kernel.pdf.PdfReader;
 import com.itextpdf.kernel.pdf.PdfStream;
-import com.itextpdf.kernel.pdf.ReaderProperties;
 import com.itextpdf.signatures.PdfPKCS7;
 import com.itextpdf.signatures.SignatureUtil;
 import org.slf4j.Logger;
@@ -72,10 +67,11 @@ public class PdfLayerAnalyzer {
     }
 
     public Analysis analyze(Path pdfPath) throws IOException {
-        byte[] rawBytes = Files.readAllBytes(pdfPath);
+        PdfRevisionPrefixes prefixes = PdfRevisionPrefixes.read(pdfPath);
+        byte[] rawBytes = prefixes.bytes();
         long totalBytes = rawBytes.length;
 
-        List<Long> eofOffsets = scanEofOffsets(rawBytes);
+        List<Long> eofOffsets = prefixes.eofOffsets();
         if (eofOffsets.isEmpty() || eofOffsets.getLast() < totalBytes) {
             List<Long> extended = new ArrayList<>(eofOffsets);
             extended.add(totalBytes);
@@ -87,7 +83,8 @@ public class PdfLayerAnalyzer {
             if (snapshots.size() >= MAX_REVISIONS) {
                 break;
             }
-            RevisionSnapshot snapshot = probeRevision(rawBytes, offset);
+            RevisionSnapshot snapshot = prefixes.probe(offset, true, doc ->
+                    doc.getNumberOfPages() > 0 ? snapshotDocument(doc, offset) : null);
             if (snapshot != null) {
                 snapshots.add(snapshot);
             }
@@ -158,34 +155,6 @@ public class PdfLayerAnalyzer {
 
     private RevisionSnapshot inspectCurrentAsSingleRevision(Path pdfPath, long totalBytes) {
         return inspection.read(pdfPath, doc -> snapshotDocument(doc, totalBytes));
-    }
-
-    private RevisionSnapshot probeRevision(byte[] rawBytes, long endOffset) {
-        int length = (int) Math.min(endOffset, rawBytes.length);
-        if (length <= 0) {
-            return null;
-        }
-        byte[] slice = length == rawBytes.length ? rawBytes : Arrays.copyOf(rawBytes, length);
-        var memory = new MemoryLimitsAwareHandler()
-                .setMaxSizeOfSingleDecompressedPdfStream(16 * 1024 * 1024)
-                .setMaxSizeOfDecompressedPdfStreamsSum(64L * 1024 * 1024);
-        memory.setMaxNumberOfElementsInXrefStructure(250_000);
-        try (PdfReader reader = new PdfReader(
-                new RandomAccessSourceFactory().createSource(slice),
-                new ReaderProperties().setMemoryLimitsAwareHandler(memory))) {
-            reader.setMemorySavingMode(true);
-            try (PdfDocument doc = new PdfDocument(reader)) {
-                if (reader.isEncrypted() || reader.hasRebuiltXref() || reader.hasFixedXref()) {
-                    return null;
-                }
-                if (doc.getNumberOfPages() < 1) {
-                    return null;
-                }
-                return snapshotDocument(doc, endOffset);
-            }
-        } catch (IOException | RuntimeException ignored) {
-            return null;
-        }
     }
 
     private static RevisionSnapshot snapshotDocument(PdfDocument doc, long byteEnd) {
@@ -582,36 +551,6 @@ public class PdfLayerAnalyzer {
         } catch (RuntimeException ignored) {
             return null;
         }
-    }
-
-    private static List<Long> scanEofOffsets(byte[] bytes) {
-        byte[] marker = { '%', '%', 'E', 'O', 'F' };
-        List<Long> offsets = new ArrayList<>();
-        int limit = bytes.length - marker.length;
-        for (int i = 0; i <= limit; i++) {
-            if (bytes[i] != marker[0]
-                    || bytes[i + 1] != marker[1]
-                    || bytes[i + 2] != marker[2]
-                    || bytes[i + 3] != marker[3]
-                    || bytes[i + 4] != marker[4]) {
-                continue;
-            }
-            boolean validBefore = i == 0 || bytes[i - 1] == '\n' || bytes[i - 1] == '\r';
-            int after = i + marker.length;
-            boolean validAfter = after == bytes.length
-                    || bytes[after] == '\n'
-                    || bytes[after] == '\r'
-                    || bytes[after] == ' ';
-            if (!validBefore || !validAfter) {
-                continue;
-            }
-            int end = after;
-            while (end < bytes.length && (bytes[end] == '\r' || bytes[end] == '\n')) {
-                end++;
-            }
-            offsets.add((long) end);
-        }
-        return offsets;
     }
 
     private static String extractPrincipalName(X500Principal principal) {

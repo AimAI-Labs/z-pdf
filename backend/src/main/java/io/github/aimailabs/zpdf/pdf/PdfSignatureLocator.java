@@ -1,10 +1,8 @@
 package io.github.aimailabs.zpdf.pdf;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,18 +16,14 @@ import java.util.Set;
 
 import com.itextpdf.forms.PdfAcroForm;
 import com.itextpdf.forms.fields.PdfFormField;
-import com.itextpdf.io.source.RandomAccessSourceFactory;
 import com.itextpdf.kernel.geom.Rectangle;
-import com.itextpdf.kernel.pdf.MemoryLimitsAwareHandler;
 import com.itextpdf.kernel.pdf.PdfArray;
 import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfObject;
 import com.itextpdf.kernel.pdf.PdfPage;
-import com.itextpdf.kernel.pdf.PdfReader;
 import com.itextpdf.kernel.pdf.PdfStream;
-import com.itextpdf.kernel.pdf.ReaderProperties;
 import com.itextpdf.kernel.pdf.annot.PdfWidgetAnnotation;
 import com.itextpdf.kernel.pdf.canvas.parser.EventType;
 import com.itextpdf.kernel.pdf.canvas.parser.PdfCanvasProcessor;
@@ -619,31 +613,28 @@ public class PdfSignatureLocator {
     }
 
     private static final class RevisionContext {
-        private final byte[] rawBytes;
-        private final List<Long> eofOffsets;
+        private final PdfRevisionPrefixes prefixes;
         private final Map<Long, Set<String>> priorUnsignedByOffset = new HashMap<>();
 
-        private RevisionContext(byte[] rawBytes, List<Long> eofOffsets) {
-            this.rawBytes = rawBytes;
-            this.eofOffsets = eofOffsets;
+        private RevisionContext(PdfRevisionPrefixes prefixes) {
+            this.prefixes = prefixes;
         }
 
         static RevisionContext load(Path pdfPath) {
             if (pdfPath == null) {
-                return new RevisionContext(new byte[0], List.of());
+                return new RevisionContext(null);
             }
             try {
-                byte[] bytes = Files.readAllBytes(pdfPath);
-                List<Long> offsets = scanEofOffsets(bytes);
-                return new RevisionContext(bytes, offsets);
+                return new RevisionContext(PdfRevisionPrefixes.read(pdfPath));
             } catch (IOException | RuntimeException e) {
                 log.debug("PDF revision scan skipped type={}", e.getClass().getSimpleName());
-                return new RevisionContext(new byte[0], List.of());
+                return new RevisionContext(null);
             }
         }
 
         PriorRevisionCheck checkFieldPriorToSign(String fieldName, PdfDictionary sigDict) {
-            if (eofOffsets.size() < 2 || rawBytes.length == 0) {
+            List<Long> eofOffsets = prefixes == null ? List.of() : prefixes.eofOffsets();
+            if (eofOffsets.size() < 2) {
                 return PriorRevisionCheck.NONE;
             }
             long sigEnd = resolveSignatureByteRangeEnd(sigDict);
@@ -654,7 +645,7 @@ public class PdfSignatureLocator {
             List<Long> candidates = new ArrayList<>();
             for (int i = eofOffsets.size() - 1; i >= 0; i--) {
                 long offset = eofOffsets.get(i);
-                if (offset < sigEnd - 10 && offset <= rawBytes.length) {
+                if (offset < sigEnd - 10) {
                     candidates.add(offset);
                     if (candidates.size() >= MAX_PRIOR_EOF_PROBES) {
                         break;
@@ -675,42 +666,27 @@ public class PdfSignatureLocator {
         }
 
         private Set<String> readUnsignedFieldsAt(long endOffset) {
-            int length = (int) Math.min(endOffset, rawBytes.length);
-            byte[] slice = Arrays.copyOf(rawBytes, length);
-            var memory = new MemoryLimitsAwareHandler()
-                    .setMaxSizeOfSingleDecompressedPdfStream(16 * 1024 * 1024)
-                    .setMaxSizeOfDecompressedPdfStreamsSum(64L * 1024 * 1024);
-            memory.setMaxNumberOfElementsInXrefStructure(250_000);
-            try (PdfReader reader = new PdfReader(
-                    new RandomAccessSourceFactory().createSource(slice),
-                    new ReaderProperties().setMemoryLimitsAwareHandler(memory))) {
-                try (PdfDocument doc = new PdfDocument(reader)) {
-                    if (reader.isEncrypted() || reader.hasRebuiltXref() || reader.hasFixedXref()) {
-                        return null;
-                    }
-                    PdfAcroForm form = PdfAcroForm.getAcroForm(doc, false);
-                    if (form == null) {
-                        return Set.of();
-                    }
-                    Set<String> unsigned = new HashSet<>();
-                    for (var entry : form.getAllFormFields().entrySet()) {
-                        PdfFormField field = entry.getValue();
-                        if (!field.getChildFormFields().isEmpty()) {
-                            continue;
-                        }
-                        if (!PdfName.Sig.equals(field.getFormType())) {
-                            continue;
-                        }
-                        PdfObject val = field.getPdfObject().get(PdfName.V);
-                        if (val == null || val.isNull()) {
-                            unsigned.add(entry.getKey());
-                        }
-                    }
-                    return Collections.unmodifiableSet(unsigned);
+            return prefixes.probe(endOffset, false, doc -> {
+                PdfAcroForm form = PdfAcroForm.getAcroForm(doc, false);
+                if (form == null) {
+                    return Set.of();
                 }
-            } catch (IOException | RuntimeException e) {
-                return null;
-            }
+                Set<String> unsigned = new HashSet<>();
+                for (var entry : form.getAllFormFields().entrySet()) {
+                    PdfFormField field = entry.getValue();
+                    if (!field.getChildFormFields().isEmpty()) {
+                        continue;
+                    }
+                    if (!PdfName.Sig.equals(field.getFormType())) {
+                        continue;
+                    }
+                    PdfObject val = field.getPdfObject().get(PdfName.V);
+                    if (val == null || val.isNull()) {
+                        unsigned.add(entry.getKey());
+                    }
+                }
+                return Collections.unmodifiableSet(unsigned);
+            });
         }
 
         private static long resolveSignatureByteRangeEnd(PdfDictionary sigDict) {
@@ -728,36 +704,6 @@ public class PdfSignatureLocator {
             }
             long end = off1.longValue() + len1.longValue();
             return end > 0 ? end : -1L;
-        }
-
-        private static List<Long> scanEofOffsets(byte[] bytes) {
-            byte[] marker = { '%', '%', 'E', 'O', 'F' };
-            List<Long> offsets = new ArrayList<>();
-            int limit = bytes.length - marker.length;
-            for (int i = 0; i <= limit; i++) {
-                if (bytes[i] != marker[0]
-                        || bytes[i + 1] != marker[1]
-                        || bytes[i + 2] != marker[2]
-                        || bytes[i + 3] != marker[3]
-                        || bytes[i + 4] != marker[4]) {
-                    continue;
-                }
-                boolean validBefore = i == 0 || bytes[i - 1] == '\n' || bytes[i - 1] == '\r';
-                int after = i + marker.length;
-                boolean validAfter = after == bytes.length
-                        || bytes[after] == '\n'
-                        || bytes[after] == '\r'
-                        || bytes[after] == ' ';
-                if (!validBefore || !validAfter) {
-                    continue;
-                }
-                int end = after;
-                while (end < bytes.length && (bytes[end] == '\r' || bytes[end] == '\n')) {
-                    end++;
-                }
-                offsets.add((long) end);
-            }
-            return offsets;
         }
     }
 

@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -131,6 +132,23 @@ class MockStampTests {
 				.getContentAsByteArray();
 
 		var stampedFile = new MockMultipartFile("file", "form-stamped.pdf", MediaType.APPLICATION_PDF_VALUE, stamped);
+		assertThat(stamped).startsWith(pdfWithUnsignedField);
+		// iText appends a newline before the first incremental object.
+		int firstRevisionEnd = pdfWithUnsignedField.length + 1;
+		mockMvc.perform(multipart("/api/v1/pdf/layers").file(stampedFile))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.revisionCount").value(2))
+				.andExpect(jsonPath("$.revisions[0].byteEnd").value(firstRevisionEnd))
+				.andExpect(jsonPath("$.revisions[1].byteStart").value(firstRevisionEnd))
+				.andExpect(jsonPath("$.revisions[1].byteEnd").value(stamped.length));
+		var firstRevision = new MockMultipartFile("file", "form-rev1.pdf", MediaType.APPLICATION_PDF_VALUE,
+				Arrays.copyOf(stamped, firstRevisionEnd));
+		mockMvc.perform(multipart("/api/v1/pdf/inspect").file(firstRevision))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.hasSignature").value(false));
+		mockMvc.perform(multipart("/api/v1/pdf/inspect").file(stampedFile))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.signatures[0].locateMethod").value("PREEXISTING_FIELD"));
 		mockMvc.perform(multipart("/api/v1/pdf/verify").file(stampedFile))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.signatures[0].fieldName").value("seal_slot"))
