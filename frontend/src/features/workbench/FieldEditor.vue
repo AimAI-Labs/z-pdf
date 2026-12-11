@@ -1,8 +1,18 @@
 <script setup lang="ts">
-import { MapPin, Save } from "@lucide/vue";
-import { computed, useTemplateRef } from "vue";
+import {
+  ClipboardPaste,
+  Eraser,
+  LayoutList,
+  MapPin,
+  RotateCcw,
+  Save,
+  Search,
+  Table2,
+} from "@lucide/vue";
+import { computed, ref, useTemplateRef } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -10,7 +20,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { toast } from "@/components/ui/toast";
 import { type Field, type FieldValue, type InspectResult, problemText } from "./api";
+import { formatFieldValueForDisplay, parseBulkFieldPaste } from "./fieldBulkTools";
 
 const EMPTY_OPTION = "__zpdf_empty__";
 
@@ -37,9 +49,84 @@ const reasons: Record<string, string> = {
 };
 
 const formRef = useTemplateRef<HTMLFormElement>("formRef");
+const viewMode = ref<"cards" | "table">("cards");
+const filterQuery = ref("");
+const filterMode = ref<"all" | "dirty" | "editable">("all");
+const pasteDialogOpen = ref(false);
+const pasteText = ref("");
+
 const canSave = computed(
   () => !props.readOnly && props.view.editable && props.draft.size > 0 && !props.busy,
 );
+
+const indexedFields = computed(() => props.view.fields.map((field, index) => ({ field, index })));
+
+const filteredFields = computed(() => {
+  const q = filterQuery.value.trim().toLowerCase();
+  return indexedFields.value.filter(({ field }) => {
+    if (filterMode.value === "dirty" && !props.draft.has(field.fullName)) return false;
+    if (filterMode.value === "editable" && (props.readOnly || field.readOnly)) return false;
+    if (!q) return true;
+    const current = String(props.draft.get(field.fullName) ?? field.value ?? "").toLowerCase();
+    return (
+      field.fullName.toLowerCase().includes(q) ||
+      field.kind.toLowerCase().includes(q) ||
+      current.includes(q)
+    );
+  });
+});
+
+function clearAllEditableValues() {
+  if (props.readOnly || !props.view.editable) return;
+  let cleared = 0;
+  for (const field of props.view.fields) {
+    if (field.readOnly) continue;
+    if (field.kind === "TEXT") {
+      emit("change", field.fullName, "");
+      cleared += 1;
+    } else if (field.kind === "CHECKBOX") {
+      emit("change", field.fullName, false);
+      cleared += 1;
+    }
+  }
+  toast.info(`已清空 ${cleared} 个可写文本/复选字段到草稿。`);
+}
+
+function resetDraftValues() {
+  for (const field of props.view.fields) {
+    if (props.draft.has(field.fullName)) {
+      emit("change", field.fullName, field.value ?? (field.kind === "CHECKBOX" ? false : ""));
+    }
+  }
+}
+
+async function openPasteModal() {
+  pasteText.value = "";
+  if (typeof navigator !== "undefined" && navigator.clipboard?.readText) {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip.trim()) pasteText.value = clip;
+    } catch {
+      // Clipboard permission denied; user can paste manually into textarea
+    }
+  }
+  pasteDialogOpen.value = true;
+}
+
+function applyPasteText() {
+  const result = parseBulkFieldPaste(pasteText.value, props.view.fields);
+  if (result.entries.length === 0) {
+    toast.error("未识别到可写入的可编辑字段，请检查 JSON 或两列 TSV 格式。");
+    return;
+  }
+  for (const entry of result.entries) {
+    emit("change", entry.fullName, entry.value);
+  }
+  pasteDialogOpen.value = false;
+  const unmatchedPart =
+    result.unmatched.length > 0 ? `，${result.unmatched.length} 项未匹配或只读已跳过` : "";
+  toast.success(`已将 ${result.entries.length} 个字段写入草稿${unmatchedPart}。`);
+}
 
 function uniqueWidgetPages(field: Field): number[] {
   return [...new Set(field.widgets.map((widget) => widget.pageIndex + 1))];
@@ -79,28 +166,142 @@ function handleSelectChange(fullName: string, raw: unknown) {
 <template>
   <form ref="formRef" class="min-w-0 space-y-3" @submit.prevent="emit('save')">
     <div
-      v-if="!readOnly && (draft.size || view.editable)"
+      v-if="view.fields.length > 0"
       class="flex flex-wrap items-center justify-between gap-2 pb-1"
     >
-      <Transition name="fade-soft">
-        <span
-          v-if="draft.size"
-          class="inline-flex items-center rounded-full border border-amber-600/25 bg-amber-50/90 px-2.5 py-0.5 text-[12px] font-normal text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200"
-          role="status"
+      <div class="flex flex-wrap items-center gap-1.5">
+        <div
+          class="inline-flex rounded-md border border-foreground/[0.08] bg-background p-0.5"
+          role="group"
+          aria-label="字段视图切换"
         >
-          {{ draft.size }} 项未应用
-        </span>
-      </Transition>
-      <Button
-        v-if="view.editable"
-        type="submit"
-        variant="default"
-        size="sm"
-        class="ml-auto"
-        :disabled="!canSave"
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors"
+            :class="
+              viewMode === 'cards'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            @click="viewMode = 'cards'"
+          >
+            <LayoutList class="size-3" />
+            卡片
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors"
+            :class="
+              viewMode === 'table'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            @click="viewMode = 'table'"
+          >
+            <Table2 class="size-3" />
+            表格
+          </button>
+        </div>
+
+        <Transition name="fade-soft">
+          <span
+            v-if="!readOnly && draft.size"
+            class="inline-flex items-center rounded-full border border-amber-600/25 bg-amber-50/90 px-2 py-0.5 text-[11px] font-normal text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200"
+            role="status"
+          >
+            {{ draft.size }} 项未应用
+          </span>
+        </Transition>
+      </div>
+
+      <div v-if="!readOnly && view.editable" class="flex flex-wrap items-center gap-1.5">
+        <Button type="button" variant="outline" size="xs" :disabled="busy" @click="openPasteModal">
+          <ClipboardPaste class="size-3" />
+          批量粘贴
+        </Button>
+        <Button
+          v-if="draft.size > 0"
+          type="button"
+          variant="ghost"
+          size="xs"
+          :disabled="busy"
+          title="撤销当前未应用的草稿改动"
+          @click="resetDraftValues"
+        >
+          <RotateCcw class="size-3" />
+          重置
+        </Button>
+        <Button type="submit" variant="default" size="xs" :disabled="!canSave">
+          <Save class="size-3" />
+          应用修改
+        </Button>
+      </div>
+    </div>
+
+    <div
+      v-if="view.fields.length > 0 && viewMode === 'table'"
+      class="flex flex-wrap items-center gap-1.5"
+    >
+      <label class="relative min-w-[140px] flex-1">
+        <Search
+          class="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          v-model="filterQuery"
+          type="search"
+          placeholder="筛选字段名、类型或值…"
+          class="h-7 w-full rounded-sm border border-input bg-card pl-7 pr-2 text-[12px] text-foreground focus:border-ring focus:outline-none"
+        />
+      </label>
+      <div
+        class="inline-flex rounded-sm border border-foreground/[0.08] bg-background p-0.5 text-[11px]"
       >
-        <Save class="size-3.5" />
-        应用修改
+        <button
+          type="button"
+          class="rounded px-1.5 py-0.5"
+          :class="
+            filterMode === 'all' ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground'
+          "
+          @click="filterMode = 'all'"
+        >
+          全部({{ view.fields.length }})
+        </button>
+        <button
+          type="button"
+          class="rounded px-1.5 py-0.5"
+          :class="
+            filterMode === 'editable'
+              ? 'bg-muted font-medium text-foreground'
+              : 'text-muted-foreground'
+          "
+          @click="filterMode = 'editable'"
+        >
+          可写
+        </button>
+        <button
+          type="button"
+          class="rounded px-1.5 py-0.5"
+          :class="
+            filterMode === 'dirty'
+              ? 'bg-muted font-medium text-foreground'
+              : 'text-muted-foreground'
+          "
+          @click="filterMode = 'dirty'"
+        >
+          已改({{ draft.size }})
+        </button>
+      </div>
+      <Button
+        v-if="!readOnly && view.editable"
+        type="button"
+        variant="ghost"
+        size="xs"
+        :disabled="busy"
+        title="将所有可写文本/复选字段清空到草稿"
+        @click="clearAllEditableValues"
+      >
+        <Eraser class="size-3" />
+        清空字段
       </Button>
     </div>
 
@@ -112,7 +313,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
       部分字段类型只支持查看。
     </InfoNotice>
 
-    <fieldset :disabled="busy" class="m-0 min-w-0 border-0 p-0">
+    <fieldset v-if="viewMode === 'cards'" :disabled="busy" class="m-0 min-w-0 border-0 p-0">
       <template v-for="(field, index) in view.fields" :key="field.fullName">
         <section
           :id="`pdf-field-${index}`"
@@ -261,6 +462,143 @@ function handleSelectChange(fullName: string, raw: unknown) {
         </section>
       </template>
     </fieldset>
+
+    <fieldset
+      v-else
+      :disabled="busy"
+      class="m-0 min-w-0 overflow-x-auto rounded-md border border-foreground/[0.08] p-0"
+    >
+      <table class="w-full border-collapse text-left text-[12px]">
+        <thead class="bg-muted/50 text-[11px] text-muted-foreground">
+          <tr class="border-b border-foreground/[0.08]">
+            <th class="px-2 py-1.5 font-medium">字段</th>
+            <th class="px-2 py-1.5 font-medium">值 / 编辑</th>
+            <th class="w-14 px-2 py-1.5 text-right font-medium">定位</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="{ field, index } in filteredFields"
+            :key="field.fullName"
+            :id="`pdf-field-${index}`"
+            class="border-b border-foreground/[0.06] last:border-b-0"
+            :class="[
+              field.fullName === active ? 'bg-primary/[0.06]' : 'hover:bg-background/70',
+              draft.has(field.fullName) ? 'bg-amber-500/[0.05]' : '',
+            ]"
+          >
+            <td class="max-w-[140px] px-2 py-1.5 align-top">
+              <div
+                class="truncate font-mono text-[11px] font-medium text-foreground"
+                :title="field.fullName"
+              >
+                {{ field.fullName }}
+              </div>
+              <div
+                class="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground"
+              >
+                <span>{{ field.kind }}</span>
+                <span v-if="field.maxLength">· ≤{{ field.maxLength }}</span>
+                <span v-if="readOnly || field.readOnly" class="text-amber-700 dark:text-amber-300"
+                  >· 只读</span
+                >
+              </div>
+              <p v-if="errors.has(field.fullName)" class="mt-0.5 text-[10px] text-destructive">
+                {{ problemText(errors.get(field.fullName) ?? "") }}
+              </p>
+            </td>
+            <td class="px-2 py-1.5 align-top">
+              <span
+                v-if="readOnly || field.readOnly"
+                class="block break-words text-[11px] text-muted-foreground"
+              >
+                {{ formatFieldValueForDisplay(field, field.value) }}
+              </span>
+              <input
+                v-else-if="field.kind === 'TEXT'"
+                :id="`pdf-input-${index}`"
+                type="text"
+                :value="stringValue(field)"
+                :maxlength="field.maxLength ?? undefined"
+                class="h-7 w-full min-w-[110px] rounded-sm border border-input bg-card px-2 text-[12px] text-foreground focus:border-ring focus:outline-none"
+                @input="emit('change', field.fullName, ($event.target as HTMLInputElement).value)"
+              />
+              <label
+                v-else-if="field.kind === 'CHECKBOX'"
+                class="inline-flex cursor-pointer items-center gap-1.5 text-[11px]"
+              >
+                <input
+                  :id="`pdf-input-${index}`"
+                  type="checkbox"
+                  :checked="(draft.get(field.fullName) ?? field.value) === true"
+                  class="size-3.5 accent-primary"
+                  @change="
+                    emit('change', field.fullName, ($event.target as HTMLInputElement).checked)
+                  "
+                />
+                {{ (draft.get(field.fullName) ?? field.value) === true ? "已勾选" : "未勾选" }}
+              </label>
+              <select
+                v-else-if="field.kind === 'SELECT' || field.kind === 'RADIO'"
+                :id="`pdf-input-${index}`"
+                :value="stringValue(field)"
+                class="h-7 w-full min-w-[110px] rounded-sm border border-input bg-card px-1.5 text-[12px] text-foreground focus:border-ring focus:outline-none"
+                @change="emit('change', field.fullName, ($event.target as HTMLSelectElement).value)"
+              >
+                <option value="">请选择</option>
+                <option v-for="opt in field.options" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
+              <span v-else class="text-[11px] text-muted-foreground">—</span>
+            </td>
+            <td class="px-2 py-1.5 text-right align-top">
+              <button
+                v-if="field.widgets.length"
+                type="button"
+                class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                :title="`跳到第 ${uniqueWidgetPages(field)[0]} 页`"
+                @click="emit('locate', field.fullName, uniqueWidgetPages(field)[0] ?? 1)"
+              >
+                <MapPin class="size-3" />
+                {{ uniqueWidgetPages(field)[0] }}
+              </button>
+            </td>
+          </tr>
+          <tr v-if="filteredFields.length === 0">
+            <td colspan="3" class="px-3 py-4 text-center text-[11px] text-muted-foreground">
+              无匹配字段
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </fieldset>
+
+    <Dialog v-model:open="pasteDialogOpen">
+      <DialogContent class="max-w-lg">
+        <div class="space-y-1">
+          <DialogTitle class="text-[15px] font-semibold">批量粘贴字段数据</DialogTitle>
+          <DialogDescription class="text-[12px] text-muted-foreground">
+            支持粘贴 JSON 对象（{"字段名": "值"}）、Excel 两列制表符分隔（TSV）或 key=value
+            行，自动匹配当前可编辑字段并写入草稿。
+          </DialogDescription>
+        </div>
+        <textarea
+          v-model="pasteText"
+          rows="8"
+          placeholder='示例：&#10;{"applicantName": "张三", "agreed": true}&#10;或 Excel 复制的两列：&#10;applicantName	张三'
+          class="w-full rounded-md border border-input bg-card p-2.5 font-mono text-[12px] text-foreground focus:border-ring focus:outline-none"
+        />
+        <div class="flex justify-end gap-2">
+          <Button type="button" variant="outline" size="sm" @click="pasteDialogOpen = false">
+            取消
+          </Button>
+          <Button type="button" variant="default" size="sm" @click="applyPasteText">
+            解析并写入草稿
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   </form>
 </template>
 
