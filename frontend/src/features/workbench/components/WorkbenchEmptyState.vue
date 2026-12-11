@@ -35,18 +35,18 @@ function formatCacheTtl(seconds: number): string {
 const gridTheme = computed(() =>
   resolvedTheme.value === "dark"
     ? {
-        lineColor: "rgba(255, 255, 255, 0.08)",
+        lineColor: "rgba(255, 255, 255, 0.11)",
         hoverColor: "#0a84ff",
         hoverFillColor: "#0a84ff",
-        fillOpacity: 0.13,
-        glow: 0.28,
+        fillOpacity: 0.18,
+        glow: 0.35,
       }
     : {
-        lineColor: "rgba(29, 29, 31, 0.065)",
+        lineColor: "rgba(29, 29, 31, 0.11)",
         hoverColor: "#0066cc",
         hoverFillColor: "#0066cc",
-        fillOpacity: 0.075,
-        glow: 0.15,
+        fillOpacity: 0.14,
+        glow: 0.25,
       },
 );
 </script>
@@ -55,34 +55,35 @@ const gridTheme = computed(() =>
   <div
     class="relative isolate flex min-h-full flex-col items-center justify-center overflow-hidden bg-background px-6 py-16 text-center"
   >
-    <ShapeGrid
-      aria-hidden="true"
-      class="pointer-events-none absolute inset-0 z-0"
-      shape="square"
-      :cell-size="44"
-      :line-width="1"
-      direction="diagonal"
-      :speed="0.14"
-      :line-color="gridTheme.lineColor"
-      :hover-color="gridTheme.hoverColor"
-      :hover-fill-color="gridTheme.hoverFillColor"
-      :fill-opacity="gridTheme.fillOpacity"
-      :radius="1.6"
-      :trail="0.55"
-      :glow="gridTheme.glow"
-      :fade="0.85"
-      :click-cascade="true"
-      :intro="true"
-      :paused="disabled"
-      background-color="transparent"
-    />
+    <div aria-hidden="true" class="pointer-events-none absolute inset-0 z-0">
+      <ShapeGrid
+        shape="square"
+        :cell-size="44"
+        :line-width="1"
+        direction="diagonal"
+        :speed="0.35"
+        :line-color="gridTheme.lineColor"
+        :hover-color="gridTheme.hoverColor"
+        :hover-fill-color="gridTheme.hoverFillColor"
+        :fill-opacity="gridTheme.fillOpacity"
+        :radius="1.8"
+        :trail="0.6"
+        :glow="gridTheme.glow"
+        :twinkle="0.32"
+        :fade="0.55"
+        :click-cascade="true"
+        :intro="true"
+        :paused="disabled"
+        background-color="transparent"
+      />
+    </div>
     <div
       aria-hidden="true"
       class="pointer-events-none absolute inset-0 z-[1]"
       style="
         background: radial-gradient(
-          ellipse 68% 58% at 50% 48%,
-          color-mix(in srgb, var(--background) 78%, transparent) 0%,
+          ellipse 52% 44% at 50% 46%,
+          color-mix(in srgb, var(--background) 64%, transparent) 0%,
           transparent 100%
         );
       "

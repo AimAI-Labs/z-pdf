@@ -928,18 +928,20 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.shape-grid {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
+@layer components {
+  .shape-grid {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
 
-.shape-grid-canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: block;
-  transform-origin: 0 0;
+  .shape-grid-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block;
+    transform-origin: 0 0;
+  }
 }
 </style>
