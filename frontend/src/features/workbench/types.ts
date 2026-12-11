@@ -58,6 +58,7 @@ export interface StreamTextEvent {
   fontName: string | null;
   fontSize: number | null;
   rawContent?: string | null;
+  rawOmissions?: readonly string[];
 }
 
 export interface StreamImageEvent {
@@ -70,6 +71,7 @@ export interface StreamImageEvent {
   pixelWidth: number | null;
   pixelHeight: number | null;
   rawContent?: string | null;
+  rawOmissions?: readonly string[];
 }
 
 export interface StreamLineEvent {
@@ -89,6 +91,7 @@ export interface StreamLineEvent {
   fillRule?: number | null;
   clipRule?: number | null;
   rawContent?: string | null;
+  rawOmissions?: readonly string[];
 }
 
 export interface StreamSignatureInfo {
@@ -123,6 +126,7 @@ export interface StreamObjectEvent {
   name: string | null;
   value?: string | null;
   rawContent?: string | null;
+  rawOmissions?: readonly string[];
   signatureInfo?: StreamSignatureInfo | null;
 }
 

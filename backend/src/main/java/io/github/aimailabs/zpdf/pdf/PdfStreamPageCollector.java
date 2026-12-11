@@ -45,6 +45,8 @@ import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor.ObjectEvent;
 import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor.SignatureStreamInfo;
 import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor.StreamEvent;
 import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor.TextEvent;
+import io.github.aimailabs.zpdf.pdf.PdfStreamCommandFormatter.FormattedRaw;
+import io.github.aimailabs.zpdf.pdf.PdfStreamCommandFormatter.OmissionCollector;
 import org.bouncycastle.asn1.x500.RDN;
 import org.bouncycastle.asn1.x500.style.BCStyle;
 import org.bouncycastle.asn1.x500.style.IETFUtils;
@@ -69,7 +71,7 @@ final class PdfStreamPageCollector implements IEventListener {
     private boolean truncated;
     private int seenCount;
     private int segmentsUsed;
-    private String pendingRawContent;
+    private FormattedRaw pendingRawContent;
     private int rawCharsUsed;
 
     PdfStreamPageCollector(int remainingLimit, int segmentBudget, Runnable checkDeadline) {
@@ -78,7 +80,7 @@ final class PdfStreamPageCollector implements IEventListener {
         this.checkDeadline = checkDeadline;
     }
 
-    void setPendingRawContent(String raw) {
+    void setPendingRawContent(FormattedRaw raw) {
         this.pendingRawContent = raw;
     }
 
@@ -86,26 +88,33 @@ final class PdfStreamPageCollector implements IEventListener {
         this.pendingRawContent = null;
     }
 
-    private String consumeRawContent() {
+    private FormattedRaw consumeRawContent() {
         return budgetRawContent(pendingRawContent, MAX_EVENT_RAW_CHARS);
     }
 
-    private String budgetRawContent(String raw) {
+    private FormattedRaw budgetRawContent(FormattedRaw raw) {
         return budgetRawContent(raw, MAX_EVENT_RAW_CHARS);
     }
 
-    private String budgetRawContent(String raw, int maxPerEvent) {
-        if (raw == null || raw.isEmpty()) {
-            return null;
+    private FormattedRaw budgetRawContent(FormattedRaw raw, int maxPerEvent) {
+        if (raw == null || raw.text() == null || raw.text().isEmpty()) {
+            return FormattedRaw.EMPTY;
         }
         int remaining = MAX_TOTAL_EVENT_RAW_CHARS - rawCharsUsed;
         if (remaining <= 0) {
-            return null;
+            return FormattedRaw.EMPTY;
         }
         int limit = Math.min(maxPerEvent, remaining);
-        String result = raw.length() <= limit ? raw : raw.substring(0, Math.max(0, limit - 1)) + "…";
+        String source = raw.text();
+        String result = source.length() <= limit ? source : source.substring(0, Math.max(0, limit - 1)) + "…";
         rawCharsUsed += result.length();
-        return result;
+        if (source.length() <= limit) {
+            return new FormattedRaw(result, raw.omissions());
+        }
+        OmissionCollector omissions = new OmissionCollector();
+        omissions.addAll(raw.omissions());
+        omissions.add("内容超出单对象展示上限（" + limit + " 字符），末尾已截断");
+        return new FormattedRaw(result, omissions.snapshot());
     }
 
     @Override
@@ -121,6 +130,7 @@ final class PdfStreamPageCollector implements IEventListener {
             Baseline baseline = toBaseline(
                     textInfo.getBaseline() == null ? null : textInfo.getBaseline().getBoundingRectangle());
             List<Float> rect = toTextRect(textInfo, baseline);
+            FormattedRaw raw = consumeRawContent();
             events.add(new TextEvent(
                     events.size(),
                     "TEXT",
@@ -129,10 +139,12 @@ final class PdfStreamPageCollector implements IEventListener {
                     rect,
                     safeFontName(textInfo),
                     safeFontSize(textInfo),
-                    consumeRawContent()));
+                    raw.text(),
+                    raw.omissions()));
         } else if (type == EventType.RENDER_IMAGE && data instanceof ImageRenderInfo imageInfo) {
             PdfName resourceName = imageInfo.getImageResourceName();
             Integer[] pixels = safeImagePixels(imageInfo);
+            FormattedRaw raw = consumeRawContent();
             events.add(new ImageEvent(
                     events.size(),
                     "IMAGE",
@@ -142,7 +154,8 @@ final class PdfStreamPageCollector implements IEventListener {
                     toImageRect(imageInfo.getImageCtm()),
                     pixels[0],
                     pixels[1],
-                    consumeRawContent()));
+                    raw.text(),
+                    raw.omissions()));
         } else if (type == EventType.RENDER_PATH && data instanceof PathRenderInfo pathInfo
                 && (pathInfo.getOperation() != PathRenderInfo.NO_OP || pathInfo.isPathModifiesClippingPath())) {
             LineEvent pathEvent = toPathEvent(events.size(), pathInfo);
@@ -165,7 +178,9 @@ final class PdfStreamPageCollector implements IEventListener {
 
     void addObject(String type, String subtype, String name, List<Float> rect) {
         if (canAddEvent()) {
-            events.add(new ObjectEvent(events.size(), type, null, rect, subtype, name, null, consumeRawContent()));
+            FormattedRaw raw = consumeRawContent();
+            events.add(new ObjectEvent(events.size(), type, null, rect, subtype, name, null,
+                    raw.text(), null, raw.omissions()));
         }
     }
 
@@ -195,12 +210,13 @@ final class PdfStreamPageCollector implements IEventListener {
                         readUnicode(annotation.getAsString(PdfName.Contents)),
                         readUnicode(annotation.getAsString(PdfName.Subj)));
                 PdfStream apStream = resolveNormalAppearanceStream(annotation);
+                FormattedRaw raw = budgetRawContent(formatStampAnnotationRaw(annotation, apStream), MAX_SIGNATURE_RAW_CHARS);
                 events.add(new ObjectEvent(events.size(), "ANNOTATION", null, rect, nameValue(subtype),
-                        stampName, stampValue,
-                        budgetRawContent(formatStampAnnotationRaw(annotation, apStream), MAX_SIGNATURE_RAW_CHARS)));
+                        stampName, stampValue, raw.text(), null, raw.omissions()));
             } else {
+                FormattedRaw raw = budgetRawContent(formatPdfDictionary(annotation));
                 events.add(new ObjectEvent(events.size(), "ANNOTATION", null, rect, nameValue(subtype), null, null,
-                        budgetRawContent(formatPdfDictionary(annotation))));
+                        raw.text(), null, raw.omissions()));
             }
         }
     }
@@ -267,19 +283,25 @@ final class PdfStreamPageCollector implements IEventListener {
             String truncatedValue = displayValue == null
                     ? null
                     : displayValue.substring(0, Math.min(512, displayValue.length()));
+            FormattedRaw raw = budgetRawContent(formatSignatureWidgetRaw(widget, sigDict, apStream),
+                    MAX_SIGNATURE_RAW_CHARS);
             return new ObjectEvent(events.size(), "WIDGET", null, rect,
                     kind == null ? "Signature" : kind,
                     trimmedName,
                     truncatedValue,
-                    budgetRawContent(formatSignatureWidgetRaw(widget, sigDict, apStream), MAX_SIGNATURE_RAW_CHARS),
-                    sigInfo);
+                    raw.text(),
+                    sigInfo,
+                    raw.omissions());
         }
 
         String truncatedValue = value == null ? null : value.substring(0, Math.min(512, value.length()));
+        FormattedRaw raw = budgetRawContent(formatPdfDictionary(widget));
         return new ObjectEvent(events.size(), "WIDGET", null, rect, kind,
                 trimmedName,
                 truncatedValue,
-                budgetRawContent(formatPdfDictionary(widget)));
+                raw.text(),
+                null,
+                raw.omissions());
     }
 
     private static SignatureStreamInfo buildSignatureStreamInfo(
@@ -689,6 +711,7 @@ final class PdfStreamPageCollector implements IEventListener {
                 : closed ? "POLYGON" : segmentCount == 1 ? "LINE" : "POLYLINE";
 
         segmentsUsed += segments.size();
+        FormattedRaw raw = consumeRawContent();
         return new LineEvent(
                 index,
                 line ? "LINE" : "PATH",
@@ -705,7 +728,8 @@ final class PdfStreamPageCollector implements IEventListener {
                 pattern,
                 fill ? info.getRule() : null,
                 clip ? info.getClippingRule() : null,
-                consumeRawContent());
+                raw.text(),
+                raw.omissions());
     }
 
     private static Vector transformPoint(Point point, Matrix ctm) {

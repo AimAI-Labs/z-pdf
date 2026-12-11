@@ -19,6 +19,8 @@ import com.itextpdf.kernel.pdf.PdfObject;
 import com.itextpdf.kernel.pdf.PdfResources;
 import com.itextpdf.kernel.pdf.PdfStream;
 import com.itextpdf.kernel.pdf.canvas.parser.PdfCanvasProcessor;
+import io.github.aimailabs.zpdf.pdf.PdfStreamCommandFormatter.FormattedRaw;
+import io.github.aimailabs.zpdf.pdf.PdfStreamCommandFormatter.OmissionCollector;
 
 final class PdfStreamPageProcessor extends PdfCanvasProcessor {
     private static final int MAX_TRACKED_RAW_COMMANDS = 48;
@@ -89,26 +91,36 @@ final class PdfStreamPageProcessor extends PdfCanvasProcessor {
                 case "w" -> capture.lastLineWidth = formatCommand(operator, operands);
                 case "BT" -> {
                     capture.textCommands.clear();
-                    StreamCapture.appendBounded(capture.textCommands, "BT");
+                    capture.droppedTextCommands = 0;
+                    capture.textCommands.add(new FormattedRaw("BT", List.of()));
                 }
-                case "ET" -> capture.textCommands.clear();
+                case "ET" -> {
+                    capture.textCommands.clear();
+                    capture.droppedTextCommands = 0;
+                }
                 case "Do", "sh" -> collector.setPendingRawContent(
                         capture.buildResourceSnippet(formatCommand(operator, operands)));
                 case "EI" -> {
                     if (!operands.isEmpty() && operands.getFirst() instanceof PdfStream stream) {
-                        String dict = formatInlineImageDict(stream);
-                        collector.setPendingRawContent(capture.buildResourceSnippet(
-                                "BI\n" + dict + "\nID <" + stream.getLength() + " bytes>\nEI"));
+                        FormattedRaw dict = formatInlineImageDict(stream);
+                        OmissionCollector omissions = new OmissionCollector();
+                        omissions.addAll(dict.omissions());
+                        omissions.add("内联图像像素数据已摘要为长度占位（共 " + stream.getLength() + " B）");
+                        collector.setPendingRawContent(capture.buildResourceSnippet(new FormattedRaw(
+                                "BI\n" + dict.text() + "\nID <" + stream.getLength() + " bytes>\nEI",
+                                omissions.snapshot())));
                     }
                 }
                 default -> {
                     if (TEXT_STATE_OPS.contains(op)) {
-                        StreamCapture.appendBounded(capture.textCommands, formatCommand(operator, operands));
+                        capture.droppedTextCommands += StreamCapture.appendBounded(
+                                capture.textCommands, formatCommand(operator, operands));
                     } else if (TEXT_DRAW_OPS.contains(op)) {
                         collector.setPendingRawContent(
                                 capture.buildTextSnippet(formatCommand(operator, operands)));
                     } else if (PATH_BUILD_OPS.contains(op)) {
-                        StreamCapture.appendBounded(capture.pathCommands, formatCommand(operator, operands));
+                        capture.droppedPathCommands += StreamCapture.appendBounded(
+                                capture.pathCommands, formatCommand(operator, operands));
                     } else if (PATH_PAINT_OPS.contains(op)) {
                         collector.setPendingRawContent(
                                 capture.buildPathSnippet(formatCommand(operator, operands)));
@@ -124,67 +136,101 @@ final class PdfStreamPageProcessor extends PdfCanvasProcessor {
     }
 
     private static final class StreamCapture {
-        private final Deque<String> stateCtmStack = new ArrayDeque<>();
-        private final List<String> textCommands = new ArrayList<>();
-        private final List<String> pathCommands = new ArrayList<>();
-        private String lastCtm;
-        private String lastLineWidth;
+        private final Deque<FormattedRaw> stateCtmStack = new ArrayDeque<>();
+        private final List<FormattedRaw> textCommands = new ArrayList<>();
+        private final List<FormattedRaw> pathCommands = new ArrayList<>();
+        private int droppedTextCommands;
+        private int droppedPathCommands;
+        private FormattedRaw lastCtm;
+        private FormattedRaw lastLineWidth;
 
         private void pushState() {
-            stateCtmStack.push(lastCtm == null ? "" : lastCtm);
+            stateCtmStack.push(lastCtm == null ? FormattedRaw.EMPTY : lastCtm);
         }
 
         private void popState() {
             if (!stateCtmStack.isEmpty()) {
-                String saved = stateCtmStack.pop();
-                lastCtm = saved.isEmpty() ? null : saved;
+                FormattedRaw saved = stateCtmStack.pop();
+                lastCtm = saved.text() == null ? null : saved;
             }
         }
 
-        private static void appendBounded(List<String> target, String command) {
+        private static int appendBounded(List<FormattedRaw> target, FormattedRaw command) {
+            int dropped = 0;
             if (target.size() >= MAX_TRACKED_RAW_COMMANDS) {
                 target.removeFirst();
+                dropped = 1;
             }
             target.add(command);
+            return dropped;
         }
 
-        private String buildTextSnippet(String drawCommand) {
+        private FormattedRaw buildTextSnippet(FormattedRaw drawCommand) {
             StringBuilder out = new StringBuilder();
-            for (String header : textCommands) {
-                out.append(header).append('\n');
+            OmissionCollector omissions = new OmissionCollector();
+            for (FormattedRaw header : textCommands) {
+                if (header.text() != null) {
+                    out.append(header.text()).append('\n');
+                }
+                omissions.addAll(header.omissions());
             }
-            out.append(drawCommand);
+            if (droppedTextCommands > 0) {
+                omissions.add("前置绘制指令超过 " + MAX_TRACKED_RAW_COMMANDS + " 条，较早的 "
+                        + droppedTextCommands + " 条状态/路径指令已省略");
+            }
+            if (drawCommand.text() != null) {
+                out.append(drawCommand.text());
+            }
+            omissions.addAll(drawCommand.omissions());
             textCommands.clear();
-            return out.toString();
+            droppedTextCommands = 0;
+            return new FormattedRaw(out.toString(), omissions.snapshot());
         }
 
-        private String buildPathSnippet(String paintCommand) {
+        private FormattedRaw buildPathSnippet(FormattedRaw paintCommand) {
             if (pathCommands.isEmpty()) {
                 return paintCommand;
             }
             StringBuilder out = new StringBuilder();
-            if (lastCtm != null) {
-                out.append(lastCtm).append('\n');
+            OmissionCollector omissions = new OmissionCollector();
+            if (lastCtm != null && lastCtm.text() != null) {
+                out.append(lastCtm.text()).append('\n');
+                omissions.addAll(lastCtm.omissions());
             }
-            if (lastLineWidth != null) {
-                out.append(lastLineWidth).append('\n');
+            if (lastLineWidth != null && lastLineWidth.text() != null) {
+                out.append(lastLineWidth.text()).append('\n');
+                omissions.addAll(lastLineWidth.omissions());
             }
-            for (String segment : pathCommands) {
-                out.append(segment).append('\n');
+            for (FormattedRaw segment : pathCommands) {
+                if (segment.text() != null) {
+                    out.append(segment.text()).append('\n');
+                }
+                omissions.addAll(segment.omissions());
             }
-            out.append(paintCommand);
+            if (droppedPathCommands > 0) {
+                omissions.add("前置绘制指令超过 " + MAX_TRACKED_RAW_COMMANDS + " 条，较早的 "
+                        + droppedPathCommands + " 条状态/路径指令已省略");
+            }
+            if (paintCommand.text() != null) {
+                out.append(paintCommand.text());
+            }
+            omissions.addAll(paintCommand.omissions());
             pathCommands.clear();
+            droppedPathCommands = 0;
             lastLineWidth = null;
-            return out.toString();
+            return new FormattedRaw(out.toString(), omissions.snapshot());
         }
 
-        private String buildResourceSnippet(String command) {
-            if (lastCtm == null) {
+        private FormattedRaw buildResourceSnippet(FormattedRaw command) {
+            if (lastCtm == null || lastCtm.text() == null) {
                 return command;
             }
-            String snippet = lastCtm + '\n' + command;
+            OmissionCollector omissions = new OmissionCollector();
+            omissions.addAll(lastCtm.omissions());
+            omissions.addAll(command.omissions());
+            String snippet = lastCtm.text() + '\n' + (command.text() == null ? "" : command.text());
             lastCtm = null;
-            return snippet;
+            return new FormattedRaw(snippet, omissions.snapshot());
         }
     }
 }

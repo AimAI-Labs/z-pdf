@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ChevronDown, Copy } from "@lucide/vue";
+import { ChevronDown, CircleHelp, Copy } from "@lucide/vue";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Switch } from "@/components/ui/switch";
 import { useClipboardCopy } from "@/lib/clipboard";
 import type { StreamEvent } from "../api";
@@ -126,6 +127,19 @@ const rawCopyMessage = computed(() => {
   if (props.formatted) return "已复制格式化 Content 信息。";
   if (props.annotated) return "已复制带注释 Content 信息。";
   return "已复制原始 Content 信息。";
+});
+
+const parsedOmissions = computed(() => {
+  const notes = props.item.event.rawOmissions;
+  if (!notes?.length) return [];
+  return notes.map((note) => {
+    const idx = note.indexOf("：");
+    if (idx <= 0) return { target: "", detail: note };
+    return {
+      target: note.slice(0, idx),
+      detail: note.slice(idx + 1),
+    };
+  });
 });
 
 function toneBucket(type: StreamEvent["type"]): "IMAGE" | "VECTOR" | "DEFAULT" {
@@ -495,9 +509,55 @@ function formatBBox(bbox: readonly number[]) {
       <CollapsibleContent>
         <div v-if="item.event.rawContent" class="border-t border-foreground/[0.08] p-2">
           <div class="flex flex-wrap items-center justify-between gap-1.5">
-            <span class="text-[11px] font-semibold text-foreground">
-              #{{ item.event.index }} · 原始 Content
-            </span>
+            <div class="inline-flex items-center gap-1">
+              <span class="text-[11px] font-semibold text-foreground">
+                #{{ item.event.index }} · 原始 Content
+              </span>
+              <HoverCard v-if="parsedOmissions.length > 0" :open-delay="120" :close-delay="120">
+                <HoverCardTrigger as-child>
+                  <button
+                    type="button"
+                    class="inline-flex size-4 items-center justify-center rounded-full text-amber-700 transition-colors hover:bg-amber-500/15 hover:text-amber-900 focus-visible:outline-2 focus-visible:outline-ring dark:text-amber-300 dark:hover:text-amber-100"
+                    :aria-label="`查看 #${item.event.index} 原始 Content 省略详情（共 ${parsedOmissions.length} 项）`"
+                  >
+                    <CircleHelp class="size-3.5" aria-hidden="true" />
+                  </button>
+                </HoverCardTrigger>
+                <HoverCardContent class="w-80 space-y-2 p-3 text-[11px] leading-relaxed">
+                  <div
+                    class="flex items-center justify-between gap-2 font-semibold text-foreground"
+                  >
+                    <span>已省略部分内容</span>
+                    <span class="font-mono text-[10px] font-normal text-muted-foreground">
+                      共 {{ parsedOmissions.length }} 项
+                    </span>
+                  </div>
+                  <ul class="m-0 list-none space-y-1.5 p-0">
+                    <li
+                      v-for="(omission, idx) in parsedOmissions"
+                      :key="idx"
+                      class="flex items-start gap-1.5"
+                    >
+                      <span
+                        aria-hidden="true"
+                        class="mt-1.5 size-1 shrink-0 rounded-full bg-amber-600/80 dark:bg-amber-400/80"
+                      />
+                      <span class="min-w-0 break-words">
+                        <span v-if="omission.target" class="font-mono font-medium text-foreground">
+                          {{ omission.target }}：
+                        </span>
+                        <span class="text-muted-foreground">{{ omission.detail }}</span>
+                      </span>
+                    </li>
+                  </ul>
+                  <p
+                    class="border-t border-foreground/[0.08] pt-1.5 text-[10px] text-muted-foreground"
+                  >
+                    可在「诊断 → COS 对象树」或「分层 → 修订层文件流」查看完整未折叠内容。
+                  </p>
+                </HoverCardContent>
+              </HoverCard>
+            </div>
             <div class="flex flex-wrap items-center gap-2">
               <label
                 class="inline-flex cursor-pointer items-center gap-1.5 select-none text-[11px] text-muted-foreground hover:text-foreground"

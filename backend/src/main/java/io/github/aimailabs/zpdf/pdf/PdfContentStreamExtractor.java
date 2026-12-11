@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfPage;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -121,20 +122,53 @@ public class PdfContentStreamExtractor {
         List<Float> rect();
 
         String rawContent();
+
+        @JsonInclude(JsonInclude.Include.NON_EMPTY)
+        List<String> rawOmissions();
     }
 
     public record TextEvent(int index, String type, String text, Baseline baseline, List<Float> rect,
-            String fontName, Float fontSize, String rawContent) implements StreamEvent {
+            String fontName, Float fontSize, String rawContent,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> rawOmissions) implements StreamEvent {
+        public TextEvent {
+            rawOmissions = rawOmissions == null || rawOmissions.isEmpty() ? List.of() : List.copyOf(rawOmissions);
+        }
+
+        public TextEvent(int index, String type, String text, Baseline baseline, List<Float> rect,
+                String fontName, Float fontSize, String rawContent) {
+            this(index, type, text, baseline, rect, fontName, fontSize, rawContent, List.of());
+        }
     }
 
     public record ImageEvent(int index, String type, String resourceName, boolean inline, Baseline baseline,
-            List<Float> rect, Integer pixelWidth, Integer pixelHeight, String rawContent) implements StreamEvent {
+            List<Float> rect, Integer pixelWidth, Integer pixelHeight, String rawContent,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> rawOmissions) implements StreamEvent {
+        public ImageEvent {
+            rawOmissions = rawOmissions == null || rawOmissions.isEmpty() ? List.of() : List.copyOf(rawOmissions);
+        }
+
+        public ImageEvent(int index, String type, String resourceName, boolean inline, Baseline baseline,
+                List<Float> rect, Integer pixelWidth, Integer pixelHeight, String rawContent) {
+            this(index, type, resourceName, inline, baseline, rect, pixelWidth, pixelHeight, rawContent, List.of());
+        }
     }
 
     public record LineEvent(int index, String type, Baseline baseline, List<Float> rect,
             List<List<Float>> segments, boolean closed, boolean stroke, boolean fill, Float lineWidth,
             boolean segmentsTruncated, String shape, boolean clip, boolean pattern, Integer fillRule,
-            Integer clipRule, String rawContent) implements StreamEvent {
+            Integer clipRule, String rawContent,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> rawOmissions) implements StreamEvent {
+        public LineEvent {
+            rawOmissions = rawOmissions == null || rawOmissions.isEmpty() ? List.of() : List.copyOf(rawOmissions);
+        }
+
+        public LineEvent(int index, String type, Baseline baseline, List<Float> rect,
+                List<List<Float>> segments, boolean closed, boolean stroke, boolean fill, Float lineWidth,
+                boolean segmentsTruncated, String shape, boolean clip, boolean pattern, Integer fillRule,
+                Integer clipRule, String rawContent) {
+            this(index, type, baseline, rect, segments, closed, stroke, fill, lineWidth, segmentsTruncated, shape,
+                    clip, pattern, fillRule, clipRule, rawContent, List.of());
+        }
     }
 
     public record SignatureStreamInfo(
@@ -167,10 +201,21 @@ public class PdfContentStreamExtractor {
 
     public record ObjectEvent(int index, String type, Baseline baseline, List<Float> rect,
             String subtype, String name, String value, String rawContent,
-            SignatureStreamInfo signatureInfo) implements StreamEvent {
+            SignatureStreamInfo signatureInfo,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> rawOmissions) implements StreamEvent {
+        public ObjectEvent {
+            rawOmissions = rawOmissions == null || rawOmissions.isEmpty() ? List.of() : List.copyOf(rawOmissions);
+        }
+
+        public ObjectEvent(int index, String type, Baseline baseline, List<Float> rect,
+                String subtype, String name, String value, String rawContent,
+                SignatureStreamInfo signatureInfo) {
+            this(index, type, baseline, rect, subtype, name, value, rawContent, signatureInfo, List.of());
+        }
+
         public ObjectEvent(int index, String type, Baseline baseline, List<Float> rect,
                 String subtype, String name, String value, String rawContent) {
-            this(index, type, baseline, rect, subtype, name, value, rawContent, null);
+            this(index, type, baseline, rect, subtype, name, value, rawContent, null, List.of());
         }
     }
 
