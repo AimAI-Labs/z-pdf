@@ -621,3 +621,54 @@ export interface PdfResourcesResult {
   images: ResourceImageEntry[];
   cacheHit?: boolean;
 }
+
+export interface CosEntry {
+  key: string;
+  valueType: string;
+  summary: string;
+  refObjNum: number | null;
+  refGenNum: number | null;
+  refLabel: string | null;
+  inlineEntries: CosEntry[];
+}
+
+export interface CosPageRef {
+  pageNumber: number;
+  objNum: number;
+  genNum: number;
+  objRef: string;
+}
+
+export interface CosStreamPreview {
+  filter: string | null;
+  compressedBytes: number;
+  decodedBytes: number;
+  binary: boolean;
+  truncated: boolean;
+  content: string;
+}
+
+export interface PdfCosRootResult {
+  sha256: string;
+  xrefType: string;
+  objectCount: number;
+  catalogObjNum: number | null;
+  catalogGenNum: number | null;
+  infoObjNum: number | null;
+  infoGenNum: number | null;
+  trailerEntries: CosEntry[];
+  pages: CosPageRef[];
+  cacheHit?: boolean;
+}
+
+export interface PdfCosNodeResult {
+  sha256: string;
+  objNum: number;
+  genNum: number;
+  objRef: string;
+  type: string;
+  summary: string;
+  entries: CosEntry[];
+  stream: CosStreamPreview | null;
+  cacheHit?: boolean;
+}

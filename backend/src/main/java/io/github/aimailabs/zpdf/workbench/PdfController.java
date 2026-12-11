@@ -160,6 +160,39 @@ public class PdfController {
         });
     }
 
+    @PostMapping(value = "/cos/root", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public PdfWorkbenchService.CosRootView cosRoot(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        return withResolvedInput(file, cacheKey, filename, input -> {
+            var view = service.cosRoot(input, ApiRequest.traceId(request));
+            response.setHeader("X-Pdf-Cache-Hit", Boolean.toString(view.cacheHit()));
+            return view;
+        });
+    }
+
+    @PostMapping(value = "/cos/node", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public PdfWorkbenchService.CosNodeView cosNode(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            @RequestParam(value = "objNum") int objNum,
+            @RequestParam(value = "genNum", defaultValue = "0") int genNum,
+            @RequestParam(value = "includeStream", defaultValue = "false") boolean includeStream,
+            HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        return withResolvedInput(file, cacheKey, filename, input -> {
+            var view = service.cosNode(input, objNum, genNum, includeStream, ApiRequest.traceId(request));
+            response.setHeader("X-Pdf-Cache-Hit", Boolean.toString(view.cacheHit()));
+            return view;
+        });
+    }
+
     @PostMapping(value = "/xfa", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public PdfWorkbenchService.XfaView xfa(

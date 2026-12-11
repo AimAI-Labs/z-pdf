@@ -15,6 +15,7 @@ import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.error.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
 import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor;
+import io.github.aimailabs.zpdf.pdf.PdfCosExplorer;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfFullRawStreamExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
@@ -48,6 +49,7 @@ public class PdfWorkbenchService {
     private final PdfFullRawStreamExtractor fullRawStreamExtractor;
     private final PdfLayerAnalyzer layerAnalyzer;
     private final PdfResourceProfiler resourceProfiler;
+    private final PdfCosExplorer cosExplorer;
     private final PdfXfaExtractor xfaExtractor;
     private final PdfXfaTemplateEditor xfaTemplateEditor;
     private final PdfTextEditor textEditor;
@@ -58,9 +60,9 @@ public class PdfWorkbenchService {
     public PdfWorkbenchService(PdfTempWorkspace workspace, PdfCacheStore cacheStore, PdfInspection inspection,
             PdfSignatureLocator signatureLocator, PdfFields fields, PdfContentStreamExtractor streamExtractor,
             PdfFullRawStreamExtractor fullRawStreamExtractor, PdfLayerAnalyzer layerAnalyzer,
-            PdfResourceProfiler resourceProfiler, PdfXfaExtractor xfaExtractor, PdfXfaTemplateEditor xfaTemplateEditor,
-            PdfTextEditor textEditor, SigningService signing, MockStampService mockStamp,
-            WorkbenchProperties properties) {
+            PdfResourceProfiler resourceProfiler, PdfCosExplorer cosExplorer, PdfXfaExtractor xfaExtractor,
+            PdfXfaTemplateEditor xfaTemplateEditor, PdfTextEditor textEditor, SigningService signing,
+            MockStampService mockStamp, WorkbenchProperties properties) {
         this.workspace = workspace;
         this.cacheStore = cacheStore;
         this.inspection = inspection;
@@ -70,6 +72,7 @@ public class PdfWorkbenchService {
         this.fullRawStreamExtractor = fullRawStreamExtractor;
         this.layerAnalyzer = layerAnalyzer;
         this.resourceProfiler = resourceProfiler;
+        this.cosExplorer = cosExplorer;
         this.xfaExtractor = xfaExtractor;
         this.xfaTemplateEditor = xfaTemplateEditor;
         this.textEditor = textEditor;
@@ -368,6 +371,51 @@ public class PdfWorkbenchService {
         }
     }
 
+    public CosRootView cosRoot(PdfInput input, UUID traceId) throws IOException {
+        long started = System.nanoTime();
+        try (var lease = acquireSource(input)) {
+            var captured = lease.captured();
+            var root = cosExplorer.readRoot(captured.path());
+            lease.cacheIfUploaded(cacheStore);
+            log.info("pdf_op action=COS_ROOT result=SUCCEEDED traceId={} objects={} pages={} cacheHit={} durationMs={}",
+                    traceId, root.objectCount(), root.pages().size(), lease.fromCache(), elapsedMs(started));
+            return new CosRootView(
+                    captured.sha256(),
+                    root.xrefType(),
+                    root.objectCount(),
+                    root.catalogObjNum(),
+                    root.catalogGenNum(),
+                    root.infoObjNum(),
+                    root.infoGenNum(),
+                    root.trailerEntries(),
+                    root.pages(),
+                    lease.fromCache());
+        }
+    }
+
+    public CosNodeView cosNode(PdfInput input, int objNum, int genNum, boolean includeStream, UUID traceId)
+            throws IOException {
+        long started = System.nanoTime();
+        try (var lease = acquireSource(input)) {
+            var captured = lease.captured();
+            var node = cosExplorer.readNode(captured.path(), objNum, genNum, includeStream);
+            lease.cacheIfUploaded(cacheStore);
+            log.info("pdf_op action=COS_NODE result=SUCCEEDED traceId={} objNum={} type={} includeStream={} "
+                    + "cacheHit={} durationMs={}",
+                    traceId, objNum, node.type(), includeStream, lease.fromCache(), elapsedMs(started));
+            return new CosNodeView(
+                    captured.sha256(),
+                    node.objNum(),
+                    node.genNum(),
+                    node.objRef(),
+                    node.type(),
+                    node.summary(),
+                    node.entries(),
+                    node.stream(),
+                    lease.fromCache());
+        }
+    }
+
     public XfaView extractXfa(PdfInput input, UUID traceId) throws IOException {
         long started = System.nanoTime();
         try (var lease = acquireSource(input)) {
@@ -596,6 +644,31 @@ public class PdfWorkbenchService {
             List<PdfResourceProfiler.LargeObject> topObjects,
             List<PdfResourceProfiler.FontEntry> fonts,
             List<PdfResourceProfiler.ImageEntry> images,
+            boolean cacheHit) {
+    }
+
+    public record CosRootView(
+            String sha256,
+            String xrefType,
+            int objectCount,
+            Integer catalogObjNum,
+            Integer catalogGenNum,
+            Integer infoObjNum,
+            Integer infoGenNum,
+            List<PdfCosExplorer.CosEntry> trailerEntries,
+            List<PdfCosExplorer.PageRef> pages,
+            boolean cacheHit) {
+    }
+
+    public record CosNodeView(
+            String sha256,
+            int objNum,
+            int genNum,
+            String objRef,
+            String type,
+            String summary,
+            List<PdfCosExplorer.CosEntry> entries,
+            PdfCosExplorer.StreamPreview stream,
             boolean cacheHit) {
     }
 

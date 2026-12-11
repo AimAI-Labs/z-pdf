@@ -182,6 +182,12 @@ const diagnostics = usePdfDiagnostics({
   subTab: diagnosticsSubTab,
 });
 
+function openCosRef(objRef: string) {
+  tab.value = "diagnostics";
+  diagnosticsSubTab.value = "cos";
+  diagnostics.focusCosRef(objRef);
+}
+
 const xfaWorkspace = useXfaWorkspace({
   currentSnapshot: displayedSnapshot,
   readOnly: revisionPreview,
@@ -761,9 +767,19 @@ onBeforeUnmount(() => {
           :resources="diagnostics.resources.value"
           :resources-loading="diagnostics.resourcesLoading.value"
           :resources-error="diagnostics.resourcesError.value"
+          :cos-root="diagnostics.cosRoot.value"
+          :cos-root-loading="diagnostics.cosRootLoading.value"
+          :cos-root-error="diagnostics.cosRootError.value"
+          :cos-nodes="diagnostics.cosNodes.value"
+          :cos-loading-refs="diagnostics.cosLoadingRefs.value"
+          :cos-errors="diagnostics.cosErrors.value"
+          :active-cos-target="diagnostics.activeCosTarget.value"
           @update:tab="tab = $event"
           @update:diagnostics-sub-tab="diagnosticsSubTab = $event"
           @diagnostics-retry-resources="diagnostics.retryResources"
+          @diagnostics-retry-cos-root="diagnostics.retryCosRoot"
+          @diagnostics-load-cos-node="(n, g, s) => diagnostics.loadCosNode(n, g, s)"
+          @diagnostics-open-cos-ref="openCosRef"
           @update:page="page = $event"
           @update:busy="busy = $event"
           @update:stream-keyword="streamSync.streamKeyword.value = $event"

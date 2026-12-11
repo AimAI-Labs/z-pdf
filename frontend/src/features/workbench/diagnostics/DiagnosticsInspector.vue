@@ -3,7 +3,8 @@ import { BarChart3, Network, ShieldCheck } from "@lucide/vue";
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
 import { computed } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
-import type { PdfResourcesResult } from "../api";
+import type { PdfCosNodeResult, PdfCosRootResult, PdfResourcesResult } from "../api";
+import CosTreeTab from "./CosTreeTab.vue";
 import ResourceProfilerTab from "./ResourceProfilerTab.vue";
 
 const props = defineProps<{
@@ -11,11 +12,20 @@ const props = defineProps<{
   resources?: PdfResourcesResult;
   resourcesLoading: boolean;
   resourcesError: string;
+  cosRoot?: PdfCosRootResult;
+  cosRootLoading: boolean;
+  cosRootError: string;
+  cosNodes: ReadonlyMap<string, PdfCosNodeResult>;
+  cosLoadingRefs: ReadonlySet<string>;
+  cosErrors: ReadonlyMap<string, string>;
+  activeCosTarget: { objNum: number; genNum: number; token: number } | null;
 }>();
 
 const emit = defineEmits<{
   "update:sub-tab": [tab: string];
   "retry-resources": [];
+  "retry-cos-root": [];
+  "load-cos-node": [objNum: number, genNum: number, includeStream: boolean];
   "open-cos-ref": [objRef: string];
   "jump-page": [pageNumber: number];
 }>();
@@ -76,10 +86,17 @@ const currentTab = computed(() => props.subTab || "resources");
       </TabsContent>
 
       <TabsContent value="cos" class="min-h-0 flex-1 overflow-y-auto pr-0.5">
-        <InfoNotice
-          tone="info"
-          title="COS 对象树即将接入"
-          description="支持从 Trailer/Catalog 按需懒加载浏览 PDF 底层对象与流内容。"
+        <CosTreeTab
+          :root="cosRoot"
+          :loading="cosRootLoading"
+          :error="cosRootError"
+          :nodes="cosNodes"
+          :loading-refs="cosLoadingRefs"
+          :errors="cosErrors"
+          :active-target="activeCosTarget"
+          @retry="emit('retry-cos-root')"
+          @load-node="(n, g, s) => emit('load-cos-node', n, g, s)"
+          @focus-ref="emit('open-cos-ref', $event)"
         />
       </TabsContent>
     </TabsRoot>

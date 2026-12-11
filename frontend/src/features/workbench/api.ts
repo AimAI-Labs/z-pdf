@@ -5,6 +5,8 @@ import type {
   InspectResult,
   MockStampOptions,
   MockStampResult,
+  PdfCosNodeResult,
+  PdfCosRootResult,
   PdfLayersResult,
   PdfRawStreamResult,
   PdfResourcesResult,
@@ -403,6 +405,42 @@ export async function inspectPdfResources(
     signal,
   });
   return readJsonResult<PdfResourcesResult>(response);
+}
+
+export async function inspectPdfCosRoot(
+  bytes: Uint8Array,
+  filename: string,
+  signal?: AbortSignal,
+  cacheKey?: string,
+): Promise<PdfCosRootResult> {
+  const response = await requestWithPdf("/pdf/cos/root", bytes, filename, cacheKey, undefined, {
+    signal,
+  });
+  return readJsonResult<PdfCosRootResult>(response);
+}
+
+export async function inspectPdfCosNode(
+  bytes: Uint8Array,
+  filename: string,
+  objNum: number,
+  genNum = 0,
+  includeStream = false,
+  signal?: AbortSignal,
+  cacheKey?: string,
+): Promise<PdfCosNodeResult> {
+  const response = await requestWithPdf(
+    "/pdf/cos/node",
+    bytes,
+    filename,
+    cacheKey,
+    (form) => {
+      form.append("objNum", String(objNum));
+      form.append("genNum", String(genNum));
+      form.append("includeStream", String(includeStream));
+    },
+    { signal },
+  );
+  return readJsonResult<PdfCosNodeResult>(response);
 }
 
 export async function openCacheDir(signal?: AbortSignal): Promise<{ opened: boolean }> {

@@ -24,6 +24,8 @@ import type {
   Health,
   MockStampResult,
   PdfLayersResult,
+  PdfCosNodeResult,
+  PdfCosRootResult,
   PdfOcgLayer,
   PdfRawStreamResult,
   PdfResourcesResult,
@@ -104,6 +106,13 @@ const props = defineProps<{
   resources?: PdfResourcesResult;
   resourcesLoading: boolean;
   resourcesError: string;
+  cosRoot?: PdfCosRootResult;
+  cosRootLoading: boolean;
+  cosRootError: string;
+  cosNodes: ReadonlyMap<string, PdfCosNodeResult>;
+  cosLoadingRefs: ReadonlySet<string>;
+  cosErrors: ReadonlyMap<string, string>;
+  activeCosTarget: { objNum: number; genNum: number; token: number } | null;
 }>();
 
 const emit = defineEmits<{
@@ -155,6 +164,9 @@ const emit = defineEmits<{
   // 诊断与审计
   "update:diagnostics-sub-tab": [tab: string];
   "diagnostics-retry-resources": [];
+  "diagnostics-retry-cos-root": [];
+  "diagnostics-load-cos-node": [objNum: number, genNum: number, includeStream: boolean];
+  "diagnostics-open-cos-ref": [objRef: string];
 }>();
 
 const fieldEditor = useTemplateRef<InstanceType<typeof FieldEditor>>("fieldEditor");
@@ -411,9 +423,18 @@ defineExpose({ focusField });
             :resources="resources"
             :resources-loading="resourcesLoading"
             :resources-error="resourcesError"
+            :cos-root="cosRoot"
+            :cos-root-loading="cosRootLoading"
+            :cos-root-error="cosRootError"
+            :cos-nodes="cosNodes"
+            :cos-loading-refs="cosLoadingRefs"
+            :cos-errors="cosErrors"
+            :active-cos-target="activeCosTarget"
             @update:sub-tab="emit('update:diagnostics-sub-tab', $event)"
             @retry-resources="emit('diagnostics-retry-resources')"
-            @open-cos-ref="emit('update:diagnostics-sub-tab', 'cos')"
+            @retry-cos-root="emit('diagnostics-retry-cos-root')"
+            @load-cos-node="(n, g, s) => emit('diagnostics-load-cos-node', n, g, s)"
+            @open-cos-ref="emit('diagnostics-open-cos-ref', $event)"
             @jump-page="emit('update:page', $event)"
           />
         </TabsContent>
