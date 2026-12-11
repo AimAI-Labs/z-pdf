@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Download, Layers, RotateCcw } from "@lucide/vue";
+import { ChevronDown, ChevronLeft, ChevronRight, Download, Layers, RotateCcw } from "@lucide/vue";
 import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from "reka-ui";
 import {
   computed,
@@ -34,7 +34,7 @@ import type {
 } from "../api";
 import type { TextEditing } from "../edit/useTextEditing";
 import type { XfaPageField } from "../xfaLocate";
-import PdfDocumentInfoDialog from "./PdfDocumentInfoDialog.vue";
+import PdfDocumentInfoDrawer from "./PdfDocumentInfoDrawer.vue";
 import PdfPageView from "./PdfPageView.vue";
 import PdfThumbnailRail from "./PdfThumbnailRail.vue";
 import PlacementPanel from "./PlacementPanel.vue";
@@ -118,7 +118,7 @@ const xray = ref<XRayOptions>({
   textRuns: false,
   hotspots: false,
 });
-const infoDialogOpen = ref(false);
+const infoDrawerOpen = ref(false);
 const thumbnailsOpen = ref(
   typeof window === "undefined" ? true : window.matchMedia("(min-width: 961px)").matches,
 );
@@ -219,7 +219,7 @@ const {
   bytes: toRef(props, "bytes"),
   snapshotKey: toRef(props, "snapshotKey"),
   onBeforeReset: () => {
-    infoDialogOpen.value = false;
+    infoDrawerOpen.value = false;
     pageStates.value = new Map();
     fallbackAspectRatio.value = DEFAULT_PAGE_ASPECT_RATIO;
     hasMeasuredAspect.value = false;
@@ -466,20 +466,25 @@ function handleScrubberCommit(step: number) {
       :tone="pdfTypeNotice.tone"
       :title="pdfTypeNotice.title"
       :description="pdfTypeNotice.description"
+      :aria-expanded="infoDrawerOpen"
       aria-label="查看 PDF 文档详细信息"
-      @click="infoDialogOpen = true"
+      @click="infoDrawerOpen = !infoDrawerOpen"
     >
       <template #trailing>
-        <span class="inline-flex items-center gap-0.5 text-[11px] font-medium opacity-75">
+        <span class="inline-flex items-center gap-0.5 text-[11px] font-semibold opacity-75">
           <span>详情</span>
-          <ChevronRight class="size-3.5" aria-hidden="true" />
+          <ChevronDown
+            class="size-3.5 transition-transform duration-200 motion-reduce:transition-none"
+            :class="{ 'rotate-180': infoDrawerOpen }"
+            aria-hidden="true"
+          />
         </span>
       </template>
     </InfoNotice>
 
-    <PdfDocumentInfoDialog
+    <PdfDocumentInfoDrawer
       v-if="pdfTypeNotice"
-      v-model:open="infoDialogOpen"
+      v-model:open="infoDrawerOpen"
       :notice="pdfTypeNotice"
       :filename="filename"
       :byte-length="bytes.byteLength"
