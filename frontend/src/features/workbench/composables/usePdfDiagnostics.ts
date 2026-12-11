@@ -17,6 +17,7 @@ export interface UsePdfDiagnosticsOptions {
   currentSnapshot: Ref<PdfSnapshot | undefined>;
   active: Ref<boolean>;
   subTab: Ref<string>;
+  cosActive: Ref<boolean>;
 }
 
 export function parseCosObjRef(raw: string): { objNum: number; genNum: number } | undefined {
@@ -54,17 +55,25 @@ export function usePdfDiagnostics(options: UsePdfDiagnosticsOptions) {
   let cosAbort: AbortController | undefined;
   let cosTargetToken = 0;
 
+  watch(() => options.currentSnapshot.value?.key, resetCosState);
+
   watch(
-    [options.active, options.subTab, () => options.currentSnapshot.value?.key],
-    ([active, subTab]) => {
+    [
+      options.active,
+      options.subTab,
+      options.cosActive,
+      () => options.currentSnapshot.value?.key,
+      () => options.currentSnapshot.value?.inspected,
+    ],
+    ([active, subTab, cosActive]) => {
       const snapshot = options.currentSnapshot.value;
-      if (!active || !snapshot?.inspected) return;
-      if (subTab === "preflight") {
-        void preflight.load(snapshot);
-      } else if (subTab === "resources") {
-        void resources.load(snapshot);
-      } else if (subTab === "cos") {
+      if (!snapshot?.inspected) return;
+      if (cosActive) {
         void cosRoot.load(snapshot);
+      } else if (active && subTab === "preflight") {
+        void preflight.load(snapshot);
+      } else if (active && subTab === "resources") {
+        void resources.load(snapshot);
       }
     },
   );
@@ -121,9 +130,11 @@ export function usePdfDiagnostics(options: UsePdfDiagnosticsOptions) {
       cosErrors.value = nextErr;
       return undefined;
     } finally {
-      const nextLoading = new Set(cosLoadingRefs.value);
-      nextLoading.delete(key);
-      cosLoadingRefs.value = nextLoading;
+      if (!signal.aborted) {
+        const nextLoading = new Set(cosLoadingRefs.value);
+        nextLoading.delete(key);
+        cosLoadingRefs.value = nextLoading;
+      }
     }
   }
 
@@ -134,16 +145,20 @@ export function usePdfDiagnostics(options: UsePdfDiagnosticsOptions) {
     void loadCosNode(parsed.objNum, parsed.genNum, false);
   }
 
-  function resetDiagnosticsState(): void {
+  function resetCosState(): void {
     cosAbort?.abort();
     cosAbort = undefined;
-    preflight.reset();
-    resources.reset();
     cosRoot.reset();
     cosNodes.value = new Map();
     cosLoadingRefs.value = new Set();
     cosErrors.value = new Map();
     activeCosTarget.value = null;
+  }
+
+  function resetDiagnosticsState(): void {
+    preflight.reset();
+    resources.reset();
+    resetCosState();
   }
 
   return {

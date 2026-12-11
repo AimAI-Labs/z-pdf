@@ -1,6 +1,15 @@
 <script setup lang="ts">
-import { AlertTriangle, ChevronLeft, ChevronRight, Code2, Layers, RefreshCw } from "@lucide/vue";
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Code2,
+  Layers,
+  Network,
+  RefreshCw,
+} from "@lucide/vue";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
+import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PdfRawStreamResult, PdfStreamResult, StreamEvent, StreamHighlight } from "../api";
@@ -21,6 +30,7 @@ type EventScope = "PAGE" | "MATCHES";
 const EVENTS_PER_PAGE = 50;
 
 const props = defineProps<{
+  dynamicXfa: boolean;
   stream?: PdfStreamResult;
   loading: boolean;
   error: string;
@@ -48,7 +58,7 @@ const emit = defineEmits<{
 
 const eventList = useTemplateRef<HTMLOListElement>("eventList");
 
-const subTab = ref("events");
+const subTab = defineModel<string>("subTab", { required: true });
 const typeFilter = ref<EventFilter>("ALL");
 const scope = ref<EventScope>("PAGE");
 const activeMatchCursor = ref(0);
@@ -57,6 +67,9 @@ const expandedKey = ref<string | null>(null);
 const showEventAnnotated = ref(false);
 const showEventFormatted = ref(false);
 
+const streamReady = computed(
+  () => !props.dynamicXfa && !props.loading && !props.error && !!props.stream,
+);
 const pages = computed(() => props.stream?.pages ?? []);
 const currentPage = computed(() =>
   pages.value.find((item) => item.pageNumber === props.pageNumber),
@@ -253,9 +266,9 @@ watch([subTab, typeFilter, scope, eventPage], () => {
 });
 
 watch(
-  [subTab, () => props.active, () => props.stream?.sha256],
-  ([currentSubTab, isActive]) => {
-    if (isActive && currentSubTab === "raw" && !props.rawStream && !props.rawLoading) {
+  [subTab, () => props.active, streamReady],
+  ([currentSubTab, isActive, ready]) => {
+    if (isActive && ready && currentSubTab === "raw" && !props.rawStream && !props.rawLoading) {
       emit("request-raw");
     }
   },
@@ -304,72 +317,82 @@ async function jumpToMatch(index: number) {
 </script>
 
 <template>
-  <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3.5">
-    <p
-      v-if="loading"
-      class="rounded-md border border-foreground/[0.08] bg-background px-3 py-6 text-center text-[12px] text-muted-foreground"
-      role="status"
+  <div class="@container flex min-h-0 min-w-0 flex-1 flex-col">
+    <Tabs
+      :model-value="subTab"
+      activation-mode="manual"
+      :unmount-on-hide="false"
+      class="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5"
+      @update:model-value="subTab = String($event)"
     >
-      正在解析整份 PDF 数据流…
-    </p>
+      <TabsList aria-label="数据流视图" class="shrink-0 overflow-x-auto">
+        <TabsTrigger value="events" class="px-1.5 text-[12px]">
+          <Layers class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
+          页面对象
+        </TabsTrigger>
+        <TabsTrigger value="raw" class="px-1.5 text-[12px]">
+          <Code2 class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
+          原始 Content Stream
+        </TabsTrigger>
+        <TabsTrigger value="cos" class="px-1.5 text-[12px]">
+          <Network class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
+          COS 对象树
+        </TabsTrigger>
+      </TabsList>
 
-    <div
-      v-else-if="error"
-      class="space-y-2 rounded-md border border-destructive/25 bg-destructive/[0.05] px-3 py-3 text-[12px] text-destructive"
-      role="alert"
-    >
-      <p>{{ error }}</p>
-      <Button type="button" variant="outline" size="xs" @click="emit('retry')">
-        <RefreshCw class="size-3" />
-        重试解析
-      </Button>
-    </div>
-
-    <template v-else-if="stream">
-      <div
-        v-if="stream.eventsTruncated"
-        class="flex shrink-0 items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100"
-        role="status"
-      >
-        <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
-        <span>
-          页面对象数量或路径段数超过单文档上限。已返回
-          {{ stream.totalEvents.toLocaleString() }} 条对象记录，部分数据已截断。
-        </span>
-      </div>
-
-      <StreamKeywordSearch
-        :keyword="keyword"
-        :matches="matches"
-        :split-pages="splitPages"
-        :active-match-cursor="activeMatchCursor"
-        @update:keyword="emit('update:keyword', $event)"
-        @jump-match="jumpToMatch"
-        @jump-page="emit('jump-page', $event)"
-      />
-
-      <Tabs
-        :model-value="subTab"
-        activation-mode="manual"
-        :unmount-on-hide="false"
-        class="flex min-h-0 flex-1 flex-col gap-2.5"
-        @update:model-value="subTab = String($event)"
-      >
-        <TabsList aria-label="数据流视图" class="shrink-0">
-          <TabsTrigger value="events" class="px-2 text-[12px]">
-            <Layers class="size-3.5" />
-            页面对象
-          </TabsTrigger>
-          <TabsTrigger value="raw" class="px-2 text-[12px]">
-            <Code2 class="size-3.5" />
-            原始 Content Stream
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent
-          value="events"
-          class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex"
+      <template v-if="subTab !== 'cos'">
+        <InfoNotice
+          v-if="dynamicXfa"
+          tone="info"
+          title="动态 XFA 页面"
+          description="页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。"
+        />
+        <p
+          v-else-if="loading"
+          class="rounded-md border border-foreground/[0.08] bg-background px-3 py-6 text-center text-[12px] text-muted-foreground"
+          role="status"
         >
+          正在解析整份 PDF 数据流…
+        </p>
+
+        <div
+          v-else-if="error"
+          class="space-y-2 rounded-md border border-destructive/25 bg-destructive/[0.05] px-3 py-3 text-[12px] text-destructive"
+          role="alert"
+        >
+          <p>{{ error }}</p>
+          <Button type="button" variant="outline" size="xs" @click="emit('retry')">
+            <RefreshCw class="size-3" />
+            重试解析
+          </Button>
+        </div>
+
+        <template v-else-if="stream">
+          <div
+            v-if="stream.eventsTruncated"
+            class="flex shrink-0 items-start gap-2 rounded-md border border-amber-600/25 bg-amber-50/85 px-3 py-2 text-[12px] text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100"
+            role="status"
+          >
+            <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
+            <span>
+              页面对象数量或路径段数超过单文档上限。已返回
+              {{ stream.totalEvents.toLocaleString() }} 条对象记录，部分数据已截断。
+            </span>
+          </div>
+
+          <StreamKeywordSearch
+            :keyword="keyword"
+            :matches="matches"
+            :split-pages="splitPages"
+            :active-match-cursor="activeMatchCursor"
+            @update:keyword="emit('update:keyword', $event)"
+            @jump-match="jumpToMatch"
+            @jump-page="emit('jump-page', $event)"
+          />
+        </template>
+      </template>
+      <TabsContent value="events" class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex">
+        <template v-if="streamReady">
           <p class="shrink-0 text-[11px] text-muted-foreground">
             点击卡片可定位到 PDF，点击预览中的对象可定位到卡片。
           </p>
@@ -493,21 +516,28 @@ async function jumpToMatch(index: number) {
               @blur="emit('hover', undefined)"
             />
           </ol>
-        </TabsContent>
+        </template>
+      </TabsContent>
 
-        <TabsContent value="raw" class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex">
-          <StreamRawTab
-            :page-number="pageNumber"
-            :filename="filename"
-            :current-page="currentPage"
-            :raw-stream="rawStream"
-            :raw-loading="rawLoading"
-            :raw-error="rawError"
-            :active="active && subTab === 'raw'"
-            @retry="emit('retry-raw')"
-          />
-        </TabsContent>
-      </Tabs>
-    </template>
+      <TabsContent value="raw" class="min-h-0 flex-1 flex-col gap-2.5 data-[state=active]:flex">
+        <StreamRawTab
+          v-if="streamReady"
+          :page-number="pageNumber"
+          :filename="filename"
+          :current-page="currentPage"
+          :raw-stream="rawStream"
+          :raw-loading="rawLoading"
+          :raw-error="rawError"
+          :active="active && subTab === 'raw'"
+          @retry="emit('retry-raw')"
+        />
+      </TabsContent>
+      <TabsContent
+        value="cos"
+        class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
+      >
+        <slot name="cos" />
+      </TabsContent>
+    </Tabs>
   </div>
 </template>

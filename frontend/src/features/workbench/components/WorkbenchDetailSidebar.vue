@@ -41,6 +41,7 @@ import type {
 } from "../api";
 import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "../composables/useResizableSidebar";
 import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
+import CosTreeTab from "../diagnostics/CosTreeTab.vue";
 import TextEditPanel from "../edit/TextEditPanel.vue";
 import type { TextEditing } from "../edit/useTextEditing";
 import LayersInspector from "../layers/LayersInspector.vue";
@@ -82,6 +83,7 @@ const props = defineProps<{
   locatingXfaPath?: string;
   locatedXfa?: { path: string; page: number };
   // Stream
+  streamSubTab: string;
   currentStream?: PdfStreamResult;
   streamLoading: boolean;
   streamError: string;
@@ -92,6 +94,13 @@ const props = defineProps<{
   hoveredStreamKey: string | null;
   streamRevealToken: number;
   streamKeyword: string;
+  cosRoot?: PdfCosRootResult;
+  cosRootLoading: boolean;
+  cosRootError: string;
+  cosNodes: ReadonlyMap<string, PdfCosNodeResult>;
+  cosLoadingRefs: ReadonlySet<string>;
+  cosErrors: ReadonlyMap<string, string>;
+  activeCosTarget: { objNum: number; genNum: number; token: number } | null;
   // Layers
   currentLayers?: PdfLayersResult;
   layersLoading: boolean;
@@ -110,13 +119,6 @@ const props = defineProps<{
   resources?: PdfResourcesResult;
   resourcesLoading: boolean;
   resourcesError: string;
-  cosRoot?: PdfCosRootResult;
-  cosRootLoading: boolean;
-  cosRootError: string;
-  cosNodes: ReadonlyMap<string, PdfCosNodeResult>;
-  cosLoadingRefs: ReadonlySet<string>;
-  cosErrors: ReadonlyMap<string, string>;
-  activeCosTarget: { objNum: number; genNum: number; token: number } | null;
 }>();
 
 const emit = defineEmits<{
@@ -148,11 +150,15 @@ const emit = defineEmits<{
   "mock-stamped": [MockStampResult];
   "signature-locate": [fieldName: string, page: number];
   // Stream
+  "update:stream-sub-tab": [tab: string];
   "stream-retry": [];
   "stream-raw-request": [];
   "stream-raw-retry": [];
   "stream-select": [payload: StreamHighlight & { eventIndex: number }];
   "stream-hover": [payload: (StreamHighlight & { eventIndex: number }) | undefined];
+  "stream-retry-cos-root": [];
+  "stream-load-cos-node": [objNum: number, genNum: number, includeStream: boolean];
+  "open-cos-ref": [objRef: string];
   // Layers
   "layers-retry": [];
   "layers-select-revision": [revision: number | null];
@@ -169,9 +175,6 @@ const emit = defineEmits<{
   "update:diagnostics-sub-tab": [tab: string];
   "diagnostics-retry-preflight": [];
   "diagnostics-retry-resources": [];
-  "diagnostics-retry-cos-root": [];
-  "diagnostics-load-cos-node": [objNum: number, genNum: number, includeStream: boolean];
-  "diagnostics-open-cos-ref": [objRef: string];
   "diagnostics-locate-field": [fieldName: string];
 }>();
 
@@ -395,15 +398,10 @@ defineExpose({ focusField });
           value="stream"
           class="min-h-0 flex-1 flex-col p-4 data-[state=active]:flex max-[960px]:h-[max(26rem,70dvh)] max-[960px]:flex-none"
         >
-          <InfoNotice
-            v-if="dynamicXfa"
-            tone="info"
-            title="动态 XFA 页面"
-            description="页面由表单模板和数据生成，此视图仅适用于标准 PDF 页面内容流。"
-          />
           <StreamInspector
-            v-else
             :key="snapshot.key"
+            :sub-tab="streamSubTab"
+            :dynamic-xfa="dynamicXfa"
             :stream="currentStream"
             :loading="streamLoading"
             :error="streamError"
@@ -417,6 +415,7 @@ defineExpose({ focusField });
             :reveal-token="streamRevealToken"
             :keyword="streamKeyword"
             :active="tab === 'stream' && !textEditOpen"
+            @update:sub-tab="emit('update:stream-sub-tab', $event)"
             @update:keyword="emit('update:stream-keyword', $event)"
             @retry="emit('stream-retry')"
             @request-raw="emit('stream-raw-request')"
@@ -424,7 +423,22 @@ defineExpose({ focusField });
             @select="emit('stream-select', $event)"
             @hover="emit('stream-hover', $event)"
             @jump-page="emit('update:page', $event)"
-          />
+          >
+            <template #cos>
+              <CosTreeTab
+                :root="cosRoot"
+                :loading="cosRootLoading"
+                :error="cosRootError"
+                :nodes="cosNodes"
+                :loading-refs="cosLoadingRefs"
+                :errors="cosErrors"
+                :active-target="activeCosTarget"
+                @retry="emit('stream-retry-cos-root')"
+                @load-node="(n, g, s) => emit('stream-load-cos-node', n, g, s)"
+                @focus-ref="emit('open-cos-ref', $event)"
+              />
+            </template>
+          </StreamInspector>
         </TabsContent>
         <TabsContent v-if="snapshot.inspected" value="diagnostics" class="detail-panel-flex p-4">
           <DiagnosticsInspector
@@ -438,19 +452,10 @@ defineExpose({ focusField });
             :resources="resources"
             :resources-loading="resourcesLoading"
             :resources-error="resourcesError"
-            :cos-root="cosRoot"
-            :cos-root-loading="cosRootLoading"
-            :cos-root-error="cosRootError"
-            :cos-nodes="cosNodes"
-            :cos-loading-refs="cosLoadingRefs"
-            :cos-errors="cosErrors"
-            :active-cos-target="activeCosTarget"
             @update:sub-tab="emit('update:diagnostics-sub-tab', $event)"
             @retry-preflight="emit('diagnostics-retry-preflight')"
             @retry-resources="emit('diagnostics-retry-resources')"
-            @retry-cos-root="emit('diagnostics-retry-cos-root')"
-            @load-cos-node="(n, g, s) => emit('diagnostics-load-cos-node', n, g, s)"
-            @open-cos-ref="emit('diagnostics-open-cos-ref', $event)"
+            @open-cos-ref="emit('open-cos-ref', $event)"
             @locate-field="emit('diagnostics-locate-field', $event)"
             @jump-page="emit('update:page', $event)"
           />

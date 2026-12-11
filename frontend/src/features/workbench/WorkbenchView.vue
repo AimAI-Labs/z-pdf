@@ -64,6 +64,7 @@ const fieldErrors = ref(new Map<string, string>());
 const active = ref<string | null>(null);
 const page = ref(1);
 const tab = ref("fields");
+const streamSubTab = ref("events");
 const diagnosticsSubTab = ref("preflight");
 const base64Open = ref(false);
 const textEditOpen = ref(false);
@@ -184,6 +185,7 @@ const streamSync = useStreamSync({
   base64Open,
   textEditOpen,
   tab,
+  subTab: streamSubTab,
   dynamicXfa,
   page,
 });
@@ -192,11 +194,18 @@ const diagnostics = usePdfDiagnostics({
   currentSnapshot: displayedSnapshot,
   active: computed(() => tab.value === "diagnostics" && !base64Open.value && !textEditOpen.value),
   subTab: diagnosticsSubTab,
+  cosActive: computed(
+    () =>
+      tab.value === "stream" &&
+      streamSubTab.value === "cos" &&
+      !base64Open.value &&
+      !textEditOpen.value,
+  ),
 });
 
 function openCosRef(objRef: string) {
-  tab.value = "diagnostics";
-  diagnosticsSubTab.value = "cos";
+  tab.value = "stream";
+  streamSubTab.value = "cos";
   diagnostics.focusCosRef(objRef);
 }
 
@@ -280,7 +289,7 @@ const canPickPlacement = computed(
 const displayedPlacement = computed(() => {
   if (base64Open.value || textEditOpen.value || revisionPreview.value) return undefined;
   // 数据流定位时也保留章位框，便于与定位到的对象区域比对。
-  if (tab.value === "stream") return signaturePlacement.value;
+  if (tab.value === "stream" && streamSubTab.value !== "cos") return signaturePlacement.value;
   if (tab.value !== "signing") return undefined;
   return canPickPlacement.value ? signaturePlacement.value : undefined;
 });
@@ -628,6 +637,7 @@ watch(
   () => displayedSnapshot.value?.key,
   () => {
     active.value = null;
+    streamSubTab.value = "events";
     streamSync.resetStreamState();
     xfaWorkspace.resetXfaLocation();
   },
@@ -861,6 +871,7 @@ onBeforeUnmount(() => {
           :selected-template-node-path="xfaWorkspace.selectedTemplateNodePath.value"
           :locating-xfa-path="xfaWorkspace.locatingXfaPath.value"
           :located-xfa="xfaWorkspace.locatedXfa.value"
+          :stream-sub-tab="streamSubTab"
           :current-stream="streamSync.currentStream.value"
           :stream-loading="streamSync.streamLoading.value"
           :stream-error="streamSync.streamError.value"
@@ -894,12 +905,13 @@ onBeforeUnmount(() => {
           :cos-errors="diagnostics.cosErrors.value"
           :active-cos-target="diagnostics.activeCosTarget.value"
           @update:tab="tab = $event"
+          @update:stream-sub-tab="streamSubTab = $event"
           @update:diagnostics-sub-tab="diagnosticsSubTab = $event"
           @diagnostics-retry-preflight="diagnostics.retryPreflight"
           @diagnostics-retry-resources="diagnostics.retryResources"
-          @diagnostics-retry-cos-root="diagnostics.retryCosRoot"
-          @diagnostics-load-cos-node="diagnostics.loadCosNode"
-          @diagnostics-open-cos-ref="openCosRef"
+          @stream-retry-cos-root="diagnostics.retryCosRoot"
+          @stream-load-cos-node="diagnostics.loadCosNode"
+          @open-cos-ref="openCosRef"
           @diagnostics-locate-field="selectField"
           @update:page="page = $event"
           @update:busy="busy = $event"

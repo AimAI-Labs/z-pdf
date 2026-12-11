@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BarChart3, FileDown, LoaderCircle, Network, ShieldCheck, X } from "@lucide/vue";
+import { BarChart3, FileDown, LoaderCircle, ShieldCheck, X } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,15 +18,12 @@ import {
   inspectPdfPreflight,
   inspectPdfResources,
   verifyPdf,
-  type PdfCosNodeResult,
-  type PdfCosRootResult,
   type PdfLayersResult,
   type PdfPreflightResult,
   type PdfResourcesResult,
   type VerifyResult,
 } from "../api";
 import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
-import CosTreeTab from "./CosTreeTab.vue";
 import { buildDiagnosticHtml, buildDiagnosticMarkdown } from "./diagnosticReport";
 import PreflightTab from "./PreflightTab.vue";
 import ResourceProfilerTab from "./ResourceProfilerTab.vue";
@@ -41,21 +38,12 @@ const props = defineProps<{
   resources?: PdfResourcesResult;
   resourcesLoading: boolean;
   resourcesError: string;
-  cosRoot?: PdfCosRootResult;
-  cosRootLoading: boolean;
-  cosRootError: string;
-  cosNodes: ReadonlyMap<string, PdfCosNodeResult>;
-  cosLoadingRefs: ReadonlySet<string>;
-  cosErrors: ReadonlyMap<string, string>;
-  activeCosTarget: { objNum: number; genNum: number; token: number } | null;
 }>();
 
 const emit = defineEmits<{
   "update:sub-tab": [tab: string];
   "retry-preflight": [];
   "retry-resources": [];
-  "retry-cos-root": [];
-  "load-cos-node": [objNum: number, genNum: number, includeStream: boolean];
   "open-cos-ref": [objRef: string];
   "locate-field": [fieldName: string];
   "jump-page": [pageNumber: number];
@@ -173,10 +161,6 @@ async function exportDiagnosticReport() {
           <BarChart3 class="size-3.5" />
           资源与体积
         </TabsTrigger>
-        <TabsTrigger value="cos" class="gap-1 px-2 text-[12px]">
-          <Network class="size-3.5" />
-          COS 对象树
-        </TabsTrigger>
       </TabsList>
 
       <TabsContent
@@ -205,24 +189,6 @@ async function exportDiagnosticReport() {
           @retry="emit('retry-resources')"
           @open-cos-ref="emit('open-cos-ref', $event)"
           @jump-page="emit('jump-page', $event)"
-        />
-      </TabsContent>
-
-      <TabsContent
-        value="cos"
-        class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
-      >
-        <CosTreeTab
-          :root="cosRoot"
-          :loading="cosRootLoading"
-          :error="cosRootError"
-          :nodes="cosNodes"
-          :loading-refs="cosLoadingRefs"
-          :errors="cosErrors"
-          :active-target="activeCosTarget"
-          @retry="emit('retry-cos-root')"
-          @load-node="(n, g, s) => emit('load-cos-node', n, g, s)"
-          @focus-ref="emit('open-cos-ref', $event)"
         />
       </TabsContent>
     </Tabs>

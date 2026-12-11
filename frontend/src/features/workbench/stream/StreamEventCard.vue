@@ -553,7 +553,7 @@ function formatBBox(bbox: readonly number[]) {
                   <p
                     class="border-t border-foreground/[0.08] pt-1.5 text-[10px] text-muted-foreground"
                   >
-                    可在「诊断 → COS 对象树」或「分层 → 修订层文件流」查看完整未折叠内容。
+                    可在「数据流 → COS 对象树」或「分层 → 修订层文件流」查看完整未折叠内容。
                   </p>
                 </HoverCardContent>
               </HoverCard>

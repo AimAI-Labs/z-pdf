@@ -16,6 +16,7 @@ export interface UseStreamSyncOptions {
   base64Open: Ref<boolean>;
   textEditOpen: Ref<boolean>;
   tab: Ref<string>;
+  subTab: Ref<string>;
   dynamicXfa: Ref<boolean>;
   page: Ref<number>;
 }
@@ -66,6 +67,7 @@ export function useStreamSync(options: UseStreamSyncOptions) {
       !options.base64Open.value &&
       !options.textEditOpen.value &&
       options.tab.value === "stream" &&
+      options.subTab.value !== "cos" &&
       !options.dynamicXfa.value,
   );
 
