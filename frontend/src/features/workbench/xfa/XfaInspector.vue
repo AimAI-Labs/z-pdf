@@ -5,6 +5,8 @@ import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/format";
 import type { PdfXfaResult, XfaBindingChange, XfaEntry, XfaTemplateField } from "../api";
+import CopyCodePopover from "../components/CopyCodePopover.vue";
+import { buildXfaSnippets } from "../fields/codeGenTools";
 import XfaEntriesTab from "./XfaEntriesTab.vue";
 import XfaTemplateBindingsTab from "./XfaTemplateBindingsTab.vue";
 import XfaXmlViewerTab, { type XfaXmlSourceOption } from "./XfaXmlViewerTab.vue";
@@ -39,6 +41,7 @@ const mode = ref<"bindings" | "entries" | "xml">("entries");
 
 const templateFields = computed(() => props.xfa?.templateFields ?? []);
 const hasTemplateFields = computed(() => templateFields.value.length > 0);
+const xfaSnippets = computed(() => (props.xfa ? buildXfaSnippets(props.xfa, props.filename) : []));
 
 const sourceOptions = computed<XfaXmlSourceOption[]>(() => {
   const data = props.xfa;
@@ -160,6 +163,12 @@ watch(
           <Code2 class="size-3.5" />
           原始 XML ({{ sourceOptions.length }})
         </Button>
+        <CopyCodePopover
+          v-if="xfaSnippets.length > 0"
+          :items="xfaSnippets"
+          label="导出契约"
+          class="ml-auto"
+        />
       </div>
 
       <XfaTemplateBindingsTab

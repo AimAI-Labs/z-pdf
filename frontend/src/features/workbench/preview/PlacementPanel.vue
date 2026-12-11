@@ -1,19 +1,26 @@
 <script setup lang="ts">
 import { Crosshair, X } from "@lucide/vue";
-import { useTemplateRef } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { Button } from "@/components/ui/button";
 import type { SignaturePlacement } from "../api";
+import CopyCodePopover from "../components/CopyCodePopover.vue";
+import { buildPlacementSnippets } from "../fields/codeGenTools";
 
-defineProps<{
+const props = defineProps<{
   disabled: boolean;
   picking: boolean;
   firstCorner?: { pageNumber: number; coords: readonly [number, number] };
   placement?: SignaturePlacement;
   pagePlacement?: SignaturePlacement;
   pageNumber: number;
+  pageSize?: { width: number; height: number };
   hasActiveViewport: boolean;
   activePageReady: boolean;
 }>();
+
+const placementSnippets = computed(() =>
+  props.placement ? buildPlacementSnippets(props.placement, props.pageSize) : [],
+);
 
 const emit = defineEmits<{
   "toggle-picking": [];
@@ -103,6 +110,13 @@ defineExpose({ focusPickingButton, focusCoordinateInput });
         <X class="size-3.5" />
         清除章位
       </Button>
+      <CopyCodePopover
+        v-if="placement"
+        :items="placementSnippets"
+        label="复制坐标/代码"
+        side="top"
+        align="end"
+      />
     </div>
 
     <p v-if="picking" class="text-[11px] leading-relaxed text-primary" role="status">

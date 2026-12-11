@@ -155,6 +155,24 @@ const activePageReady = computed(() => activePageState.value?.ready === true);
 const pagePlacement = computed(() =>
   props.placement?.pageIndex === props.pageNumber - 1 ? props.placement : undefined,
 );
+const placementPageSize = computed(() => {
+  const targetPage = (props.placement?.pageIndex ?? props.pageNumber - 1) + 1;
+  const crop = pageGeometriesByPage.value.get(targetPage)?.cropBox;
+  if (crop && crop.length >= 4) {
+    return {
+      width: Math.abs((crop[2] ?? 0) - (crop[0] ?? 0)),
+      height: Math.abs((crop[3] ?? 0) - (crop[1] ?? 0)),
+    };
+  }
+  const viewBox = activeViewport.value?.viewBox;
+  if (viewBox && viewBox.length >= 4) {
+    return {
+      width: Math.abs((viewBox[2] ?? 0) - (viewBox[0] ?? 0)),
+      height: Math.abs((viewBox[3] ?? 0) - (viewBox[1] ?? 0)),
+    };
+  }
+  return undefined;
+});
 
 const {
   picking,
@@ -574,6 +592,7 @@ function handleScrubberCommit(step: number) {
             :placement="placement"
             :page-placement="pagePlacement"
             :page-number="pageNumber"
+            :page-size="placementPageSize"
             :has-active-viewport="Boolean(activeViewport)"
             :active-page-ready="activePageReady"
             @toggle-picking="togglePicking"

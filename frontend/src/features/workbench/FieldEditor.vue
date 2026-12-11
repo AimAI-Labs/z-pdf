@@ -24,7 +24,9 @@ import {
 } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { type Field, type FieldValue, type InspectResult, problemText } from "./api";
+import CopyCodePopover from "./components/CopyCodePopover.vue";
 import { formatFieldValueForDisplay, parseBulkFieldPaste } from "./fieldBulkTools";
+import { buildAcroFormSnippets } from "./fields/codeGenTools";
 import FieldStressTestDialog from "./fields/FieldStressTestDialog.vue";
 import { estimateFieldOverflows } from "./fields/fieldStressTools";
 
@@ -32,6 +34,7 @@ const EMPTY_OPTION = "__zpdf_empty__";
 
 const props = defineProps<{
   view: Pick<InspectResult, "editable" | "reason" | "fields" | "warnings">;
+  filename?: string;
   draft: ReadonlyMap<string, FieldValue>;
   active: string | null;
   errors: ReadonlyMap<string, string>;
@@ -61,6 +64,9 @@ const pasteText = ref("");
 const stressDialogOpen = ref(false);
 
 const overflowMap = computed(() => estimateFieldOverflows(props.view.fields, props.draft));
+const codeSnippets = computed(() =>
+  buildAcroFormSnippets(props.view.fields, props.draft, props.filename),
+);
 
 async function handleStressApply(
   entries: Array<{ fullName: string; value: FieldValue }>,
@@ -241,38 +247,47 @@ function handleSelectChange(fullName: string, raw: unknown) {
         </Transition>
       </div>
 
-      <div v-if="!readOnly && view.editable" class="flex flex-wrap items-center gap-1.5">
-        <Button type="button" variant="outline" size="xs" :disabled="busy" @click="openPasteModal">
-          <ClipboardPaste class="size-3" />
-          批量粘贴
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          :disabled="busy"
-          title="使用 JSON 边界数据压测回填并检测字段宽度溢出"
-          @click="stressDialogOpen = true"
-        >
-          <FlaskConical class="size-3" />
-          JSON 压测
-        </Button>
-        <Button
-          v-if="draft.size > 0"
-          type="button"
-          variant="ghost"
-          size="xs"
-          :disabled="busy"
-          title="撤销当前未应用的草稿改动"
-          @click="resetDraftValues"
-        >
-          <RotateCcw class="size-3" />
-          重置
-        </Button>
-        <Button type="submit" variant="default" size="xs" :disabled="!canSave">
-          <Save class="size-3" />
-          应用修改
-        </Button>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <CopyCodePopover v-if="view.fields.length > 0" :items="codeSnippets" label="导出代码" />
+        <template v-if="!readOnly && view.editable">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            :disabled="busy"
+            @click="openPasteModal"
+          >
+            <ClipboardPaste class="size-3" />
+            批量粘贴
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            :disabled="busy"
+            title="使用 JSON 边界数据压测回填并检测字段宽度溢出"
+            @click="stressDialogOpen = true"
+          >
+            <FlaskConical class="size-3" />
+            JSON 压测
+          </Button>
+          <Button
+            v-if="draft.size > 0"
+            type="button"
+            variant="ghost"
+            size="xs"
+            :disabled="busy"
+            title="撤销当前未应用的草稿改动"
+            @click="resetDraftValues"
+          >
+            <RotateCcw class="size-3" />
+            重置
+          </Button>
+          <Button type="submit" variant="default" size="xs" :disabled="!canSave">
+            <Save class="size-3" />
+            应用修改
+          </Button>
+        </template>
       </div>
     </div>
 

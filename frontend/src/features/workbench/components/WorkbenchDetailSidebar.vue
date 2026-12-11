@@ -299,6 +299,7 @@ defineExpose({ focusField });
             v-else
             ref="fieldEditor"
             :view="snapshot.inspected"
+            :filename="snapshot.filename"
             :draft="draft"
             :active="activeField"
             :errors="readOnly ? emptyErrors : fieldErrors"
