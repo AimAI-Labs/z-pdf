@@ -1,4 +1,4 @@
-import { computed, shallowRef, type Ref } from "vue";
+import { computed, shallowRef, watch, type Ref } from "vue";
 import { toast } from "@/components/ui/toast";
 import { triggerPdfDownload } from "@/lib/download";
 import {
@@ -14,6 +14,7 @@ import type { PdfSnapshot } from "./useWorkbenchSnapshot";
 
 export interface UsePdfLayersOptions {
   currentSnapshot: Ref<PdfSnapshot | undefined>;
+  panelActive: Ref<boolean>;
 }
 
 export function usePdfLayers(options: UsePdfLayersOptions) {
@@ -28,7 +29,6 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
     error: layersError,
     load: loadLayers,
     retry: retryLayers,
-    cancel: cancelLayersRequest,
     reset: resetLayersResource,
   } = useSnapshotResource<PdfLayersResult, PdfSnapshot>(
     options.currentSnapshot,
@@ -70,6 +70,16 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
   const ocgVisibility = computed(() =>
     selection.value ? revisionOcgVisibility.value : documentOcgVisibility.value,
   );
+
+  watch([options.panelActive, () => options.currentSnapshot.value?.key], ([active]) => {
+    const snapshot = options.currentSnapshot.value;
+    if (active && snapshot?.inspected) void loadLayers(snapshot);
+  });
+
+  watch([options.panelActive, () => revisionSnapshot.value?.inspected], ([active]) => {
+    const snapshot = revisionSnapshot.value;
+    if (active && snapshot?.inspected) void revisionLayers.load(snapshot);
+  });
 
   function resetLayersState(): void {
     selectRevision(null);
@@ -162,17 +172,15 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
     revisionInspectLoading: revisionInspection.loading,
     revisionInspectError: revisionInspection.error,
     retryRevisionInspect: revisionInspection.retry,
-    revisionLayers,
     handleRevisionPreviewLoaded,
     ocgLayers,
     ocgVisibility,
-    loadLayers,
+    ocgError: revisionLayers.error,
+    retryOcg: revisionLayers.retry,
     retryLayers,
-    cancelLayersRequest,
     resetLayersState,
     selectRevision,
     downloadRevision,
-    isOcgVisible,
     toggleOcgLayer,
     soloOcgLayer,
     resetOcgLayers,

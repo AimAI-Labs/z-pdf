@@ -34,7 +34,6 @@ import WorkbenchEmptyState from "./components/WorkbenchEmptyState.vue";
 import WorkbenchLoadingSkeleton from "./components/WorkbenchLoadingSkeleton.vue";
 import WorkbenchTopBar from "./components/WorkbenchTopBar.vue";
 import { useDiscardGuard } from "./composables/useDiscardGuard";
-import { usePdfLayers } from "./composables/usePdfLayers";
 import { useResizableSidebar } from "./composables/useResizableSidebar";
 import { useStreamSync } from "./composables/useStreamSync";
 import { useTextEditing } from "./edit/useTextEditing";
@@ -130,6 +129,10 @@ let askDiscardImpl: (
 
 const {
   currentSnapshot,
+  displayedSnapshot,
+  revisionPreview,
+  writeSnapshot,
+  pdfLayers,
   recentPdfs,
   canRestoreOriginal,
   busy,
@@ -140,13 +143,14 @@ const {
   closeCurrentPdf,
   loadLocalPreview,
   handlePreviewLoaded,
-  inspectCurrentSnapshot,
+  inspectDisplayedPdf,
   commitBinaryResult,
   restoreOriginal,
-  downloadCurrent,
+  downloadDisplayedPdf,
 } = useWorkbenchSnapshot({
   page,
   tab,
+  layersPanelActive: computed(() => tab.value === "layers" && !base64Open.value),
   cacheEnabled: computed(() => health.value?.features.cacheEnabled !== false),
   lifetimeSignal: lifetime.signal,
   onResetEditingState: () => resetEditingStateImpl(),
@@ -155,17 +159,14 @@ const {
 });
 
 const textEditing = useTextEditing();
-const pdfLayers = usePdfLayers({ currentSnapshot });
-const revisionPreview = computed(() => pdfLayers.revisionSnapshot.value !== undefined);
-const analysisSnapshot = computed(() => pdfLayers.revisionSnapshot.value ?? currentSnapshot.value);
-const inspected = computed(() => analysisSnapshot.value?.inspected);
-const dynamicXfa = computed(() => analysisSnapshot.value?.dynamicXfa === true);
+const inspected = computed(() => displayedSnapshot.value?.inspected);
+const dynamicXfa = computed(() => displayedSnapshot.value?.dynamicXfa === true);
 const isXfaDocument = computed(
   () => inspected.value?.format === "XFA" || inspected.value?.format === "HYBRID_XFA",
 );
 
 const streamSync = useStreamSync({
-  currentSnapshot: analysisSnapshot,
+  currentSnapshot: displayedSnapshot,
   base64Open,
   textEditOpen,
   tab,
@@ -174,7 +175,7 @@ const streamSync = useStreamSync({
 });
 
 const xfaWorkspace = useXfaWorkspace({
-  currentSnapshot: analysisSnapshot,
+  currentSnapshot: displayedSnapshot,
   readOnly: revisionPreview,
   inspected,
   dynamicXfa,
@@ -218,7 +219,6 @@ resetEditingStateImpl = () => {
   textEditOpen.value = false;
   textEditing.reset();
   streamSync.resetStreamState();
-  pdfLayers.resetLayersState();
   xfaWorkspace.resetXfaState();
 };
 
@@ -288,30 +288,9 @@ function handleCloseCurrentPdf() {
   closeCurrentPdf();
 }
 
-function inspectDisplayedPdf() {
-  if (revisionPreview.value) pdfLayers.retryRevisionInspect();
-  else void inspectCurrentSnapshot();
-}
-
-function downloadDisplayedPdf() {
-  const layer = pdfLayers.activeRevisionLayer.value;
-  if (layer) pdfLayers.downloadRevision(layer);
-  else downloadCurrent();
-}
-
 function selectRevision(revision: number | null) {
   if (busy.value || inspecting.value || textEditOpen.value) return;
   pdfLayers.selectRevision(revision);
-}
-
-function handleDisplayedPreviewLoaded(key: string, pageCount: number, dynamic: boolean) {
-  if (analysisSnapshot.value?.key !== key) return;
-  if (revisionPreview.value) {
-    pdfLayers.handleRevisionPreviewLoaded(key, pageCount, dynamic);
-    page.value = Math.min(page.value, Math.max(1, pageCount));
-  } else {
-    handlePreviewLoaded(key, pageCount, dynamic);
-  }
 }
 
 async function handleOpenCacheDir() {
@@ -353,8 +332,7 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
 });
 
 function recordChange(name: string, value: FieldValue) {
-  if (revisionPreview.value) return;
-  const field = inspected.value?.fields.find((current) => current.fullName === name);
+  const field = writeSnapshot.value?.inspected?.fields.find((current) => current.fullName === name);
   if (!field || field.readOnly) return;
   fieldErrors.value.delete(name);
   if (field.value === value) draft.value.delete(name);
@@ -362,7 +340,7 @@ function recordChange(name: string, value: FieldValue) {
 }
 
 async function selectField(name: string) {
-  const snapshot = analysisSnapshot.value;
+  const snapshot = displayedSnapshot.value;
   if (!snapshot?.inspected) return;
   if (textEditOpen.value && textEditing.dirty.value) return;
   if (textEditOpen.value) textEditOpen.value = false;
@@ -371,7 +349,7 @@ async function selectField(name: string) {
   tab.value = "fields";
   const index = snapshot.inspected.fields.findIndex((field) => field.fullName === name);
   await nextTick();
-  if (active.value !== name || index < 0 || analysisSnapshot.value?.key !== snapshot.key) return;
+  if (active.value !== name || index < 0 || displayedSnapshot.value?.key !== snapshot.key) return;
   detailSidebar.value?.focusField(index);
 }
 
@@ -381,20 +359,17 @@ function locateField(name: string, targetPage: number) {
 }
 
 function locateSignature(name: string, targetPage: number) {
-  const maxPage = Math.max(1, analysisSnapshot.value?.pageCount ?? inspected.value?.pageCount ?? 1);
+  const maxPage = Math.max(
+    1,
+    displayedSnapshot.value?.pageCount ?? inspected.value?.pageCount ?? 1,
+  );
   active.value = name;
   page.value = Math.min(Math.max(1, targetPage), maxPage);
 }
 
 async function applyEdits() {
-  const snapshot = currentSnapshot.value;
-  if (
-    revisionPreview.value ||
-    !snapshot?.inspected?.editable ||
-    !fieldDirty.value ||
-    busy.value ||
-    inspecting.value
-  ) {
+  const snapshot = writeSnapshot.value;
+  if (!snapshot?.inspected?.editable || !fieldDirty.value || busy.value || inspecting.value) {
     return;
   }
   if (draft.value.size > 100) {
@@ -433,7 +408,7 @@ async function applyEdits() {
 
 /** 提交文本改动：后端删除原文字并重绘新文字，返回的 PDF 走与字段编辑相同的快照链路。 */
 async function applyTextEdits() {
-  const snapshot = currentSnapshot.value;
+  const snapshot = writeSnapshot.value;
   if (!snapshot?.inspected || !textEditing.dirty.value || busy.value || inspecting.value) return;
   busy.value = true;
   try {
@@ -533,61 +508,35 @@ watch([textEditOpen, () => currentSnapshot.value?.key], ([open]) => {
 });
 
 watch(
-  () => analysisSnapshot.value?.key,
+  () => displayedSnapshot.value?.key,
   () => {
     active.value = null;
     streamSync.resetStreamState();
     xfaWorkspace.resetXfaLocation();
-    const pageCount = analysisSnapshot.value?.pageCount;
-    if (pageCount !== undefined) page.value = Math.min(page.value, Math.max(1, pageCount));
   },
 );
 
 watch(
-  [streamSync.streamSyncEnabled, () => inspected.value, () => analysisSnapshot.value?.key],
+  [streamSync.streamSyncEnabled, () => inspected.value, () => displayedSnapshot.value?.key],
   ([enabled]) => {
     if (!enabled) {
       if (dynamicXfa.value) streamSync.cancelStreamRequest();
       return;
     }
-    const snapshot = analysisSnapshot.value;
+    const snapshot = displayedSnapshot.value;
     if (snapshot?.inspected) {
       void streamSync.loadStream(snapshot);
     }
   },
 );
 
-watch([xfaWorkspace.xfaActive, () => analysisSnapshot.value?.key], ([enabled]) => {
+watch([xfaWorkspace.xfaActive, () => displayedSnapshot.value?.key], ([enabled]) => {
   if (!enabled) return;
-  const snapshot = analysisSnapshot.value;
+  const snapshot = displayedSnapshot.value;
   if (snapshot?.inspected) {
     void xfaWorkspace.loadXfa(snapshot);
   }
 });
-
-watch(
-  [() => tab.value === "layers" && !base64Open.value, () => currentSnapshot.value?.key],
-  ([enabled]) => {
-    if (!enabled) return;
-    const snapshot = currentSnapshot.value;
-    if (snapshot?.inspected) {
-      void pdfLayers.loadLayers(snapshot);
-    }
-  },
-);
-
-watch(
-  [
-    () => tab.value === "layers" && !base64Open.value,
-    () => pdfLayers.revisionSnapshot.value?.inspected,
-  ],
-  ([enabled, revisionInspection]) => {
-    const snapshot = pdfLayers.revisionSnapshot.value;
-    if (enabled && snapshot && revisionInspection) {
-      void pdfLayers.revisionLayers.load(snapshot);
-    }
-  },
-);
 
 function isEditableShortcutTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
@@ -664,7 +613,7 @@ onBeforeUnmount(() => {
     />
 
     <WorkbenchTopBar
-      :snapshot="analysisSnapshot"
+      :snapshot="displayedSnapshot"
       :current-sha256="currentSnapshot?.inspected?.sha256"
       :health="health"
       :base64-open="base64Open"
@@ -690,17 +639,17 @@ onBeforeUnmount(() => {
 
     <main class="workbench-main min-h-0 flex-1" :class="{ 'overflow-y-auto': !currentSnapshot }">
       <div
-        v-if="currentSnapshot && analysisSnapshot"
+        v-if="currentSnapshot && displayedSnapshot"
         class="reading-layout"
         :style="{ '--sidebar-width': `${sidebarWidth}px` }"
       >
         <PdfPreview
           ref="pdfPreview"
-          :snapshot-key="analysisSnapshot.key"
-          :bytes="analysisSnapshot.bytes"
-          :filename="analysisSnapshot.filename"
+          :snapshot-key="displayedSnapshot.key"
+          :bytes="displayedSnapshot.bytes"
+          :filename="displayedSnapshot.filename"
           :page-number="page"
-          :page-count="analysisSnapshot.pageCount"
+          :page-count="displayedSnapshot.pageCount"
           :pdf-format="inspected?.format"
           :version-info="inspected?.versionInfo"
           :inspected-result="inspected"
@@ -733,7 +682,7 @@ onBeforeUnmount(() => {
           :text-edit="textEditing"
           :active-revision-layer="pdfLayers.activeRevisionLayer.value"
           :ocg-visibility="pdfLayers.ocgVisibility.value"
-          @loaded="handleDisplayedPreviewLoaded"
+          @loaded="handlePreviewLoaded"
           @placement="signaturePlacement = $event"
           @page="page = $event"
           @field="selectField"
@@ -746,8 +695,9 @@ onBeforeUnmount(() => {
 
         <WorkbenchDetailSidebar
           ref="detailSidebar"
-          :snapshot="analysisSnapshot"
+          :snapshot="displayedSnapshot"
           :document-snapshot="currentSnapshot"
+          :read-only="revisionPreview"
           :revision-inspect-error="pdfLayers.revisionInspectError.value"
           :health="health"
           :tab="tab"
@@ -790,7 +740,7 @@ onBeforeUnmount(() => {
           :active-revision="pdfLayers.activeRevision.value"
           :ocg-visibility="pdfLayers.ocgVisibility.value"
           :ocg-layers="pdfLayers.ocgLayers.value"
-          :ocg-error="pdfLayers.revisionLayers.error.value"
+          :ocg-error="pdfLayers.ocgError.value"
           :text-editing="textEditing"
           @update:tab="tab = $event"
           @update:page="page = $event"
@@ -818,7 +768,7 @@ onBeforeUnmount(() => {
           @signature-locate="locateSignature"
           @stream-retry="streamSync.retryStream"
           @stream-raw-request="
-            analysisSnapshot?.inspected && streamSync.loadRawStream(analysisSnapshot)
+            displayedSnapshot?.inspected && streamSync.loadRawStream(displayedSnapshot)
           "
           @stream-raw-retry="streamSync.retryRawStream"
           @text-edit-apply="applyTextEdits"
@@ -832,7 +782,7 @@ onBeforeUnmount(() => {
           @layers-toggle-ocg="pdfLayers.toggleOcgLayer"
           @layers-solo-ocg="pdfLayers.soloOcgLayer"
           @layers-reset-ocg="pdfLayers.resetOcgLayers"
-          @layers-retry-ocg="pdfLayers.revisionLayers.retry"
+          @layers-retry-ocg="pdfLayers.retryOcg"
         />
       </div>
 
@@ -852,8 +802,8 @@ onBeforeUnmount(() => {
     <Base64Drawer
       ref="base64Drawer"
       :open="base64Open"
-      :filename="analysisSnapshot?.filename"
-      :bytes="analysisSnapshot?.bytes"
+      :filename="displayedSnapshot?.filename"
+      :bytes="displayedSnapshot?.bytes"
       :inspected="Boolean(inspected)"
       :busy="busy || inspecting || pdfLayers.revisionInspectLoading.value"
       :confirm-replace="askDiscard"

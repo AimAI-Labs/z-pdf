@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, shallowRef, type Ref } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
 import { toast } from "@/components/ui/toast";
 import { triggerPdfDownload } from "@/lib/download";
 import {
@@ -13,6 +13,7 @@ import {
   type InspectResult,
   type RecentPdf,
 } from "../api";
+import { usePdfLayers } from "./usePdfLayers";
 
 export type SnapshotKind =
   | "LOCAL_PREVIEW"
@@ -79,6 +80,7 @@ function forgetRecentPdf(sha256: string): void {
 export interface UseWorkbenchSnapshotOptions {
   page: Ref<number>;
   tab: Ref<string>;
+  layersPanelActive: Ref<boolean>;
   cacheEnabled?: Ref<boolean>;
   lifetimeSignal: AbortSignal;
   onResetEditingState: () => void;
@@ -91,6 +93,24 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
   const currentSnapshot = shallowRef<PdfSnapshot>();
   const busy = ref(false);
   const inspecting = ref(false);
+  const {
+    revisionSnapshot,
+    handleRevisionPreviewLoaded,
+    retryRevisionInspect,
+    resetLayersState,
+    ...pdfLayers
+  } = usePdfLayers({ currentSnapshot, panelActive: options.layersPanelActive });
+  const displayedSnapshot = computed(() => revisionSnapshot.value ?? currentSnapshot.value);
+  const revisionPreview = computed(() => displayedSnapshot.value?.kind === "REVISION");
+  const writeSnapshot = computed(() => (revisionPreview.value ? undefined : currentSnapshot.value));
+
+  watch(
+    () => displayedSnapshot.value?.key,
+    () => {
+      const pageCount = displayedSnapshot.value?.pageCount;
+      if (pageCount !== undefined) clampPage(pageCount);
+    },
+  );
 
   let snapshotSeq = 0;
   let inspectRequest: AbortController | undefined;
@@ -112,10 +132,19 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     inspectRequest = undefined;
   }
 
+  function clampPage(pageCount: number): void {
+    options.page.value = Math.min(options.page.value, Math.max(1, pageCount));
+  }
+
+  function resetEditingState(): void {
+    resetLayersState();
+    options.onResetEditingState();
+  }
+
   function showOriginal(snapshot: PdfSnapshot): void {
     originalSnapshot.value = snapshot;
     currentSnapshot.value = snapshot;
-    options.onResetEditingState();
+    resetEditingState();
     options.page.value = 1;
     options.tab.value = "fields";
   }
@@ -214,7 +243,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     options.askDiscard("放弃未应用的修改？", "关闭 PDF 后，当前字段草稿将被清空。", () => {
       originalSnapshot.value = undefined;
       currentSnapshot.value = undefined;
-      options.onResetEditingState();
+      resetEditingState();
       options.onCloseBase64();
       void loadRecentPdfs();
     });
@@ -284,16 +313,25 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       bytes: payload.bytes,
       kind: "LOCAL_PREVIEW",
     };
-    options.onResetEditingState();
+    resetEditingState();
     options.page.value = 1;
     options.tab.value = "fields";
   }
 
   function handlePreviewLoaded(snapshotKey: string, pageCount: number, dynamic: boolean): void {
-    const current = currentSnapshot.value;
-    if (!current || current.key !== snapshotKey) return;
-    currentSnapshot.value = { ...current, pageCount, dynamicXfa: dynamic };
-    options.page.value = Math.min(options.page.value, Math.max(1, pageCount));
+    const snapshot = displayedSnapshot.value;
+    if (!snapshot || snapshot.key !== snapshotKey) return;
+    if (snapshot.kind === "REVISION") {
+      handleRevisionPreviewLoaded(snapshotKey, pageCount, dynamic);
+    } else {
+      currentSnapshot.value = { ...snapshot, pageCount, dynamicXfa: dynamic };
+    }
+    clampPage(pageCount);
+  }
+
+  function inspectDisplayedPdf(): void {
+    if (revisionPreview.value) retryRevisionInspect();
+    else void inspectCurrentSnapshot();
   }
 
   async function inspectCurrentSnapshot(): Promise<void> {
@@ -334,7 +372,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       originalSnapshot.value = upgraded;
       currentSnapshot.value = upgraded;
       rememberParsedPdf(upgraded, result);
-      options.onResetEditingState();
+      resetEditingState();
       options.page.value = Math.min(options.page.value, Math.max(1, upgraded.pageCount ?? 0));
       options.tab.value = "fields";
       options.onCloseBase64();
@@ -377,7 +415,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     };
     currentSnapshot.value = nextSnapshot;
     rememberParsedPdf(nextSnapshot, reinspected);
-    options.onResetEditingState();
+    resetEditingState();
     return nextSnapshot;
   }
 
@@ -389,15 +427,15 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       "当前编辑或签章结果将被替换为本次打开的原件。",
       () => {
         currentSnapshot.value = original;
-        options.onResetEditingState();
+        resetEditingState();
         options.page.value = 1;
         toast.info("已恢复至最初打开的本地原件。");
       },
     );
   }
 
-  function downloadCurrent(): void {
-    const snapshot = currentSnapshot.value;
+  function downloadDisplayedPdf(): void {
+    const snapshot = displayedSnapshot.value;
     if (!snapshot) return;
     triggerPdfDownload(snapshot.bytes, snapshot.filename);
   }
@@ -406,6 +444,10 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
 
   return {
     currentSnapshot,
+    displayedSnapshot,
+    revisionPreview,
+    writeSnapshot,
+    pdfLayers,
     recentPdfs,
     canRestoreOriginal,
     busy,
@@ -416,9 +458,9 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     closeCurrentPdf,
     loadLocalPreview,
     handlePreviewLoaded,
-    inspectCurrentSnapshot,
+    inspectDisplayedPdf,
     commitBinaryResult,
     restoreOriginal,
-    downloadCurrent,
+    downloadDisplayedPdf,
   };
 }

@@ -46,6 +46,7 @@ import XfaInspector from "../xfa/XfaInspector.vue";
 const props = defineProps<{
   snapshot: PdfSnapshot;
   documentSnapshot: PdfSnapshot;
+  readOnly: boolean;
   revisionInspectError: string;
   health?: Health;
   tab: string;
@@ -146,7 +147,6 @@ const emit = defineEmits<{
 }>();
 
 const fieldEditor = useTemplateRef<InstanceType<typeof FieldEditor>>("fieldEditor");
-const revisionPreview = computed(() => props.snapshot.kind === "REVISION");
 const emptyBindings = new Map<string, XfaBindingChange>();
 const emptyErrors = new Map<string, string>();
 
@@ -283,7 +283,7 @@ defineExpose({ focusField });
             :can-edit-template="canEditXfaTemplate"
             :edit-disabled-reason="xfaEditDisabledReason"
             :busy="busy || inspecting"
-            :binding-draft="revisionPreview ? emptyBindings : xfaBindingDraft"
+            :binding-draft="readOnly ? emptyBindings : xfaBindingDraft"
             :selected-template-node-path="selectedTemplateNodePath"
             :locating-path="locatingXfaPath"
             :located-field="locatedXfa"
@@ -301,9 +301,9 @@ defineExpose({ focusField });
             :view="snapshot.inspected"
             :draft="draft"
             :active="activeField"
-            :errors="revisionPreview ? emptyErrors : fieldErrors"
+            :errors="readOnly ? emptyErrors : fieldErrors"
             :busy="busy || inspecting"
-            :read-only="revisionPreview"
+            :read-only="readOnly"
             @change="(name, value) => emit('field-change', name, value)"
             @locate="(name, targetPage) => emit('field-locate', name, targetPage)"
             @save="emit('field-save')"
@@ -318,11 +318,11 @@ defineExpose({ focusField });
             :inspected="snapshot.inspected"
             :signed-by-workbench="snapshot.kind === 'SIGNED'"
             :mock-stamped-by-workbench="snapshot.kind === 'MOCK_STAMPED'"
-            :enabled="!revisionPreview && health?.features.signingEnabled === true"
-            :write-enabled="!revisionPreview && health?.features.writeEnabled === true"
+            :enabled="!readOnly && health?.features.signingEnabled === true"
+            :write-enabled="!readOnly && health?.features.writeEnabled === true"
             :can-mock-stamp="canMockStamp"
             :blocked="busy || inspecting"
-            :unsaved="!revisionPreview && dirty"
+            :unsaved="!readOnly && dirty"
             :placement="signaturePlacement"
             @submitting="emit('update:busy', $event)"
             @signed="emit('signed', $event)"
