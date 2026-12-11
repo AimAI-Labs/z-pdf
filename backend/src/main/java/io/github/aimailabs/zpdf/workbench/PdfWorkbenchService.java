@@ -16,6 +16,7 @@ import io.github.aimailabs.zpdf.error.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
 import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfCosExplorer;
+import io.github.aimailabs.zpdf.pdf.PdfDocumentTransformService;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfFullRawStreamExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
@@ -52,6 +53,7 @@ public class PdfWorkbenchService {
     private final PdfResourceProfiler resourceProfiler;
     private final PdfCosExplorer cosExplorer;
     private final PdfPreflightService preflightService;
+    private final PdfDocumentTransformService transformService;
     private final PdfXfaExtractor xfaExtractor;
     private final PdfXfaTemplateEditor xfaTemplateEditor;
     private final PdfTextEditor textEditor;
@@ -63,8 +65,9 @@ public class PdfWorkbenchService {
             PdfSignatureLocator signatureLocator, PdfFields fields, PdfContentStreamExtractor streamExtractor,
             PdfFullRawStreamExtractor fullRawStreamExtractor, PdfLayerAnalyzer layerAnalyzer,
             PdfResourceProfiler resourceProfiler, PdfCosExplorer cosExplorer, PdfPreflightService preflightService,
-            PdfXfaExtractor xfaExtractor, PdfXfaTemplateEditor xfaTemplateEditor, PdfTextEditor textEditor,
-            SigningService signing, MockStampService mockStamp, WorkbenchProperties properties) {
+            PdfDocumentTransformService transformService, PdfXfaExtractor xfaExtractor,
+            PdfXfaTemplateEditor xfaTemplateEditor, PdfTextEditor textEditor, SigningService signing,
+            MockStampService mockStamp, WorkbenchProperties properties) {
         this.workspace = workspace;
         this.cacheStore = cacheStore;
         this.inspection = inspection;
@@ -76,6 +79,7 @@ public class PdfWorkbenchService {
         this.resourceProfiler = resourceProfiler;
         this.cosExplorer = cosExplorer;
         this.preflightService = preflightService;
+        this.transformService = transformService;
         this.xfaExtractor = xfaExtractor;
         this.xfaTemplateEditor = xfaTemplateEditor;
         this.textEditor = textEditor;
@@ -490,6 +494,37 @@ public class PdfWorkbenchService {
                     traceId, result.size(), resultMeta.pageCount(), changes == null ? 0 : changes.size(),
                     lease.fromCache(), resultCached, elapsedMs(started));
             consumer.accept(new BinaryResult(suffixedName(input.filename(), "template"), result.sha256(),
+                    result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path()),
+                    Map.of(), resultCached, lease.fromCache()));
+        }
+    }
+
+    public void transform(
+            PdfInput input,
+            PdfDocumentTransformService.TransformOptions options,
+            UUID traceId,
+            PdfConsumer consumer) throws IOException {
+        requireWrites();
+        long started = System.nanoTime();
+        try (var lease = acquireSource(input); var targetTemp = workspace.allocate()) {
+            var source = lease.captured();
+            var metadata = inspection.inspect(source.path());
+            lease.cacheIfUploaded(cacheStore);
+            try (OutputStream out = targetTemp.open()) {
+                transformService.transform(source.path(), metadata, out, options);
+            }
+            var result = targetTemp.captured();
+            var resultMeta = inspection.inspect(result.path());
+            if (resultMeta.pageCount() != metadata.pageCount()) {
+                throw PdfInspection.invalid();
+            }
+            boolean resultCached = cacheStore.put(result);
+            String suffix = options != null && options.flattenForm() ? "flattened" : "sanitized";
+            log.info("pdf_op action=TRANSFORM result=SUCCEEDED traceId={} bytes={} pages={} flatten={} "
+                    + "cacheHit={} cached={} durationMs={}",
+                    traceId, result.size(), resultMeta.pageCount(), options != null && options.flattenForm(),
+                    lease.fromCache(), resultCached, elapsedMs(started));
+            consumer.accept(new BinaryResult(suffixedName(input.filename(), suffix), result.sha256(),
                     result.size(), resultMeta.pageCount(), null, () -> Files.newInputStream(result.path()),
                     Map.of(), resultCached, lease.fromCache()));
         }

@@ -12,6 +12,7 @@ import type {
   PdfRawStreamResult,
   PdfResourcesResult,
   PdfStreamResult,
+  PdfTransformOptions,
   PdfXfaResult,
   RecentPdf,
   RecentPdfList,
@@ -454,6 +455,33 @@ export async function inspectPdfPreflight(
     signal,
   });
   return readJsonResult<PdfPreflightResult>(response);
+}
+
+export async function transformPdf(
+  bytes: Uint8Array,
+  filename: string,
+  options: PdfTransformOptions,
+  signal?: AbortSignal,
+  cacheKey?: string,
+): Promise<BinaryPdfResult> {
+  const response = await requestWithPdf(
+    "/pdf/transform",
+    bytes,
+    filename,
+    cacheKey,
+    (form) => {
+      form.append(
+        "options",
+        new Blob([JSON.stringify(options)], { type: "application/json" }),
+        "options.json",
+      );
+    },
+    {
+      headers: { Accept: "application/pdf, application/problem+json" },
+      signal,
+    },
+  );
+  return readBinaryResult(response, filename);
 }
 
 export async function openCacheDir(signal?: AbortSignal): Promise<{ opened: boolean }> {

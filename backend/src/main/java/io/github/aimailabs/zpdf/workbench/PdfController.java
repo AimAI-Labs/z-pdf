@@ -11,6 +11,7 @@ import io.github.aimailabs.zpdf.api.ApiRequest;
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.error.ApiProblem;
 import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
+import io.github.aimailabs.zpdf.pdf.PdfDocumentTransformService;
 import io.github.aimailabs.zpdf.pdf.PdfFields;
 import io.github.aimailabs.zpdf.pdf.PdfTextEditor;
 import io.github.aimailabs.zpdf.pdf.PdfXfaTemplateEditor;
@@ -255,6 +256,22 @@ public class PdfController {
         }
         withResolvedInput(file, cacheKey, filename, input -> {
             service.edit(input, payload.changes(), ApiRequest.traceId(request),
+                    result -> writePdfResponse(result, response));
+            return null;
+        });
+    }
+
+    @PostMapping(value = "/transform", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public void transform(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "cacheKey", required = false) String cacheKey,
+            @RequestParam(value = "filename", required = false) String filename,
+            HttpServletRequest request,
+            HttpServletResponse response) throws IOException, ServletException {
+        PdfDocumentTransformService.TransformOptions options = readJsonPart(
+                request, "options", PdfDocumentTransformService.TransformOptions.class, true);
+        withResolvedInput(file, cacheKey, filename, input -> {
+            service.transform(input, options, ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
             return null;
         });

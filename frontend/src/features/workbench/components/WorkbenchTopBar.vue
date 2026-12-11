@@ -9,6 +9,7 @@ import {
   PenLine,
   RotateCcw,
   Upload,
+  Wand2,
   X,
 } from "@lucide/vue";
 import { RouterLink } from "vue-router";
@@ -39,6 +40,7 @@ defineProps<{
 const emit = defineEmits<{
   "toggle-base64": [];
   "toggle-text-edit": [];
+  "open-transform": [];
   "open-cache-dir": [];
   "pick-file": [];
   inspect: [];
@@ -134,6 +136,18 @@ const emit = defineEmits<{
         @click="emit('toggle-text-edit')"
       >
         <PenLine aria-hidden="true" />
+      </Button>
+      <Button
+        v-if="snapshot.inspected && health?.features.writeEnabled"
+        type="button"
+        variant="outline"
+        size="icon"
+        :disabled="busy || inspecting"
+        aria-label="展平与清洗"
+        title="AcroForm 展平（Flatten）与文档清洗净化（Sanitize）"
+        @click="emit('open-transform')"
+      >
+        <Wand2 aria-hidden="true" />
       </Button>
       <RecentPdfQuickOpen
         v-if="recentPdfs.length > 0"

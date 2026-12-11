@@ -582,12 +582,23 @@ public class PdfInspection {
     }
 
     public void edit(Path path, OutputStream output, Consumer<PdfDocument> action) throws IOException {
+        writeDocument(path, output, true, action);
+    }
+
+    public void rewrite(Path path, OutputStream output, Consumer<PdfDocument> action) throws IOException {
+        writeDocument(path, output, false, action);
+    }
+
+    private void writeDocument(Path path, OutputStream output, boolean appendMode, Consumer<PdfDocument> action)
+            throws IOException {
         acquire();
         long started = System.nanoTime();
         long deadline = started + parseTimeNanos;
         try (PdfReader reader = reader(path)) {
             var writer = new PdfWriter(output);
-            try (PdfDocument document = new PdfDocument(reader, writer, new StampingProperties().useAppendMode())) {
+            try (PdfDocument document = appendMode
+                    ? new PdfDocument(reader, writer, new StampingProperties().useAppendMode())
+                    : new PdfDocument(reader, writer)) {
                 checkDocument(reader, document, deadline);
                 action.accept(document);
                 if (reader.hasFixedXref()) {

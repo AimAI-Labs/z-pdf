@@ -23,12 +23,15 @@ import {
   errorText,
   openCacheDir,
   RequestError,
+  transformPdf,
   type BinaryPdfResult,
   type FieldValue,
   type Health,
   type MockStampResult,
+  type PdfTransformOptions,
   type SignaturePlacement,
 } from "./api";
+import DocumentTransformDialog from "./components/DocumentTransformDialog.vue";
 import WorkbenchDetailSidebar from "./components/WorkbenchDetailSidebar.vue";
 import WorkbenchEmptyState from "./components/WorkbenchEmptyState.vue";
 import WorkbenchLoadingSkeleton from "./components/WorkbenchLoadingSkeleton.vue";
@@ -59,6 +62,7 @@ const tab = ref("fields");
 const diagnosticsSubTab = ref("preflight");
 const base64Open = ref(false);
 const textEditOpen = ref(false);
+const transformDialogOpen = ref(false);
 const recentOpen = ref(false);
 const signaturePlacement = shallowRef<SignaturePlacement>();
 const lifetime = new AbortController();
@@ -231,6 +235,7 @@ resetEditingStateImpl = () => {
   signaturePlacement.value = undefined;
   active.value = null;
   textEditOpen.value = false;
+  transformDialogOpen.value = false;
   textEditing.reset();
   streamSync.resetStreamState();
   diagnostics.resetDiagnosticsState();
@@ -452,6 +457,34 @@ async function applyTextEdits() {
   }
 }
 
+async function handleTransformSubmit(options: PdfTransformOptions) {
+  const snapshot = writeSnapshot.value;
+  if (!snapshot?.inspected || busy.value || inspecting.value) return;
+  busy.value = true;
+  try {
+    const transformed = await transformPdf(
+      snapshot.bytes,
+      snapshot.filename,
+      options,
+      lifetime.signal,
+      snapshot.cacheKey,
+    );
+    if (lifetime.signal.aborted) return;
+    const updated = await commitBinaryResult(transformed, "EDITED");
+    if (updated) {
+      transformDialogOpen.value = false;
+      const actionLabel = options.flattenForm ? "展平与重写" : "清洗净化";
+      toast.success(`已完成文档${actionLabel}，新 PDF 已载入工作台。`);
+    }
+  } catch (failure) {
+    if (!lifetime.signal.aborted) {
+      toast.error(errorText(failure));
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function handleSigned(result: BinaryPdfResult) {
   busy.value = true;
   try {
@@ -643,6 +676,11 @@ onBeforeUnmount(() => {
       :recent-shortcut-label="recentShortcutLabel"
       @toggle-base64="setBase64Open(!base64Open)"
       @toggle-text-edit="toggleTextEdit"
+      @open-transform="
+        askDiscard('放弃未应用的修改？', '执行文档展平或清洗后，当前未应用的草稿将被清空。', () => {
+          transformDialogOpen = true;
+        })
+      "
       @open-cache-dir="handleOpenCacheDir"
       @pick-file="triggerFilePick"
       @inspect="inspectDisplayedPdf"
@@ -859,6 +897,13 @@ onBeforeUnmount(() => {
       :state="confirmation"
       @resolve="closeDialog"
       @close-auto-focus="handleConfirmCloseAutoFocus"
+    />
+
+    <DocumentTransformDialog
+      v-model:open="transformDialogOpen"
+      :inspected="inspected"
+      :busy="busy || inspecting"
+      @submit="handleTransformSubmit"
     />
   </div>
 </template>

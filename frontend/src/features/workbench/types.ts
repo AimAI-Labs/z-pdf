@@ -696,3 +696,14 @@ export interface PdfPreflightResult {
   items: PreflightCheckItem[];
   cacheHit?: boolean;
 }
+
+export interface PdfTransformOptions {
+  flattenForm: boolean;
+  flattenFieldNames?: string[];
+  stripInfo: boolean;
+  stripXmp: boolean;
+  stripJavaScriptAndActions: boolean;
+  stripAnnotations: boolean;
+  flattenRevisions: boolean;
+  allowInvalidateSignature: boolean;
+}
