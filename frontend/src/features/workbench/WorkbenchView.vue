@@ -801,8 +801,6 @@ onBeforeUnmount(() => {
             xfaWorkspace.xfaActive.value ? xfaWorkspace.locatedXfa.value?.field : undefined
           "
           :text-edit="textEditing"
-          :revisions="pdfLayers.currentLayers.value?.revisions"
-          :show-revision-scrubber="tab === 'layers' || Boolean(pdfLayers.activeRevisionLayer.value)"
           :active-revision-layer="pdfLayers.activeRevisionLayer.value"
           :ocg-visibility="pdfLayers.ocgVisibility.value"
           :page-surgery-enabled="
@@ -820,7 +818,6 @@ onBeforeUnmount(() => {
           @stream-hover="streamSync.handleHoverStreamEvent"
           @stream-select="streamSync.handlePreviewSelectStreamEvent"
           @xfa-select="xfaWorkspace.handleCanvasXfaSelect"
-          @select-revision="selectRevision"
           @exit-revision-preview="selectRevision(null)"
           @download-revision="pdfLayers.downloadRevision($event)"
           @xray-need-stream="

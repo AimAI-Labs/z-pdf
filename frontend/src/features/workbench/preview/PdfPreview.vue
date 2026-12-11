@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronLeft, ChevronRight, Download, Layers, RotateCcw } from "@lucide/vue";
-import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from "reka-ui";
+import { ChevronDown, Download, Layers, RotateCcw } from "@lucide/vue";
 import {
   computed,
   nextTick,
@@ -78,8 +77,6 @@ const props = defineProps<{
   streamFlashToken?: number;
   xfaTarget?: XfaPageField & { token: number };
   textEdit: TextEditing;
-  revisions?: readonly PdfRevisionLayer[];
-  showRevisionScrubber?: boolean;
   activeRevisionLayer?: PdfRevisionLayer;
   ocgVisibility?: ReadonlyMap<string, boolean>;
   pageSurgeryEnabled?: boolean;
@@ -94,7 +91,6 @@ const emit = defineEmits<{
   "stream-hover": [(StreamHighlight & { eventIndex: number }) | undefined];
   "stream-select": [StreamHighlight & { eventIndex: number }];
   "xfa-select": [payload: { pageNumber: number; elementId: string; name: string; somPath: string }];
-  "select-revision": [revision: number | null];
   "exit-revision-preview": [];
   "download-revision": [layer: PdfRevisionLayer];
   "xray-need-stream": [];
@@ -434,27 +430,6 @@ function toggleGuides() {
   showGuides.value = !showGuides.value;
   if (!showGuides.value) pinGuidesEnabled.value = false;
 }
-
-const scrubberRevisions = computed(() => props.revisions ?? []);
-const scrubberIndex = computed(() => {
-  const list = scrubberRevisions.value;
-  if (list.length === 0) return 1;
-  if (!props.activeRevisionLayer) return list.length;
-  const idx = list.findIndex((item) => item.revision === props.activeRevisionLayer?.revision);
-  return idx >= 0 ? idx + 1 : list.length;
-});
-const scrubberPreviewLayer = computed(
-  () => props.activeRevisionLayer ?? scrubberRevisions.value[scrubberIndex.value - 1],
-);
-
-function handleScrubberCommit(step: number) {
-  const list = scrubberRevisions.value;
-  if (list.length === 0) return;
-  const clamped = Math.min(Math.max(1, Math.round(step)), list.length);
-  const target = list[clamped - 1];
-  if (!target?.extractable) return;
-  emit("select-revision", target.revision);
-}
 </script>
 
 <template>
@@ -496,69 +471,23 @@ function handleScrubberCommit(step: number) {
     />
 
     <div
-      v-if="activeRevisionLayer || (showRevisionScrubber && scrubberRevisions.length > 1)"
+      v-if="activeRevisionLayer"
       class="apple-frosted flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.06] px-4 py-2 text-[12px]"
       role="status"
     >
       <div class="flex min-w-0 flex-wrap items-center gap-2">
         <Layers class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-        <span v-if="activeRevisionLayer" class="font-semibold tracking-[-0.01em] text-foreground">
-          正在预览修订层 #{{ activeRevisionLayer.revision }}/{{ scrubberRevisions.length || "?" }} ·
-          {{ activeRevisionLayer.label }}
+        <span class="font-semibold tracking-[-0.01em] text-foreground">
+          正在预览修订层 #{{ activeRevisionLayer.revision }} · {{ activeRevisionLayer.label }}
         </span>
-        <span v-else class="font-semibold tracking-[-0.01em] text-foreground">
-          修订时间轴（完整文档 · 共 {{ scrubberRevisions.length }} 层）
-        </span>
-        <span v-if="scrubberPreviewLayer" class="text-muted-foreground tabular-nums">
-          +{{ formatBytes(scrubberPreviewLayer.deltaBytes) }} · 累计
-          {{ formatBytes(scrubberPreviewLayer.cumulativeBytes) }} ·
-          {{ scrubberPreviewLayer.pageCount }} 页
+        <span class="text-muted-foreground tabular-nums">
+          +{{ formatBytes(activeRevisionLayer.deltaBytes) }} · 累计
+          {{ formatBytes(activeRevisionLayer.cumulativeBytes) }} ·
+          {{ activeRevisionLayer.pageCount }} 页
         </span>
       </div>
 
-      <div
-        v-if="scrubberRevisions.length > 1"
-        class="flex min-w-[180px] max-w-[260px] flex-1 items-center gap-1.5"
-      >
-        <button
-          type="button"
-          aria-label="上一修订层"
-          :disabled="scrubberIndex <= 1"
-          class="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-card text-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40"
-          @click="handleScrubberCommit(scrubberIndex - 1)"
-        >
-          <ChevronLeft class="size-3.5" />
-        </button>
-        <SliderRoot
-          :model-value="[scrubberIndex]"
-          :min="1"
-          :max="scrubberRevisions.length"
-          :step="1"
-          class="relative flex h-6 flex-1 touch-none items-center select-none"
-          @value-commit="$event?.[0] !== undefined && handleScrubberCommit($event[0])"
-        >
-          <SliderTrack
-            class="relative h-1.5 w-full overflow-hidden rounded-full bg-foreground/[0.1]"
-          >
-            <SliderRange class="absolute h-full rounded-full bg-primary" />
-          </SliderTrack>
-          <SliderThumb
-            aria-label="画布修订层时间轴滑块"
-            class="block size-3.5 rounded-full border-[2.5px] border-primary bg-card transition-transform duration-150 active:scale-110 motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          />
-        </SliderRoot>
-        <button
-          type="button"
-          aria-label="下一修订层"
-          :disabled="scrubberIndex >= scrubberRevisions.length"
-          class="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-card text-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40"
-          @click="handleScrubberCommit(scrubberIndex + 1)"
-        >
-          <ChevronRight class="size-3.5" />
-        </button>
-      </div>
-
-      <div v-if="activeRevisionLayer" class="flex shrink-0 items-center gap-1.5">
+      <div class="flex shrink-0 items-center gap-1.5">
         <Button
           type="button"
           variant="outline"

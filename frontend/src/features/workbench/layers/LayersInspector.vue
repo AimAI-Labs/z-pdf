@@ -10,16 +10,6 @@ import {
   RefreshCw,
   RotateCcw,
 } from "@lucide/vue";
-import {
-  SliderRange,
-  SliderRoot,
-  SliderThumb,
-  SliderTrack,
-  TabsContent,
-  TabsList,
-  TabsRoot,
-  TabsTrigger,
-} from "reka-ui";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
@@ -52,10 +42,13 @@ const emit = defineEmits<{
   "retry-ocg": [];
 }>();
 
-const revisionSection = useTemplateRef<HTMLElement>("revisionSection");
+const timelineTrack = useTemplateRef<HTMLElement>("timelineTrack");
 const selectedRevision = ref<number | null>(null);
 const objectsExpanded = ref(false);
 const selectedObjectKind = ref<string | null>(null);
+const isDragging = ref(false);
+const dragRawPos = ref<number | null>(null);
+const dragPointerId = ref<number | null>(null);
 
 watch(
   () => props.layers?.sha256,
@@ -86,10 +79,6 @@ const selectedLayer = computed(() => {
   const revisions = props.layers?.revisions ?? [];
   return revisions.find((item) => item.revision === selectedRevision.value) ?? revisions[0] ?? null;
 });
-
-const selectedRevisionValue = computed(() =>
-  selectedLayer.value ? String(selectedLayer.value.revision) : "",
-);
 
 const groupedChangedObjects = computed(() =>
   selectedLayer.value ? groupRevisionObjects(selectedLayer.value.changedObjects) : [],
@@ -125,19 +114,54 @@ function toggleObjectsExpanded() {
   }
 }
 
-function handleSelectTab(value: unknown) {
-  const next = Number(value);
-  if (Number.isFinite(next)) {
-    selectedRevision.value = next;
-  }
-}
-
 const timelineIndex = computed(() => {
   const revisions = props.layers?.revisions ?? [];
   const current = selectedLayer.value?.revision ?? 1;
   const idx = revisions.findIndex((item) => item.revision === current);
   return idx >= 0 ? idx + 1 : 1;
 });
+
+const maxTimelineIndex = computed(() => Math.max(0, (props.layers?.revisions.length ?? 1) - 1));
+const activeTimelinePos = computed(() => Math.max(0, timelineIndex.value - 1));
+
+function applyMagneticCurve(rawPos: number, maxIdx: number): number {
+  if (maxIdx <= 0) return 0;
+  const clamped = Math.min(Math.max(0, rawPos), maxIdx);
+  const base = Math.floor(clamped);
+  const t = clamped - base;
+  const eased = t < 0.5 ? 4 * t * t * t : 1 - 4 * (1 - t) * (1 - t) * (1 - t);
+  return base + eased;
+}
+
+const visualPos = computed(() =>
+  isDragging.value && dragRawPos.value !== null
+    ? applyMagneticCurve(dragRawPos.value, maxTimelineIndex.value)
+    : activeTimelinePos.value,
+);
+
+const visualPercent = computed(() =>
+  maxTimelineIndex.value <= 0 ? 0 : (visualPos.value / maxTimelineIndex.value) * 100,
+);
+
+function nodePercent(idx: number): number {
+  if (maxTimelineIndex.value <= 0) return 0;
+  return (idx / maxTimelineIndex.value) * 100;
+}
+
+function showNodeLabel(idx: number): boolean {
+  const total = props.layers?.revisions.length ?? 0;
+  if (total <= 8) return true;
+  return idx === 0 || idx === total - 1 || idx === activeTimelinePos.value;
+}
+
+function pointerPositionToRaw(clientX: number): number {
+  const el = timelineTrack.value;
+  if (!el || maxTimelineIndex.value <= 0) return 0;
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0) return 0;
+  const ratio = Math.min(Math.max(0, (clientX - rect.left) / rect.width), 1);
+  return ratio * maxTimelineIndex.value;
+}
 
 function selectLayerByTimelineStep(step: number, commitPreview: boolean) {
   const revisions = props.layers?.revisions ?? [];
@@ -155,34 +179,68 @@ function stepTimeline(delta: number) {
   selectLayerByTimelineStep(timelineIndex.value + delta, true);
 }
 
+function onTrackPointerDown(event: PointerEvent) {
+  if (props.busy || maxTimelineIndex.value <= 0 || event.button !== 0) return;
+  const el = timelineTrack.value;
+  if (!el) return;
+  event.preventDefault();
+  el.focus();
+  el.setPointerCapture(event.pointerId);
+  isDragging.value = true;
+  dragPointerId.value = event.pointerId;
+  const raw = pointerPositionToRaw(event.clientX);
+  dragRawPos.value = raw;
+  selectLayerByTimelineStep(Math.round(raw) + 1, false);
+}
+
+function onTrackPointerMove(event: PointerEvent) {
+  if (!isDragging.value || dragPointerId.value !== event.pointerId) return;
+  const raw = pointerPositionToRaw(event.clientX);
+  dragRawPos.value = raw;
+  selectLayerByTimelineStep(Math.round(raw) + 1, false);
+}
+
+function finishTrackDrag(event: PointerEvent, commit: boolean) {
+  if (!isDragging.value || dragPointerId.value !== event.pointerId) return;
+  const el = timelineTrack.value;
+  if (el?.hasPointerCapture(event.pointerId)) {
+    el.releasePointerCapture(event.pointerId);
+  }
+  const nearestStep = Math.round(dragRawPos.value ?? activeTimelinePos.value) + 1;
+  isDragging.value = false;
+  dragRawPos.value = null;
+  dragPointerId.value = null;
+  selectLayerByTimelineStep(nearestStep, commit);
+}
+
+function onTrackKeyDown(event: KeyboardEvent) {
+  if (props.busy || !props.layers?.revisions.length) return;
+  const total = props.layers.revisions.length;
+  if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+    event.preventDefault();
+    stepTimeline(-1);
+  } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+    event.preventDefault();
+    stepTimeline(1);
+  } else if (event.key === "Home") {
+    event.preventDefault();
+    selectLayerByTimelineStep(1, true);
+  } else if (event.key === "End") {
+    event.preventDefault();
+    selectLayerByTimelineStep(total, true);
+  }
+}
+
 function deltaSharePercent(layer: PdfRevisionLayer): number {
   const total = props.layers?.totalBytes ?? 0;
   if (total <= 0) return 0;
   return Math.max(2, Math.min(100, Math.round((layer.deltaBytes / total) * 100)));
 }
 
-watch(
-  selectedRevision,
-  (rev) => {
-    objectsExpanded.value = false;
-    selectedObjectKind.value = null;
-    if (rev === null) return;
-    const target = revisionSection.value?.querySelector<HTMLElement>(
-      `[data-revision-tab="${rev}"]`,
-    );
-    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  },
-  { flush: "post" },
-);
-
-function handleStripWheel(event: WheelEvent) {
-  const el = event.currentTarget;
-  if (!(el instanceof HTMLElement)) return;
-  if (el.scrollWidth <= el.clientWidth) return;
-  if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-  el.scrollLeft += event.deltaY;
-  event.preventDefault();
-}
+watch(selectedRevision, () => {
+  objectsExpanded.value = false;
+  selectedObjectKind.value = null;
+});
 
 const KIND_BADGE_TONE: Record<RevisionLayerKind, "ok" | "warn" | undefined> = {
   ORIGINAL: undefined,
@@ -248,11 +306,7 @@ function formatDateTime(value: string | null) {
       v-else-if="layers"
       class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
     >
-      <section
-        ref="revisionSection"
-        class="flex min-w-0 flex-[1_0_auto] flex-col gap-2"
-        aria-label="增量修订层"
-      >
+      <section class="flex min-w-0 flex-[1_0_auto] flex-col gap-2" aria-label="增量修订层">
         <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
           <h3
             class="text-[12px] font-semibold tracking-[-0.01em] text-foreground"
@@ -273,15 +327,10 @@ function formatDateTime(value: string | null) {
           </Button>
         </div>
 
-        <TabsRoot
-          v-if="selectedLayer"
-          :model-value="selectedRevisionValue"
-          class="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
-          @update:model-value="handleSelectTab"
-        >
+        <div v-if="selectedLayer" class="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
           <div
             v-if="layers.revisions.length > 1"
-            class="grid gap-1.5 rounded-[11px] border border-foreground/[0.08] bg-card/85 p-3"
+            class="grid gap-2 rounded-[11px] border border-foreground/[0.08] bg-card/85 p-3"
             aria-label="修订层时间轴滑块"
           >
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -298,7 +347,7 @@ function formatDateTime(value: string | null) {
               </span>
             </div>
 
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-2">
               <button
                 type="button"
                 aria-label="上一修订层"
@@ -310,31 +359,64 @@ function formatDateTime(value: string | null) {
                 <ChevronLeft class="size-3.5" />
               </button>
 
-              <SliderRoot
-                :model-value="[timelineIndex]"
-                :min="1"
-                :max="layers.revisions.length"
-                :step="1"
-                :disabled="busy"
-                class="relative flex h-6 flex-1 touch-none items-center select-none"
-                @update:model-value="
-                  $event?.[0] !== undefined && selectLayerByTimelineStep($event[0], false)
-                "
-                @value-commit="
-                  $event?.[0] !== undefined && selectLayerByTimelineStep($event[0], true)
-                "
-              >
-                <SliderTrack
-                  class="relative h-1.5 w-full overflow-hidden rounded-full bg-foreground/[0.1]"
-                >
-                  <SliderRange class="absolute h-full rounded-full bg-primary" />
-                </SliderTrack>
-                <SliderThumb
+              <div class="min-w-0 flex-1 px-1.5">
+                <div
+                  ref="timelineTrack"
+                  role="slider"
+                  tabindex="0"
                   aria-label="拖动切换修订层预览"
+                  :aria-valuemin="1"
+                  :aria-valuemax="layers.revisions.length"
+                  :aria-valuenow="timelineIndex"
                   :aria-valuetext="`第 ${selectedLayer.revision} 层：${selectedLayer.label}，增量 ${formatBytes(selectedLayer.deltaBytes)}`"
-                  class="block size-3.5 rounded-full border-[2.5px] border-primary bg-card transition-transform duration-150 active:scale-110 motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                />
-              </SliderRoot>
+                  :aria-disabled="busy"
+                  class="relative flex h-6 w-full cursor-pointer touch-none items-center select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  @pointerdown="onTrackPointerDown"
+                  @pointermove="onTrackPointerMove"
+                  @pointerup="finishTrackDrag($event, true)"
+                  @pointercancel="finishTrackDrag($event, false)"
+                  @keydown="onTrackKeyDown"
+                >
+                  <div
+                    class="relative h-1.5 w-full overflow-hidden rounded-full bg-foreground/[0.1]"
+                  >
+                    <div
+                      class="h-full rounded-full bg-primary"
+                      :class="
+                        isDragging
+                          ? ''
+                          : 'transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'
+                      "
+                      :style="{ width: `${visualPercent}%` }"
+                    />
+                  </div>
+
+                  <span
+                    v-for="(layer, idx) in layers.revisions"
+                    :key="`snap-${layer.revision}`"
+                    aria-hidden="true"
+                    class="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform duration-200 motion-reduce:transition-none"
+                    :class="[
+                      KIND_DOT_CLASS[layer.kind],
+                      selectedLayer.revision === layer.revision || activeRevision === layer.revision
+                        ? 'size-2 scale-110 ring-2 ring-card'
+                        : 'size-1.5 opacity-60',
+                    ]"
+                    :style="{ left: `${nodePercent(idx)}%` }"
+                  />
+
+                  <span
+                    aria-hidden="true"
+                    class="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.5px] border-primary bg-card"
+                    :class="
+                      isDragging
+                        ? 'scale-110 ring-4 ring-primary/15 transition-transform duration-150 ease-out motion-reduce:transition-none'
+                        : 'transition-[left,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'
+                    "
+                    :style="{ left: `${visualPercent}%` }"
+                  />
+                </div>
+              </div>
 
               <button
                 type="button"
@@ -345,6 +427,26 @@ function formatDateTime(value: string | null) {
                 @click="stepTimeline(1)"
               >
                 <ChevronRight class="size-3.5" />
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-1 px-7">
+              <button
+                v-for="(layer, idx) in layers.revisions"
+                :key="`tick-${layer.revision}`"
+                type="button"
+                :disabled="busy"
+                :title="`Rev ${layer.revision} (${layer.label})：+${formatBytes(layer.deltaBytes)}`"
+                class="inline-flex h-4 min-w-0 items-center justify-center rounded px-1 font-mono text-[10px] tabular-nums transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.94] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
+                :class="
+                  selectedLayer.revision === layer.revision
+                    ? 'bg-primary/10 font-semibold text-primary'
+                    : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
+                "
+                @click="selectLayerByTimelineStep(idx + 1, true)"
+              >
+                <template v-if="showNodeLabel(idx)">R{{ layer.revision }}</template>
+                <span v-else class="size-1 rounded-full bg-current opacity-50" aria-hidden="true" />
               </button>
             </div>
 
@@ -371,46 +473,8 @@ function formatDateTime(value: string | null) {
             </div>
           </div>
 
-          <TabsList
-            aria-label="增量修订层列表"
-            class="flex shrink-0 snap-x snap-proximity items-stretch gap-1.5 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin]"
-            @wheel="handleStripWheel"
-          >
-            <TabsTrigger
-              v-for="layer in layers.revisions"
-              :key="layer.revision"
-              :value="String(layer.revision)"
-              :data-revision-tab="layer.revision"
-              :title="`第 ${layer.revision}/${layers.revisionCount} 层 · ${layer.label} · 本层 +${formatBytes(layer.deltaBytes)} / 总计 ${formatBytes(layers.totalBytes)}`"
-              class="relative flex shrink-0 snap-start flex-col items-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring data-[state=inactive]:border-foreground/[0.08] data-[state=inactive]:bg-background data-[state=inactive]:text-muted-foreground data-[state=inactive]:hover:border-foreground/20 data-[state=inactive]:hover:text-foreground data-[state=active]:border-primary/50 data-[state=active]:bg-primary/[0.06] data-[state=active]:text-foreground after:pointer-events-none after:absolute after:inset-x-2 after:bottom-0 after:border-b-2 after:border-transparent data-[state=active]:after:border-primary"
-            >
-              <div class="flex w-full items-center justify-between gap-2">
-                <span class="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold">
-                  <span
-                    class="size-1.5 shrink-0 rounded-full"
-                    :class="KIND_DOT_CLASS[layer.kind]"
-                    aria-hidden="true"
-                  />
-                  {{ layer.revision }}/{{ layers.revisionCount }}
-                </span>
-                <Eye
-                  v-if="activeRevision === layer.revision"
-                  class="size-3 shrink-0 text-primary"
-                  aria-label="当前拆分预览中"
-                />
-              </div>
-              <span class="whitespace-nowrap text-[11px] font-medium leading-tight">
-                {{ layer.label }}
-              </span>
-              <span class="font-mono text-[10px] tabular-nums leading-tight text-muted-foreground">
-                +{{ formatBytes(layer.deltaBytes) }}
-              </span>
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent
-            :value="selectedRevisionValue"
-            class="flex min-h-0 min-w-0 flex-1 flex-col gap-2 rounded-md border p-3 text-[12px] outline-none transition-colors"
+          <div
+            class="flex min-h-0 min-w-0 flex-1 flex-col gap-2 rounded-[11px] border p-3 text-[12px] outline-none transition-colors"
             :class="
               activeRevision === selectedLayer.revision
                 ? 'border-primary/50 bg-primary/[0.05]'
@@ -487,7 +551,7 @@ function formatDateTime(value: string | null) {
                 :key="`${sig.fieldName}-${sIdx}`"
                 class="flex flex-wrap items-center justify-between gap-1 rounded-sm border border-emerald-600/20 bg-emerald-50/70 px-2 py-1 text-[11px] text-emerald-900 dark:border-emerald-400/25 dark:bg-emerald-500/10 dark:text-emerald-200"
               >
-                <span class="font-medium break-all">
+                <span class="font-semibold break-all">
                   {{ sig.signerName || sig.fieldName }}
                 </span>
                 <span class="font-mono text-[10px] tabular-nums">
@@ -503,7 +567,7 @@ function formatDateTime(value: string | null) {
               class="grid shrink-0 gap-1.5 border-t border-foreground/[0.07] pt-2"
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-[11px] font-medium text-foreground">
+                <span class="text-[11px] font-semibold text-foreground">
                   本层新增/覆盖对象
                   <span class="font-normal tabular-nums text-muted-foreground">
                     <template
@@ -517,7 +581,7 @@ function formatDateTime(value: string | null) {
                 </span>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                  class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
                   :aria-expanded="objectsExpanded"
                   @click="toggleObjectsExpanded"
                 >
@@ -550,7 +614,7 @@ function formatDateTime(value: string | null) {
                   ]"
                   @click="toggleObjectGroupChip(group.kind)"
                 >
-                  <span class="font-medium">{{ group.label }}</span>
+                  <span class="font-semibold">{{ group.label }}</span>
                   <span class="font-mono text-[10px] tabular-nums opacity-80"
                     >×{{ group.count }}</span
                   >
@@ -568,7 +632,7 @@ function formatDateTime(value: string | null) {
                   >
                     <div class="flex flex-wrap items-center justify-between gap-1.5">
                       <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="font-medium text-foreground">{{ group.label }}</span>
+                        <span class="font-semibold text-foreground">{{ group.label }}</span>
                         <span
                           class="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
                         >
@@ -602,8 +666,8 @@ function formatDateTime(value: string | null) {
               :revisions="layers.revisions"
               :selected-layer="selectedLayer"
             />
-          </TabsContent>
-        </TabsRoot>
+          </div>
+        </div>
       </section>
 
       <div v-if="ocgError" class="space-y-2 text-[12px] text-destructive" role="alert">
@@ -648,7 +712,7 @@ function formatDateTime(value: string | null) {
                 :disabled="ocg.locked"
                 @change="emit('toggle-ocg', ocg)"
               />
-              <span class="truncate font-medium text-foreground">{{ ocg.name }}</span>
+              <span class="truncate font-semibold text-foreground">{{ ocg.name }}</span>
               <span class="font-mono text-[10px] text-muted-foreground">{{ ocg.id }}</span>
               <span v-if="ocg.locked" class="text-[10px] text-amber-700 dark:text-amber-300">
                 已锁定
