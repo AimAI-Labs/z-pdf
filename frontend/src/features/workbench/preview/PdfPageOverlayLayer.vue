@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, useTemplateRef, watch } from "vue";
 import type { Viewport } from "@/lib/pdfjs";
-import type { SignaturePlacement } from "../api";
+import type { PageGeometry, SignaturePlacement, SignatureRegionInfo, StreamEvent } from "../api";
 import { formatSignatureRegion } from "../signatureRegion";
 import { clientPointToPdf, rectangleStyle, streamEventTone, type PageMarker } from "./pdfCoords";
 import { PREVIEW_OVERLAY_KEY } from "./previewContext";
@@ -12,6 +12,10 @@ const props = defineProps<{
   pageReady: boolean;
   renderError: string;
   markers: readonly PageMarker[];
+  xrayMarkers?: readonly PageMarker[];
+  pageGeometry?: PageGeometry;
+  streamEvents?: readonly StreamEvent[];
+  signatureRegions?: readonly SignatureRegionInfo[];
   placement?: SignaturePlacement;
   paper: HTMLElement | null;
 }>();
@@ -85,6 +89,120 @@ const streamHoverBox = computed(() => {
     kind: hover.kind,
     style: rectangleStyle(view, hover.rect, 2),
   };
+});
+
+function sameRect(
+  a: readonly number[] | null | undefined,
+  b: readonly number[] | null | undefined,
+) {
+  if (!a || !b || a.length < 4 || b.length < 4) return false;
+  return (
+    Math.abs((a[0] ?? 0) - (b[0] ?? 0)) < 0.05 &&
+    Math.abs((a[1] ?? 0) - (b[1] ?? 0)) < 0.05 &&
+    Math.abs((a[2] ?? 0) - (b[2] ?? 0)) < 0.05 &&
+    Math.abs((a[3] ?? 0) - (b[3] ?? 0)) < 0.05
+  );
+}
+
+const xrayBoxes = computed(() => {
+  const view = props.viewport;
+  const geo = props.pageGeometry;
+  if (!view || !geo || !overlay.xray.value.boxes) return [];
+  const candidates: Array<{
+    key: string;
+    label: string;
+    rect: readonly number[];
+    cls: string;
+    labelSlot: number;
+  }> = [];
+
+  const pushBox = (key: string, label: string, rect: readonly number[] | null, cls: string) => {
+    if (!rect || rect.length < 4) return;
+    const w = Math.round(Math.abs((rect[2] ?? 0) - (rect[0] ?? 0)));
+    const h = Math.round(Math.abs((rect[3] ?? 0) - (rect[1] ?? 0)));
+    const existing = candidates.find((item) => sameRect(item.rect, rect));
+    if (existing) {
+      existing.label = `${existing.label} / ${key}`;
+      return;
+    }
+    candidates.push({
+      key,
+      label: `${label} (${w}×${h}pt)`,
+      rect,
+      cls,
+      labelSlot: candidates.length,
+    });
+  };
+
+  pushBox("MediaBox", "MediaBox", geo.mediaBox, "xray-box-media");
+  pushBox("CropBox", "CropBox", geo.cropBox, "xray-box-crop");
+  pushBox("TrimBox", "TrimBox", geo.trimBox, "xray-box-trim");
+  pushBox("BleedBox", "BleedBox", geo.bleedBox, "xray-box-bleed");
+  pushBox("ArtBox", "ArtBox", geo.artBox, "xray-box-art");
+
+  return candidates.map((item) => ({
+    ...item,
+    style: rectangleStyle(view, item.rect, 2),
+  }));
+});
+
+const xrayFields = computed(() => {
+  const view = props.viewport;
+  if (!view || !overlay.xray.value.fields) return [];
+  const source = props.xrayMarkers?.length ? props.xrayMarkers : props.markers;
+  return source.map((marker, index) => ({
+    key: `${marker.name}-${index}`,
+    name: marker.name,
+    kind: marker.kind,
+    style: rectangleStyle(view, marker.rect, 2),
+  }));
+});
+
+const xrayTextRuns = computed(() => {
+  const view = props.viewport;
+  if (!view || !overlay.xray.value.textRuns || !props.streamEvents?.length) return [];
+  const items: Array<{ key: number; style: ReturnType<typeof rectangleStyle> }> = [];
+  for (const event of props.streamEvents) {
+    if (event.type !== "TEXT" || !event.rect || event.rect.length < 4) continue;
+    items.push({
+      key: event.index,
+      style: rectangleStyle(view, event.rect, 1),
+    });
+  }
+  return items;
+});
+
+const xrayHotspots = computed(() => {
+  const view = props.viewport;
+  if (!view || !overlay.xray.value.hotspots) return [];
+  const items: Array<{
+    key: string;
+    kind: "signature" | "annot";
+    label: string;
+    style: ReturnType<typeof rectangleStyle>;
+  }> = [];
+
+  for (const [idx, region] of (props.signatureRegions ?? []).entries()) {
+    if (!region.rect || region.rect.length < 4) continue;
+    items.push({
+      key: `sig-${idx}`,
+      kind: "signature",
+      label: `签章域 · ${Math.round(region.width)}×${Math.round(region.height)}pt`,
+      style: rectangleStyle(view, region.rect, 4),
+    });
+  }
+
+  for (const event of props.streamEvents ?? []) {
+    if ((event.type !== "ANNOTATION" && event.type !== "WIDGET") || !event.rect) continue;
+    const tag = event.subtype ?? event.type;
+    items.push({
+      key: `evt-${event.index}`,
+      kind: "annot",
+      label: event.name ? `${tag}: ${event.name}` : tag,
+      style: rectangleStyle(view, event.rect, 2),
+    });
+  }
+  return items;
 });
 
 function cancelFlashAnimation() {
@@ -209,6 +327,45 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
     ></button>
   </div>
   <template v-if="pageReady && !renderError">
+    <div v-if="xrayBoxes.length" class="xray-layer" aria-hidden="true">
+      <span
+        v-for="box in xrayBoxes"
+        :key="box.key"
+        class="xray-box"
+        :class="box.cls"
+        :style="box.style"
+      >
+        <span class="xray-tag" :style="{ top: `${2 + box.labelSlot * 16}px` }">
+          {{ box.label }}
+        </span>
+      </span>
+    </div>
+    <div v-if="xrayTextRuns.length" class="xray-layer" aria-hidden="true">
+      <span
+        v-for="run in xrayTextRuns"
+        :key="run.key"
+        class="xray-text-run"
+        :style="run.style"
+      ></span>
+    </div>
+    <div v-if="xrayFields.length" class="xray-layer" aria-hidden="true">
+      <span v-for="field in xrayFields" :key="field.key" class="xray-field" :style="field.style">
+        <span class="xray-field-label">
+          {{ field.name }}
+        </span>
+      </span>
+    </div>
+    <div v-if="xrayHotspots.length" class="xray-layer" aria-hidden="true">
+      <span
+        v-for="spot in xrayHotspots"
+        :key="spot.key"
+        class="xray-hotspot"
+        :class="spot.kind === 'signature' ? 'xray-hotspot-sig' : 'xray-hotspot-annot'"
+        :style="spot.style"
+      >
+        <span class="xray-hotspot-label">{{ spot.label }}</span>
+      </span>
+    </div>
     <span
       v-if="streamHoverBox"
       class="stream-hover"
@@ -378,5 +535,92 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
   border-radius: 0;
   background: transparent;
   cursor: crosshair;
+}
+.xray-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.xray-box,
+.xray-text-run,
+.xray-field,
+.xray-hotspot {
+  position: absolute;
+  pointer-events: none;
+}
+.xray-box-media {
+  border: 1.5px dashed #7c3aed;
+}
+.xray-box-crop {
+  border: 1.5px solid #0284c7;
+}
+.xray-box-trim {
+  border: 1.5px solid #16a34a;
+}
+.xray-box-bleed {
+  border: 1.5px dashed #ea580c;
+}
+.xray-box-art {
+  border: 1.5px dotted #0891b2;
+}
+.xray-tag {
+  position: absolute;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1.25;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgb(15 23 42 / 82%);
+  color: #f8fafc;
+  white-space: nowrap;
+}
+.xray-text-run {
+  border: 1px solid rgb(217 119 6 / 75%);
+  background: rgb(245 158 11 / 8%);
+}
+.xray-field {
+  border: 1.5px solid rgb(37 99 235 / 85%);
+  background: rgb(37 99 235 / 8%);
+}
+.xray-field-label {
+  position: absolute;
+  left: 0;
+  top: -15px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1.35;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgb(37 99 235 / 90%);
+  color: #ffffff;
+}
+.xray-hotspot-sig {
+  border: 2px solid rgb(225 29 72 / 85%);
+  background: rgb(225 29 72 / 12%);
+}
+.xray-hotspot-annot {
+  border: 1.5px dashed rgb(147 51 234 / 85%);
+  background: rgb(147 51 234 / 10%);
+}
+.xray-hotspot-label {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  max-width: calc(100% - 4px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1.25;
+  background: rgb(136 19 55 / 88%);
+  color: #ffffff;
 }
 </style>

@@ -1,8 +1,9 @@
 import type { Viewport } from "@/lib/pdfjs";
-import type { StreamHighlight } from "../api";
+import type { Field, StreamHighlight } from "../api";
 
 export interface PageMarker {
   name: string;
+  kind?: Field["kind"];
   pageIndex?: number;
   rect: readonly number[];
 }

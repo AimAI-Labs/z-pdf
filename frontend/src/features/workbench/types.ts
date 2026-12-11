@@ -371,6 +371,23 @@ export interface PdfVersionInfo {
   objectCount?: number;
 }
 
+export interface PageGeometry {
+  pageNumber: number;
+  rotation: number;
+  mediaBox: readonly number[] | null;
+  cropBox: readonly number[] | null;
+  trimBox: readonly number[] | null;
+  bleedBox: readonly number[] | null;
+  artBox: readonly number[] | null;
+}
+
+export interface XRayOptions {
+  boxes: boolean;
+  fields: boolean;
+  textRuns: boolean;
+  hotspots: boolean;
+}
+
 export interface InspectResult {
   name: string;
   sha256: string;
@@ -386,6 +403,7 @@ export interface InspectResult {
   cached?: boolean;
   cacheHit?: boolean;
   versionInfo?: PdfVersionInfo | null;
+  pages?: PageGeometry[];
   capabilities: {
     canEdit: boolean;
     canSign: boolean;

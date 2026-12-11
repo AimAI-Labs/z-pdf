@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
 import com.itextpdf.io.source.GetBufferedRandomAccessSource;
 import com.itextpdf.io.source.RandomAccessSourceFactory;
 import com.itextpdf.kernel.exceptions.BadPasswordException;
+import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.MemoryLimitsAwareHandler;
 import com.itextpdf.kernel.pdf.PdfArray;
 import com.itextpdf.kernel.pdf.PdfDictionary;
@@ -29,6 +30,7 @@ import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfDocumentInfo;
 import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfObject;
+import com.itextpdf.kernel.pdf.PdfPage;
 import com.itextpdf.kernel.pdf.PdfReader;
 import com.itextpdf.kernel.pdf.PdfStream;
 import com.itextpdf.kernel.pdf.PdfString;
@@ -129,9 +131,32 @@ public class PdfInspection {
         }
     }
 
-    public record Metadata(int pageCount, Format format, boolean hasSignature, VersionInfo versionInfo) {
+    public record PageGeometry(
+            int pageNumber,
+            int rotation,
+            double[] mediaBox,
+            double[] cropBox,
+            double[] trimBox,
+            double[] bleedBox,
+            double[] artBox) {
+    }
+
+    public record Metadata(
+            int pageCount,
+            Format format,
+            boolean hasSignature,
+            VersionInfo versionInfo,
+            List<PageGeometry> pages) {
+        public Metadata {
+            pages = pages == null ? List.of() : List.copyOf(pages);
+        }
+
         public Metadata(int pageCount, Format format, boolean hasSignature) {
-            this(pageCount, format, hasSignature, null);
+            this(pageCount, format, hasSignature, null, List.of());
+        }
+
+        public Metadata(int pageCount, Format format, boolean hasSignature, VersionInfo versionInfo) {
+            this(pageCount, format, hasSignature, versionInfo, List.of());
         }
     }
 
@@ -178,8 +203,54 @@ public class PdfInspection {
                 format = fields == null || fields.isEmpty() ? Format.PLAIN : Format.ACROFORM;
             }
             VersionInfo versionInfo = extractVersionInfo(document, catalog, form, headerProbe);
-            return new Metadata(document.getNumberOfPages(), format, signed, versionInfo);
+            List<PageGeometry> pages = extractPageGeometries(document);
+            return new Metadata(document.getNumberOfPages(), format, signed, versionInfo, pages);
         });
+    }
+
+    private static List<PageGeometry> extractPageGeometries(PdfDocument document) {
+        int count = document.getNumberOfPages();
+        List<PageGeometry> pages = new ArrayList<>(count);
+        for (int index = 1; index <= count; index++) {
+            PdfPage page = document.getPage(index);
+            PdfDictionary dict = page.getPdfObject();
+            double[] mediaBox = toBoxArray(page.getMediaBox());
+            double[] cropBox = toBoxArray(page.getCropBox());
+            double[] trimBox = dict != null && dict.containsKey(PdfName.TrimBox)
+                    ? toBoxArray(page.getTrimBox())
+                    : null;
+            double[] bleedBox = dict != null && dict.containsKey(PdfName.BleedBox)
+                    ? toBoxArray(page.getBleedBox())
+                    : null;
+            double[] artBox = dict != null && dict.containsKey(PdfName.ArtBox)
+                    ? toBoxArray(page.getArtBox())
+                    : null;
+            pages.add(new PageGeometry(
+                    index,
+                    page.getRotation(),
+                    mediaBox,
+                    cropBox,
+                    trimBox,
+                    bleedBox,
+                    artBox));
+        }
+        return List.copyOf(pages);
+    }
+
+    private static double[] toBoxArray(Rectangle rect) {
+        if (rect == null) {
+            return null;
+        }
+        return new double[] {
+                roundPt(rect.getLeft()),
+                roundPt(rect.getBottom()),
+                roundPt(rect.getRight()),
+                roundPt(rect.getTop())
+        };
+    }
+
+    private static double roundPt(double value) {
+        return Math.round(value * 100.0) / 100.0;
     }
 
     private record HeaderProbe(String headerVersion, boolean linearized) {

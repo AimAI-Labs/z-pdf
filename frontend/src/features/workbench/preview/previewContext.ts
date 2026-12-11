@@ -1,6 +1,6 @@
 import type { ComputedRef, InjectionKey, Ref } from "vue";
 import type { Viewport } from "@/lib/pdfjs";
-import type { StreamHighlight } from "../api";
+import type { StreamHighlight, XRayOptions } from "../api";
 import type { TextEditing } from "../edit/useTextEditing";
 import type { XfaPageField } from "../xfaLocate";
 
@@ -18,6 +18,7 @@ export interface PreviewOverlayContext {
   firstCorner: Ref<{ pageNumber: number; coords: readonly [number, number] } | undefined>;
   showGuides: Ref<boolean>;
   pinGuidesEnabled: Ref<boolean>;
+  xray: Ref<XRayOptions>;
   ocgVisibility: ComputedRef<ReadonlyMap<string, boolean> | undefined>;
   onSelectField: (name: string) => void;
   onStreamHover: (event: (StreamHighlight & { eventIndex: number }) | undefined) => void;

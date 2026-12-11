@@ -11,6 +11,7 @@ import {
   toRef,
   triggerRef,
   useTemplateRef,
+  watch,
 } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
@@ -18,13 +19,16 @@ import { formatBytes } from "@/lib/format";
 import type { Viewport } from "@/lib/pdfjs";
 import type {
   InspectResult,
+  PageGeometry,
   PdfFormat,
   PdfRevisionLayer,
   PdfVersionInfo,
   SignaturePlacement,
+  SignatureRegionInfo,
   StreamEvent,
   StreamHighlight,
   StreamPage,
+  XRayOptions,
 } from "../api";
 import type { TextEditing } from "../edit/useTextEditing";
 import type { XfaPageField } from "../xfaLocate";
@@ -66,6 +70,7 @@ const props = defineProps<{
   streamHighlight?: StreamHighlight & { key?: string };
   streamHover?: StreamHighlight & { key?: string };
   streamPages?: readonly StreamPage[];
+  streamLoading?: boolean;
   streamSyncEnabled?: boolean;
   streamScrollToken?: number;
   streamFlashToken?: number;
@@ -85,6 +90,7 @@ const emit = defineEmits<{
   "xfa-select": [payload: { pageNumber: number; elementId: string; name: string; somPath: string }];
   "exit-revision-preview": [];
   "download-revision": [layer: PdfRevisionLayer];
+  "xray-need-stream": [];
 }>();
 
 const scrollArea = useTemplateRef<HTMLElement>("scrollArea");
@@ -96,6 +102,12 @@ const dockHeight = ref(40);
 
 const showGuides = ref(true);
 const pinGuidesEnabled = ref(false);
+const xray = ref<XRayOptions>({
+  boxes: false,
+  fields: false,
+  textRuns: false,
+  hotspots: false,
+});
 const infoDialogOpen = ref(false);
 const thumbnailsOpen = ref(
   typeof window === "undefined" ? true : window.matchMedia("(min-width: 961px)").matches,
@@ -209,6 +221,7 @@ provide(PREVIEW_OVERLAY_KEY, {
   firstCorner,
   showGuides,
   pinGuidesEnabled,
+  xray,
   ocgVisibility: computed(() => props.ocgVisibility),
   onSelectField: (name) => emit("field", name),
   onStreamHover: (event) => emit("stream-hover", event),
@@ -297,6 +310,59 @@ const streamEventsByPage = computed(() => {
   }
   return map;
 });
+
+const pageGeometriesByPage = computed(() => {
+  const map = new Map<number, PageGeometry>();
+  for (const item of props.inspectedResult?.pages ?? []) {
+    map.set(item.pageNumber, item);
+  }
+  return map;
+});
+
+const signatureRegionsByPage = computed(() => {
+  const map = new Map<number, SignatureRegionInfo[]>();
+  for (const sig of props.inspectedResult?.signatures ?? []) {
+    for (const region of sig.regions ?? []) {
+      const pageNum = region.pageIndex + 1;
+      const list = map.get(pageNum);
+      if (list) list.push(region);
+      else map.set(pageNum, [region]);
+    }
+  }
+  return map;
+});
+
+const xrayMarkersByPage = computed(() => {
+  const map = new Map<number, PageMarker[]>();
+  for (const field of props.inspectedResult?.fields ?? []) {
+    for (const widget of field.widgets ?? []) {
+      const pageNum = (widget.pageIndex ?? 0) + 1;
+      const marker: PageMarker = {
+        name: field.fullName,
+        kind: field.kind,
+        pageIndex: widget.pageIndex,
+        rect: widget.rect,
+      };
+      const list = map.get(pageNum);
+      if (list) list.push(marker);
+      else map.set(pageNum, [marker]);
+    }
+  }
+  return map;
+});
+
+watch(
+  [
+    () => xray.value.textRuns || xray.value.hotspots,
+    () => props.snapshotKey,
+    () => props.streamPages,
+  ],
+  ([needsStream, , pages]) => {
+    if (needsStream && !pages && !props.streamLoading && props.inspected) {
+      emit("xray-need-stream");
+    }
+  },
+);
 
 function toggleThumbnails() {
   thumbnailsOpen.value = !thumbnailsOpen.value;
@@ -491,6 +557,9 @@ function toggleGuides() {
                 :visible="isPageVisible(num)"
                 :fallback-aspect-ratio="fallbackAspectRatio"
                 :markers="markersByPage.get(num) ?? []"
+                :xray-markers="xrayMarkersByPage.get(num)"
+                :page-geometry="pageGeometriesByPage.get(num)"
+                :signature-regions="signatureRegionsByPage.get(num)"
                 :placement="placement?.pageIndex === num - 1 ? placement : undefined"
                 :stream-events="streamEventsByPage.get(num)"
                 @viewport="handlePageViewport"
@@ -505,6 +574,8 @@ function toggleGuides() {
           :page-count="resolvedPageCount"
           :show-guides="showGuides"
           :pin-guides-enabled="pinGuidesEnabled"
+          :xray="xray"
+          :stream-loading="streamLoading"
           :zoom="zoom"
           :placement-enabled="placementEnabled"
           :placement-picking="picking"
@@ -513,6 +584,7 @@ function toggleGuides() {
           @jump-page="jumpToPage"
           @toggle-guides="toggleGuides"
           @toggle-pin="pinGuidesEnabled = !pinGuidesEnabled"
+          @update:xray="xray = $event"
           @update:zoom="zoom = $event"
           @toggle-picking="togglePicking"
           @toggle-placement-panel="togglePanel"

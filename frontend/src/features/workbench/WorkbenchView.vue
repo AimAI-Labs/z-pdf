@@ -227,6 +227,7 @@ const markers = computed(
     inspected.value?.fields.flatMap((field) =>
       field.widgets.map((widget) => ({
         name: field.fullName,
+        kind: field.kind,
         pageIndex: widget.pageIndex,
         rect: widget.rect,
       })),
@@ -670,9 +671,8 @@ onBeforeUnmount(() => {
           "
           :stream-highlight="displayedStreamHighlight"
           :stream-hover="displayedStreamHover"
-          :stream-pages="
-            streamSync.streamSyncEnabled.value ? streamSync.currentStream.value?.pages : undefined
-          "
+          :stream-pages="streamSync.currentStream.value?.pages"
+          :stream-loading="streamSync.streamLoading.value"
           :stream-sync-enabled="streamSync.streamSyncEnabled.value"
           :stream-scroll-token="streamSync.streamScrollToken.value"
           :stream-flash-token="streamSync.streamFlashToken.value"
@@ -691,6 +691,9 @@ onBeforeUnmount(() => {
           @xfa-select="xfaWorkspace.handleCanvasXfaSelect"
           @exit-revision-preview="selectRevision(null)"
           @download-revision="pdfLayers.downloadRevision($event)"
+          @xray-need-stream="
+            displayedSnapshot?.inspected && streamSync.loadStream(displayedSnapshot)
+          "
         />
 
         <WorkbenchDetailSidebar

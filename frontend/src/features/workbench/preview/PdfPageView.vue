@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, shallowRef, toRef, useTemplateRef, watch } from "vue";
 import type { PdfDocument, Viewport } from "@/lib/pdfjs";
-import type { SignaturePlacement, StreamEvent } from "../api";
+import type { PageGeometry, SignaturePlacement, SignatureRegionInfo, StreamEvent } from "../api";
 import { extractTextBlocks, type TextBlock } from "../edit/textBlocks";
 import PdfTextEditLayer from "../edit/PdfTextEditLayer.vue";
 import { hitTestStreamEvent } from "../streamSearch";
@@ -27,6 +27,9 @@ const props = defineProps<{
   visible: boolean;
   fallbackAspectRatio?: number;
   markers: readonly PageMarker[];
+  xrayMarkers?: readonly PageMarker[];
+  pageGeometry?: PageGeometry;
+  signatureRegions?: readonly SignatureRegionInfo[];
   placement?: SignaturePlacement;
   streamEvents?: readonly StreamEvent[];
 }>();
@@ -293,6 +296,10 @@ function handlePageClick(event: MouseEvent) {
           :page-ready="pageReady"
           :render-error="renderError"
           :markers="markers"
+          :xray-markers="xrayMarkers"
+          :page-geometry="pageGeometry"
+          :stream-events="streamEvents"
+          :signature-regions="signatureRegions"
           :placement="placement"
           :paper="paper"
         />

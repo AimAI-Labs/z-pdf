@@ -8,9 +8,11 @@ import {
   Pin,
   Plus,
   Ruler,
+  ScanEye,
 } from "@lucide/vue";
 import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from "reka-ui";
-import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, useTemplateRef } from "vue";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -18,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { XRayOptions } from "../api";
 import { MAX_ZOOM, MIN_ZOOM, clampZoom, formatZoomLabel, stepZoom } from "../previewZoom";
 
 const props = defineProps<{
@@ -25,6 +28,8 @@ const props = defineProps<{
   pageCount: number;
   showGuides: boolean;
   pinGuidesEnabled: boolean;
+  xray: XRayOptions;
+  streamLoading?: boolean;
   zoom: number;
   placementEnabled?: boolean;
   placementPicking?: boolean;
@@ -36,6 +41,7 @@ const emit = defineEmits<{
   "jump-page": [page: number];
   "toggle-guides": [];
   "toggle-pin": [];
+  "update:xray": [xray: XRayOptions];
   "update:zoom": [zoom: number];
   "toggle-picking": [];
   "toggle-placement-panel": [];
@@ -86,6 +92,60 @@ function updateZoom(value: unknown) {
     emit("update:zoom", clampZoom(parsed));
   }
 }
+
+const activeXrayCount = computed(() => {
+  let count = 0;
+  if (props.xray.boxes) count += 1;
+  if (props.xray.fields) count += 1;
+  if (props.xray.textRuns) count += 1;
+  if (props.xray.hotspots) count += 1;
+  return count;
+});
+
+function toggleXrayKey(key: keyof XRayOptions) {
+  emit("update:xray", { ...props.xray, [key]: !props.xray[key] });
+}
+
+function setAllXray(enabled: boolean) {
+  emit("update:xray", {
+    boxes: enabled,
+    fields: enabled,
+    textRuns: enabled,
+    hotspots: enabled,
+  });
+}
+
+const XRAY_ITEMS: ReadonlyArray<{
+  key: keyof XRayOptions;
+  label: string;
+  hint: string;
+  swatchClass: string;
+}> = [
+  {
+    key: "boxes",
+    label: "Page Boxes",
+    hint: "MediaBox / CropBox / TrimBox / BleedBox",
+    swatchClass: "bg-sky-500",
+  },
+  {
+    key: "fields",
+    label: "AcroForm 字段与名称",
+    hint: "显示控件边界框、字段全名与类型",
+    swatchClass: "bg-blue-600",
+  },
+  {
+    key: "textRuns",
+    label: "文本断词切片边界",
+    hint: "透视 Content Stream 中逐段文本渲染块",
+    swatchClass: "bg-amber-500",
+  },
+  {
+    key: "hotspots",
+    label: "签章 / 批注热区",
+    hint: "标记签章域、Annotation 与 Widget 区域",
+    swatchClass: "bg-rose-600",
+  },
+];
 </script>
 
 <template>
@@ -173,6 +233,74 @@ function updateZoom(value: unknown) {
           <Pin class="size-3.5 shrink-0" />
           <span class="dock-label">右击固定</span>
         </button>
+
+        <Popover>
+          <PopoverTrigger as-child>
+            <button
+              type="button"
+              :aria-pressed="activeXrayCount > 0"
+              aria-label="X-Ray 视觉透视"
+              title="切换页面边界、字段名、断词切片与签章热区叠加层"
+              class="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] font-normal tracking-[-0.01em] transition-[color,background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.96] motion-reduce:active:scale-100"
+              :class="
+                activeXrayCount > 0
+                  ? 'bg-primary text-primary-foreground hover:bg-primary-focus'
+                  : 'text-foreground hover:bg-foreground/[0.05]'
+              "
+            >
+              <ScanEye class="size-3.5 shrink-0" />
+              <span class="dock-label">X-Ray</span>
+              <span
+                v-if="activeXrayCount > 0"
+                class="inline-flex min-w-4 items-center justify-center rounded-full bg-primary-foreground/20 px-1 text-[10px] font-semibold tabular-nums"
+              >
+                {{ activeXrayCount }}
+              </span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent side="top" align="center" class="w-72 p-3">
+            <div class="mb-2 flex items-center justify-between gap-2">
+              <span class="text-[12px] font-semibold text-foreground">X-Ray 视觉诊断叠加层</span>
+              <button
+                type="button"
+                class="text-[11px] font-medium text-primary hover:underline"
+                @click="setAllXray(activeXrayCount < XRAY_ITEMS.length)"
+              >
+                {{ activeXrayCount < XRAY_ITEMS.length ? "全部开启" : "全部关闭" }}
+              </button>
+            </div>
+            <div class="grid gap-1.5">
+              <label
+                v-for="item in XRAY_ITEMS"
+                :key="item.key"
+                class="flex cursor-pointer items-start gap-2 rounded-md border border-transparent px-2 py-1.5 transition-colors hover:border-foreground/[0.08] hover:bg-foreground/[0.03]"
+              >
+                <input
+                  type="checkbox"
+                  :checked="xray[item.key]"
+                  class="mt-0.5 size-3.5 shrink-0 rounded border-input accent-primary"
+                  @change="toggleXrayKey(item.key)"
+                />
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-center gap-1.5 text-[12px] font-medium text-foreground">
+                    <span class="size-2 shrink-0 rounded-full" :class="item.swatchClass" />
+                    {{ item.label }}
+                  </span>
+                  <span class="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
+                    {{ item.hint }}
+                  </span>
+                </span>
+              </label>
+            </div>
+            <p
+              v-if="streamLoading && (xray.textRuns || xray.hotspots)"
+              class="mt-2 text-[11px] text-muted-foreground"
+              role="status"
+            >
+              正在提取页面数据流用于切片与热区透视…
+            </p>
+          </PopoverContent>
+        </Popover>
       </div>
 
       <template v-if="placementEnabled">

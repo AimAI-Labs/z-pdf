@@ -120,7 +120,7 @@ public class PdfWorkbenchService {
             return new InspectView(name, captured.sha256(), captured.size(),
                     metadata.pageCount(), metadata.format(), metadata.hasSignature(), editable, reason,
                     fieldList, signatures, warnings, capabilities, cached, lease.fromCache(),
-                    metadata.versionInfo());
+                    metadata.versionInfo(), metadata.pages());
         }
     }
 
@@ -541,7 +541,7 @@ public class PdfWorkbenchService {
             boolean hasSignature, boolean editable, String reason, List<PdfFields.Field> fields,
             List<PdfSignatureLocator.SignatureLocation> signatures, List<String> warnings,
             Capabilities capabilities, boolean cached, boolean cacheHit,
-            PdfInspection.VersionInfo versionInfo) {
+            PdfInspection.VersionInfo versionInfo, List<PdfInspection.PageGeometry> pages) {
     }
 
     public record StreamView(String sha256, int pageCount, int totalEvents, boolean eventsTruncated,
