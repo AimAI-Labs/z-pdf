@@ -205,28 +205,26 @@ function stripRevisionSuffix(key: string | undefined): string {
   return key ? key.replace(/:rev:\d+$/, "") : "";
 }
 
-function revisionOrder(revision: number | undefined): number {
-  return revision ?? Number.POSITIVE_INFINITY;
+function parseRevisionOrder(key: string | undefined): number {
+  if (!key) return Number.POSITIVE_INFINITY;
+  const match = /:rev:(\d+)$/.exec(key);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
 }
 
 const documentSlide = shallowRef<DocumentSlideState>({ direction: 0, token: 0 });
-let lastSnapshotMeta = {
-  key: props.snapshotKey,
-  revision: props.activeRevisionLayer?.revision,
-};
+let renderedSnapshotKey = props.snapshotKey;
 
 watch(
   () => props.snapshotKey,
   (nextKey) => {
-    const nextRev = props.activeRevisionLayer?.revision;
-    const prevBase = stripRevisionSuffix(lastSnapshotMeta.key);
+    const prevBase = stripRevisionSuffix(renderedSnapshotKey);
     const nextBase = stripRevisionSuffix(nextKey);
     const sameSource = Boolean(prevBase && nextBase && prevBase === nextBase);
 
     let direction: -1 | 0 | 1 = 0;
     if (sameSource) {
-      const nextOrder = revisionOrder(nextRev);
-      const prevOrder = revisionOrder(lastSnapshotMeta.revision);
+      const nextOrder = parseRevisionOrder(nextKey);
+      const prevOrder = parseRevisionOrder(renderedSnapshotKey);
       if (nextOrder > prevOrder) direction = 1;
       else if (nextOrder < prevOrder) direction = -1;
     }
@@ -235,10 +233,9 @@ watch(
       documentSlide.value = { direction, token: documentSlide.value.token + 1 };
     } else if (!sameSource) {
       documentSlide.value = { direction: 0, token: documentSlide.value.token };
+      renderedSnapshotKey = nextKey;
     }
-    lastSnapshotMeta = { key: nextKey, revision: nextRev };
   },
-  { flush: "sync" },
 );
 
 const {
@@ -263,6 +260,7 @@ const {
     resetPicker();
   },
   onLoaded: (snapshotKey, count, dynamicXfa, sameSource) => {
+    renderedSnapshotKey = snapshotKey;
     emit("loaded", snapshotKey, count, dynamicXfa);
     if (sameSource) {
       let hasStale = false;

@@ -280,20 +280,20 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
             const easing = "cubic-bezier(0.22, 1, 0.36, 1)";
             const exitAnim = prevCanvas.animate(
               [
-                { transform: "translate3d(0, 0, 0) scale(1)", opacity: 1 },
+                { transform: "translate3d(0, 0, 0)", opacity: 1 },
                 {
-                  transform: `translate3d(${-slideDirection * 32}%, 0, 0) scale(0.985)`,
-                  opacity: 0,
+                  transform: `translate3d(${-slideDirection * 100}%, 0, 0)`,
+                  opacity: 0.55,
                 },
               ],
-              { duration: 300, easing, fill: "both" },
+              { duration: 320, easing, fill: "both" },
             );
             const enterAnim = nextCanvas.animate(
               [
-                { transform: `translate3d(${slideDirection * 36}%, 0, 0)`, opacity: 0.25 },
+                { transform: `translate3d(${slideDirection * 100}%, 0, 0)`, opacity: 0.85 },
                 { transform: "translate3d(0, 0, 0)", opacity: 1 },
               ],
-              { duration: 300, easing, fill: "both" },
+              { duration: 320, easing, fill: "both" },
             );
             activeSlideAnimations = [exitAnim, enterAnim];
             enterAnim.onfinish = () => {
