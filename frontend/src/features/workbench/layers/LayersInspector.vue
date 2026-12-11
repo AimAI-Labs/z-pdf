@@ -1,6 +1,25 @@
 <script setup lang="ts">
-import { ChevronDown, Download, Eye, EyeOff, RefreshCw, RotateCcw } from "@lucide/vue";
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eye,
+  EyeOff,
+  History,
+  RefreshCw,
+  RotateCcw,
+} from "@lucide/vue";
+import {
+  SliderRange,
+  SliderRoot,
+  SliderThumb,
+  SliderTrack,
+  TabsContent,
+  TabsList,
+  TabsRoot,
+  TabsTrigger,
+} from "reka-ui";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
@@ -111,6 +130,35 @@ function handleSelectTab(value: unknown) {
   if (Number.isFinite(next)) {
     selectedRevision.value = next;
   }
+}
+
+const timelineIndex = computed(() => {
+  const revisions = props.layers?.revisions ?? [];
+  const current = selectedLayer.value?.revision ?? 1;
+  const idx = revisions.findIndex((item) => item.revision === current);
+  return idx >= 0 ? idx + 1 : 1;
+});
+
+function selectLayerByTimelineStep(step: number, commitPreview: boolean) {
+  const revisions = props.layers?.revisions ?? [];
+  if (revisions.length === 0) return;
+  const clamped = Math.min(Math.max(1, Math.round(step)), revisions.length);
+  const target = revisions[clamped - 1];
+  if (!target) return;
+  selectedRevision.value = target.revision;
+  if (commitPreview && target.extractable && !props.busy) {
+    emit("select-revision", target.revision);
+  }
+}
+
+function stepTimeline(delta: number) {
+  selectLayerByTimelineStep(timelineIndex.value + delta, true);
+}
+
+function deltaSharePercent(layer: PdfRevisionLayer): number {
+  const total = props.layers?.totalBytes ?? 0;
+  if (total <= 0) return 0;
+  return Math.max(2, Math.min(100, Math.round((layer.deltaBytes / total) * 100)));
 }
 
 watch(
@@ -231,6 +279,94 @@ function formatDateTime(value: string | null) {
           class="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
           @update:model-value="handleSelectTab"
         >
+          <div
+            v-if="layers.revisions.length > 1"
+            class="grid gap-1.5 rounded-md border border-foreground/[0.08] bg-card/70 px-2.5 py-2"
+            aria-label="修订层时间轴滑块"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span class="inline-flex items-center gap-1.5 font-medium text-foreground">
+                <History class="size-3 text-primary" aria-hidden="true" />
+                时间轴 · Rev {{ selectedLayer.revision }}/{{ layers.revisionCount }}
+              </span>
+              <span class="font-mono text-[10px] tabular-nums text-muted-foreground">
+                +{{ formatBytes(selectedLayer.deltaBytes) }} ({{
+                  deltaSharePercent(selectedLayer)
+                }}%) · {{ selectedLayer.label }}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="上一修订层"
+                title="切换到上一修订层预览"
+                :disabled="busy || timelineIndex <= 1"
+                class="inline-flex size-6 shrink-0 items-center justify-center rounded border border-foreground/[0.08] bg-background text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40"
+                @click="stepTimeline(-1)"
+              >
+                <ChevronLeft class="size-3.5" />
+              </button>
+
+              <SliderRoot
+                :model-value="[timelineIndex]"
+                :min="1"
+                :max="layers.revisions.length"
+                :step="1"
+                :disabled="busy"
+                class="relative flex h-6 flex-1 touch-none items-center select-none"
+                @update:model-value="
+                  $event?.[0] !== undefined && selectLayerByTimelineStep($event[0], false)
+                "
+                @value-commit="
+                  $event?.[0] !== undefined && selectLayerByTimelineStep($event[0], true)
+                "
+              >
+                <SliderTrack class="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <SliderRange class="absolute h-full rounded-full bg-primary" />
+                </SliderTrack>
+                <SliderThumb
+                  aria-label="拖动切换修订层预览"
+                  :aria-valuetext="`第 ${selectedLayer.revision} 层：${selectedLayer.label}，增量 ${formatBytes(selectedLayer.deltaBytes)}`"
+                  class="block size-3.5 rounded-full border-2 border-primary bg-card shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                />
+              </SliderRoot>
+
+              <button
+                type="button"
+                aria-label="下一修订层"
+                title="切换到下一修订层预览"
+                :disabled="busy || timelineIndex >= layers.revisions.length"
+                class="inline-flex size-6 shrink-0 items-center justify-center rounded border border-foreground/[0.08] bg-background text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40"
+                @click="stepTimeline(1)"
+              >
+                <ChevronRight class="size-3.5" />
+              </button>
+            </div>
+
+            <div
+              class="flex h-1.5 w-full overflow-hidden rounded-full bg-muted/70"
+              title="各修订层增量体积占比分布"
+            >
+              <button
+                v-for="layer in layers.revisions"
+                :key="`bar-${layer.revision}`"
+                type="button"
+                :title="`Rev ${layer.revision} (${layer.label})：+${formatBytes(layer.deltaBytes)}`"
+                class="h-full border-r border-background/80 transition-opacity last:border-r-0 hover:opacity-100"
+                :class="[
+                  KIND_DOT_CLASS[layer.kind],
+                  selectedLayer.revision === layer.revision ? 'opacity-100' : 'opacity-40',
+                ]"
+                :style="{ flexGrow: Math.max(1, layer.deltaBytes) }"
+                @click="
+                  selectedRevision = layer.revision;
+                  layer.extractable && !busy && emit('select-revision', layer.revision);
+                "
+              ></button>
+            </div>
+          </div>
+
           <TabsList
             aria-label="增量修订层列表"
             class="flex shrink-0 snap-x snap-proximity items-stretch gap-1.5 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin]"
