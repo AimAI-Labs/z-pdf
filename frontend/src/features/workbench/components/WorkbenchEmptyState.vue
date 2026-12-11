@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ArrowLeftRight, FileText, LayoutGrid, Stamp, Upload } from "@lucide/vue";
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
+import ShapeGrid from "@/components/bits/ShapeGrid.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
+import { resolvedTheme } from "@/lib/theme";
 import type { Health, RecentPdf } from "../api";
 import { formatRecentSignatureTags } from "../signing/signatureLocateLabels";
 
@@ -28,15 +31,65 @@ function formatCacheTtl(seconds: number): string {
   if (seconds >= 60) return `${Math.max(1, Math.round(seconds / 60))} 分钟`;
   return `${seconds} 秒`;
 }
+
+const gridTheme = computed(() =>
+  resolvedTheme.value === "dark"
+    ? {
+        lineColor: "rgba(255, 255, 255, 0.08)",
+        hoverColor: "#0a84ff",
+        hoverFillColor: "#0a84ff",
+        fillOpacity: 0.13,
+        glow: 0.28,
+      }
+    : {
+        lineColor: "rgba(29, 29, 31, 0.065)",
+        hoverColor: "#0066cc",
+        hoverFillColor: "#0066cc",
+        fillOpacity: 0.075,
+        glow: 0.15,
+      },
+);
 </script>
 
 <template>
   <div
-    class="flex min-h-full flex-col items-center justify-center bg-background px-6 py-16 text-center"
+    class="relative isolate flex min-h-full flex-col items-center justify-center overflow-hidden bg-background px-6 py-16 text-center"
   >
-    <div class="flex max-w-xl flex-col items-center gap-5">
+    <ShapeGrid
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-0 z-0"
+      shape="square"
+      :cell-size="44"
+      :line-width="1"
+      direction="diagonal"
+      :speed="0.14"
+      :line-color="gridTheme.lineColor"
+      :hover-color="gridTheme.hoverColor"
+      :hover-fill-color="gridTheme.hoverFillColor"
+      :fill-opacity="gridTheme.fillOpacity"
+      :radius="1.6"
+      :trail="0.55"
+      :glow="gridTheme.glow"
+      :fade="0.85"
+      :click-cascade="true"
+      :intro="true"
+      :paused="disabled"
+      background-color="transparent"
+    />
+    <div
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-0 z-[1]"
+      style="
+        background: radial-gradient(
+          ellipse 68% 58% at 50% 48%,
+          color-mix(in srgb, var(--background) 78%, transparent) 0%,
+          transparent 100%
+        );
+      "
+    />
+    <div class="relative z-10 flex max-w-xl flex-col items-center gap-5">
       <div
-        class="flex size-14 items-center justify-center rounded-lg border border-foreground/[0.06] bg-card"
+        class="flex size-14 items-center justify-center rounded-lg border border-foreground/[0.06] bg-card/85 backdrop-blur-md"
         aria-hidden="true"
       >
         <FileText class="size-7 stroke-[1.5] text-foreground/80" />
@@ -65,7 +118,13 @@ function formatCacheTtl(seconds: number): string {
           <Upload class="size-4" />
           选择本地 PDF
         </Button>
-        <Button type="button" variant="secondary-pill" size="lg" @click="emit('open-base64')">
+        <Button
+          type="button"
+          variant="secondary-pill"
+          size="lg"
+          class="bg-background/65 backdrop-blur-xs"
+          @click="emit('open-base64')"
+        >
           <ArrowLeftRight class="size-4" />
           打开 PDF ⇄ Base64
         </Button>
@@ -97,7 +156,9 @@ function formatCacheTtl(seconds: number): string {
             随时快捷打开
           </span>
         </div>
-        <ul class="divide-y divide-border overflow-hidden rounded-lg border border-border">
+        <ul
+          class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card/85 backdrop-blur-md"
+        >
           <li v-for="(pdf, index) in recentPdfs" :key="pdf.sha256">
             <button
               type="button"
@@ -121,7 +182,10 @@ function formatCacheTtl(seconds: number): string {
                 <Stamp class="size-3" aria-hidden="true" />
                 {{ tag }}
               </span>
-              <span v-if="pdf.pageCount" class="shrink-0 text-xs tabular-nums text-muted-foreground">
+              <span
+                v-if="pdf.pageCount"
+                class="shrink-0 text-xs tabular-nums text-muted-foreground"
+              >
                 {{ pdf.pageCount }} 页
               </span>
             </button>
