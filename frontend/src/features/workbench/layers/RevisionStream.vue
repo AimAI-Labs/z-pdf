@@ -5,6 +5,7 @@ import CodePreview from "@/components/ui/CodePreview.vue";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import type { PdfRevisionLayer } from "../api";
+import { getRevisionColor, revisionSlotClass } from "./revisionColors";
 import { formatRevisionStream } from "./revisionStreamFormatter";
 
 const props = defineProps<{
@@ -13,8 +14,13 @@ const props = defineProps<{
   selectedLayer: PdfRevisionLayer;
 }>();
 
+const emit = defineEmits<{
+  "select-layer": [revision: number];
+}>();
+
 // Limit the editor model size while keeping the entire byte range available.
 const BYTES_PER_SEGMENT = 256 * 1024;
+const OVERVIEW_RULER_FULL = 7 as editor.OverviewRulerLane;
 
 const modes = reactive({
   annotated: false,
@@ -56,58 +62,66 @@ const title = computed(() => {
   if (!modes.inline) return `第 ${props.selectedLayer.revision} 层完整文件流`;
   return modes.incrementalOnly ? "增量修订文件流（内联）" : "整份 PDF 原始文件流（内联）";
 });
+const visibleLegendLayers = computed(() =>
+  modes.incrementalOnly ? props.revisions.slice(1) : props.revisions,
+);
 
 watch([scopeStart, scopeEnd, () => props.selectedLayer.revision], () => {
   const offsetFromStart = Math.max(0, props.selectedLayer.byteStart - scopeStart.value);
   segment.value = Math.floor(offsetFromStart / BYTES_PER_SEGMENT);
 });
 
-const display = computed(() => {
+interface FormattedSectionMeta {
+  layer?: PdfRevisionLayer;
+  startLine: number;
+  endLine: number;
+  firstLineLength: number;
+  lastLineLength: number;
+  startsLayer: boolean;
+}
+
+const formattedView = computed(() => {
   const start = segmentStart.value;
   const end = segmentEnd.value;
   const formatOptions = {
     annotated: modes.annotated,
     formatted: modes.formatted,
   };
-  const decorations: editor.IModelDeltaDecoration[] = [];
-  let revealLine: number | undefined;
+
   if (!modes.inline) {
+    const text = formatRevisionStream(props.bytes, start, end, formatOptions);
+    const lines = text.split("\n");
     return {
-      text: formatRevisionStream(props.bytes, start, end, formatOptions),
-      decorations,
-      revealLine,
+      text,
+      lineCount: lines.length,
+      lastLineLength: lines[lines.length - 1]?.length ?? 0,
+      sections: [] as FormattedSectionMeta[],
     };
   }
 
   const sections: string[] = [];
+  const sectionMetas: FormattedSectionMeta[] = [];
   let nextLine = 1;
   let cursor = start;
 
   function appendSection(stop: number, layer?: PdfRevisionLayer) {
     if (stop <= cursor) return;
-    const selected = layer?.revision === props.selectedLayer.revision;
     const label = layer ? `第 ${layer.revision} 层 · ${layer.label}` : "未识别修订层";
     const body = formatRevisionStream(props.bytes, cursor, stop, formatOptions).replace(/\n$/, "");
     const section = modes.annotated ? `── ${label} ──\n${body}` : body;
     const sectionLines = section.split("\n");
     const lineCount = sectionLines.length;
+    const firstLineLength = sectionLines[0]?.length ?? 0;
     const lastLineLength = sectionLines[lineCount - 1]?.length ?? 0;
-    const className = selected
-      ? "zpdf-revision-stream-selected"
-      : layer && layer.revision % 2 === 0
-        ? "zpdf-revision-stream-even"
-        : "zpdf-revision-stream-odd";
     sections.push(section);
-    decorations.push({
-      range: {
-        startLineNumber: nextLine,
-        endLineNumber: nextLine + lineCount - 1,
-        startColumn: 1,
-        endColumn: lastLineLength + 1,
-      },
-      options: { isWholeLine: true, className },
+    sectionMetas.push({
+      layer,
+      startLine: nextLine,
+      endLine: nextLine + lineCount - 1,
+      firstLineLength,
+      lastLineLength,
+      startsLayer: layer !== undefined && cursor === layer.byteStart,
     });
-    if (selected && cursor === layer?.byteStart) revealLine = nextLine;
     nextLine += lineCount;
     cursor = stop;
   }
@@ -119,7 +133,113 @@ const display = computed(() => {
     appendSection(Math.min(end, layer.byteEnd), layer);
   }
   appendSection(end);
-  return { text: sections.join("\n"), decorations, revealLine };
+  return {
+    text: sections.join("\n"),
+    lineCount: nextLine - 1,
+    lastLineLength: sectionMetas.at(-1)?.lastLineLength ?? 0,
+    sections: sectionMetas,
+  };
+});
+
+const decorationState = computed(() => {
+  const view = formattedView.value;
+  const decorations: editor.IModelDeltaDecoration[] = [];
+  let revealLine: number | undefined;
+
+  if (!modes.inline) {
+    if (view.lineCount > 0) {
+      const slotClass = revisionSlotClass(props.selectedLayer.revision);
+      decorations.push({
+        range: {
+          startLineNumber: 1,
+          endLineNumber: view.lineCount,
+          startColumn: 1,
+          endColumn: view.lastLineLength + 1,
+        },
+        options: {
+          isWholeLine: true,
+          linesDecorationsClassName: `zpdf-rev-gutter zpdf-rev-gutter-selected ${slotClass}`,
+        },
+      });
+    }
+    return { decorations, revealLine };
+  }
+
+  for (const section of view.sections) {
+    const revision = section.layer?.revision;
+    const selected = revision === props.selectedLayer.revision;
+    const slotClass = revisionSlotClass(revision);
+    const color = getRevisionColor(revision);
+
+    decorations.push({
+      range: {
+        startLineNumber: section.startLine,
+        endLineNumber: section.endLine,
+        startColumn: 1,
+        endColumn: section.lastLineLength + 1,
+      },
+      options: {
+        isWholeLine: true,
+        className: `${selected ? "zpdf-rev-line zpdf-rev-line-selected" : "zpdf-rev-line"} ${slotClass}`,
+        linesDecorationsClassName: `${selected ? "zpdf-rev-gutter zpdf-rev-gutter-selected" : "zpdf-rev-gutter"} ${slotClass}`,
+        overviewRuler: {
+          color: selected ? color.rulerActiveLight : color.rulerMutedLight,
+          darkColor: selected ? color.rulerActiveDark : color.rulerMutedDark,
+          position: OVERVIEW_RULER_FULL,
+        },
+      },
+    });
+
+    if (section.startLine > 1 || selected) {
+      decorations.push({
+        range: {
+          startLineNumber: section.startLine,
+          endLineNumber: section.startLine,
+          startColumn: 1,
+          endColumn: section.firstLineLength + 1,
+        },
+        options: {
+          isWholeLine: true,
+          className: `${selected ? "zpdf-rev-section-start zpdf-rev-line-selected" : "zpdf-rev-section-start"} ${slotClass}`,
+        },
+      });
+    }
+
+    if (selected) {
+      decorations.push({
+        range: {
+          startLineNumber: section.endLine,
+          endLineNumber: section.endLine,
+          startColumn: 1,
+          endColumn: section.lastLineLength + 1,
+        },
+        options: {
+          isWholeLine: true,
+          className: `zpdf-rev-section-end zpdf-rev-line-selected ${slotClass}`,
+        },
+      });
+    }
+
+    if (modes.annotated && section.firstLineLength > 0) {
+      decorations.push({
+        range: {
+          startLineNumber: section.startLine,
+          endLineNumber: section.startLine,
+          startColumn: 1,
+          endColumn: section.firstLineLength + 1,
+        },
+        options: {
+          inlineClassName: `zpdf-rev-header-text ${slotClass}`,
+        },
+      });
+    }
+
+    if (selected && section.startsLayer) {
+      revealLine = section.startLine;
+    }
+  }
+
+  return { decorations, revealLine };
 });
 </script>
 
@@ -129,15 +249,23 @@ const display = computed(() => {
     aria-label="修订层文件流"
   >
     <div class="flex shrink-0 flex-wrap items-center justify-between gap-1.5">
-      <h4 class="text-[11px] font-medium text-foreground">{{ title }}</h4>
+      <h4 class="inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground">
+        <span
+          v-if="!modes.inline"
+          class="size-2 shrink-0 rounded-full bg-[var(--zpdf-rev-accent)]"
+          :class="revisionSlotClass(selectedLayer.revision)"
+          aria-hidden="true"
+        />
+        {{ title }}
+      </h4>
       <span class="text-[10px] text-muted-foreground">二进制字节以 \xNN 转义显示</span>
     </div>
     <CodePreview
-      :text="display.text"
+      :text="formattedView.text"
       :title="title"
       language="plaintext"
-      :decorations="display.decorations"
-      :reveal-line="display.revealLine"
+      :decorations="decorationState.decorations"
+      :reveal-line="decorationState.revealLine"
     >
       <label
         v-for="{ key, label } in switches"
@@ -155,6 +283,34 @@ const display = computed(() => {
         />
         <span :class="modes[key] ? 'font-medium text-foreground' : ''">{{ label }}</span>
       </label>
+      <div
+        v-if="modes.inline && visibleLegendLayers.length > 0"
+        class="inline-flex flex-wrap items-center gap-1"
+        role="group"
+        aria-label="修订层颜色图例与切换"
+      >
+        <button
+          v-for="layer in visibleLegendLayers"
+          :key="`legend-${layer.revision}`"
+          type="button"
+          :title="`第 ${layer.revision} 层 · ${layer.label}`"
+          :aria-pressed="layer.revision === selectedLayer.revision"
+          class="inline-flex h-5 items-center gap-1 rounded-full border px-1.5 font-mono text-[10px] tabular-nums transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring"
+          :class="[
+            revisionSlotClass(layer.revision),
+            layer.revision === selectedLayer.revision
+              ? 'zpdf-rev-pill-active font-semibold text-foreground'
+              : 'border-foreground/[0.08] text-muted-foreground hover:border-foreground/20 hover:text-foreground',
+          ]"
+          @click="emit('select-layer', layer.revision)"
+        >
+          <span
+            class="size-1.5 shrink-0 rounded-full bg-[var(--zpdf-rev-accent)]"
+            aria-hidden="true"
+          />
+          R{{ layer.revision }}
+        </button>
+      </div>
       <div
         v-if="segmentCount > 1"
         class="inline-flex items-center gap-1"
@@ -186,39 +342,3 @@ const display = computed(() => {
     </CodePreview>
   </section>
 </template>
-
-<style>
-.monaco-editor .view-overlays {
-  isolation: isolate;
-}
-
-.monaco-editor .zpdf-revision-stream-odd,
-.monaco-editor .zpdf-revision-stream-even,
-.monaco-editor .zpdf-revision-stream-selected {
-  z-index: -1;
-}
-
-.monaco-editor .zpdf-revision-stream-odd {
-  background: #dfe8f3;
-}
-
-.monaco-editor .zpdf-revision-stream-even {
-  background: #e5e5ea;
-}
-
-.monaco-editor .zpdf-revision-stream-selected {
-  background: #b6d4f7;
-}
-
-.dark .monaco-editor .zpdf-revision-stream-odd {
-  background: #1f2b38;
-}
-
-.dark .monaco-editor .zpdf-revision-stream-even {
-  background: #2c2c32;
-}
-
-.dark .monaco-editor .zpdf-revision-stream-selected {
-  background: #1a3f6b;
-}
-</style>

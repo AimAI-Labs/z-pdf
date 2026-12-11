@@ -1,0 +1,133 @@
+/* 修订层统一调色板：亮/暗主题各自独立的高区分度色槽，供时间轴、图例与 Monaco 编辑器共用 */
+.zpdf-rev-slot-0 {
+  --zpdf-rev-accent: #0071e3;
+}
+.zpdf-rev-slot-1 {
+  --zpdf-rev-accent: #16a34a;
+}
+.zpdf-rev-slot-2 {
+  --zpdf-rev-accent: #d97706;
+}
+.zpdf-rev-slot-3 {
+  --zpdf-rev-accent: #7c3aed;
+}
+.zpdf-rev-slot-4 {
+  --zpdf-rev-accent: #e11d48;
+}
+.zpdf-rev-slot-5 {
+  --zpdf-rev-accent: #0891b2;
+}
+.zpdf-rev-slot-6 {
+  --zpdf-rev-accent: #ea580c;
+}
+.zpdf-rev-slot-7 {
+  --zpdf-rev-accent: #4f46e5;
+}
+.zpdf-rev-slot-unknown {
+  --zpdf-rev-accent: #64748b;
+}
+
+.dark .zpdf-rev-slot-0 {
+  --zpdf-rev-accent: #409cff;
+}
+.dark .zpdf-rev-slot-1 {
+  --zpdf-rev-accent: #34d399;
+}
+.dark .zpdf-rev-slot-2 {
+  --zpdf-rev-accent: #fbbf24;
+}
+.dark .zpdf-rev-slot-3 {
+  --zpdf-rev-accent: #a78bfa;
+}
+.dark .zpdf-rev-slot-4 {
+  --zpdf-rev-accent: #fb7185;
+}
+.dark .zpdf-rev-slot-5 {
+  --zpdf-rev-accent: #22d3ee;
+}
+.dark .zpdf-rev-slot-6 {
+  --zpdf-rev-accent: #fb923c;
+}
+.dark .zpdf-rev-slot-7 {
+  --zpdf-rev-accent: #818cf8;
+}
+.dark .zpdf-rev-slot-unknown {
+  --zpdf-rev-accent: #94a3b8;
+}
+
+/* 时间轴与图例语义状态样式 */
+.zpdf-rev-pill-active {
+  border-color: color-mix(in srgb, var(--zpdf-rev-accent) 50%, transparent);
+  background: color-mix(in srgb, var(--zpdf-rev-accent) 16%, transparent);
+}
+
+.zpdf-rev-tick-active {
+  background: color-mix(in srgb, var(--zpdf-rev-accent) 14%, transparent);
+  color: var(--zpdf-rev-accent);
+}
+
+.zpdf-rev-card-active {
+  border-color: color-mix(in srgb, var(--zpdf-rev-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--zpdf-rev-accent) 6%, var(--background));
+}
+
+.zpdf-rev-thumb-dragging {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--zpdf-rev-accent) 22%, transparent);
+}
+
+/* Monaco 编辑器内联与增量修订层装饰 */
+.monaco-editor .view-overlays {
+  isolation: isolate;
+}
+
+.monaco-editor .zpdf-rev-line,
+.monaco-editor .zpdf-rev-line-selected,
+.monaco-editor .zpdf-rev-section-start,
+.monaco-editor .zpdf-rev-section-end {
+  z-index: -1;
+}
+
+.monaco-editor .zpdf-rev-line {
+  background: color-mix(in srgb, var(--zpdf-rev-accent) 7%, #ffffff);
+}
+
+.monaco-editor .zpdf-rev-line-selected {
+  background: color-mix(in srgb, var(--zpdf-rev-accent) 16%, #ffffff);
+}
+
+.dark .monaco-editor .zpdf-rev-line {
+  background: color-mix(in srgb, var(--zpdf-rev-accent) 10%, #1e1e1e);
+}
+
+.dark .monaco-editor .zpdf-rev-line-selected {
+  background: color-mix(in srgb, var(--zpdf-rev-accent) 22%, #1e1e1e);
+}
+
+.monaco-editor .zpdf-rev-gutter {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--zpdf-rev-accent) 45%, transparent);
+}
+
+.monaco-editor .zpdf-rev-gutter-selected {
+  box-shadow: inset 4px 0 0 var(--zpdf-rev-accent);
+}
+
+.monaco-editor .zpdf-rev-section-start {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--zpdf-rev-accent) 30%, transparent);
+}
+
+.monaco-editor .zpdf-rev-section-start.zpdf-rev-line-selected {
+  box-shadow: inset 0 1.5px 0 color-mix(in srgb, var(--zpdf-rev-accent) 70%, transparent);
+}
+
+.monaco-editor .zpdf-rev-section-end.zpdf-rev-line-selected {
+  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--zpdf-rev-accent) 70%, transparent);
+}
+
+.monaco-editor .zpdf-rev-header-text {
+  color: color-mix(in srgb, var(--zpdf-rev-accent) 85%, #1d1d1f) !important;
+  font-weight: 600;
+}
+
+.dark .monaco-editor .zpdf-rev-header-text {
+  color: var(--zpdf-rev-accent) !important;
+}

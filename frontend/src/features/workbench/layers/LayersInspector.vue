@@ -17,6 +17,7 @@ import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { formatBytes } from "@/lib/format";
 import type { PdfLayersResult, PdfOcgLayer, PdfRevisionLayer, RevisionLayerKind } from "../api";
 import RevisionStream from "./RevisionStream.vue";
+import { revisionSlotClass } from "./revisionColors";
 import { groupRevisionObjects, type ObjectKindCategory } from "./revisionObjectLabels";
 
 const props = defineProps<{
@@ -181,6 +182,15 @@ function stepTimeline(delta: number) {
   selectLayerByTimelineStep(timelineIndex.value + delta, true);
 }
 
+function selectLayerByRevision(revision: number, commitPreview: boolean) {
+  const target = props.layers?.revisions.find((item) => item.revision === revision);
+  if (!target) return;
+  selectedRevision.value = target.revision;
+  if (commitPreview && target.extractable && !props.busy) {
+    emit("select-revision", target.revision);
+  }
+}
+
 function onTrackPointerDown(event: PointerEvent) {
   if (props.busy || maxTimelineIndex.value <= 0 || event.button !== 0) return;
   const el = timelineTrack.value;
@@ -251,15 +261,6 @@ const KIND_BADGE_TONE: Record<RevisionLayerKind, "ok" | "warn" | undefined> = {
   FORM_EDIT: "warn",
   CONTENT_UPDATE: "warn",
   INCREMENTAL_UPDATE: undefined,
-};
-
-const KIND_DOT_CLASS: Record<RevisionLayerKind, string> = {
-  ORIGINAL: "bg-muted-foreground/70",
-  SIGNATURE: "bg-emerald-600",
-  DSS_LTV: "bg-emerald-600",
-  FORM_EDIT: "bg-amber-600",
-  CONTENT_UPDATE: "bg-amber-600",
-  INCREMENTAL_UPDATE: "bg-muted-foreground/70",
 };
 
 const XREF_LABELS: Record<string, string> = {
@@ -333,13 +334,17 @@ function formatDateTime(value: string | null) {
           <div
             v-if="layers.revisions.length > 1"
             class="grid gap-2 rounded-[11px] border border-foreground/[0.08] bg-card/85 p-3"
+            :class="revisionSlotClass(selectedLayer.revision)"
             aria-label="修订层时间轴滑块"
           >
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span
                 class="inline-flex items-center gap-1.5 font-semibold tracking-[-0.01em] text-foreground"
               >
-                <History class="size-3 text-primary" aria-hidden="true" />
+                <History
+                  class="size-3 text-[var(--zpdf-rev-accent)] transition-colors duration-200 motion-reduce:transition-none"
+                  aria-hidden="true"
+                />
                 时间轴 · Rev {{ selectedLayer.revision }}/{{ layers.revisionCount }}
               </span>
               <span class="font-mono text-[10px] tabular-nums text-muted-foreground">
@@ -383,11 +388,11 @@ function formatDateTime(value: string | null) {
                     class="relative h-1.5 w-full overflow-hidden rounded-full bg-foreground/[0.1]"
                   >
                     <div
-                      class="h-full rounded-full bg-primary"
+                      class="h-full rounded-full bg-[var(--zpdf-rev-accent)]"
                       :class="
                         isDragging
                           ? ''
-                          : 'transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'
+                          : 'transition-[width,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'
                       "
                       :style="{ width: `${visualPercent}%` }"
                     />
@@ -397,23 +402,23 @@ function formatDateTime(value: string | null) {
                     v-for="(layer, idx) in layers.revisions"
                     :key="`snap-${layer.revision}`"
                     aria-hidden="true"
-                    class="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform duration-200 motion-reduce:transition-none"
+                    class="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--zpdf-rev-accent)] transition-transform duration-200 motion-reduce:transition-none"
                     :class="[
-                      KIND_DOT_CLASS[layer.kind],
+                      revisionSlotClass(layer.revision),
                       selectedLayer.revision === layer.revision || activeRevision === layer.revision
-                        ? 'size-2 scale-110 ring-2 ring-card'
-                        : 'size-1.5 opacity-60',
+                        ? 'size-2.5 scale-110 ring-2 ring-card'
+                        : 'size-1.5 opacity-75',
                     ]"
                     :style="{ left: `${nodePercent(idx)}%` }"
                   />
 
                   <span
                     aria-hidden="true"
-                    class="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.5px] border-primary bg-card"
+                    class="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.5px] border-[var(--zpdf-rev-accent)] bg-card"
                     :class="
                       isDragging
-                        ? 'scale-110 ring-4 ring-primary/15 transition-transform duration-150 ease-out motion-reduce:transition-none'
-                        : 'transition-[left,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'
+                        ? 'zpdf-rev-thumb-dragging scale-110 transition-transform duration-150 ease-out motion-reduce:transition-none'
+                        : 'transition-[left,border-color,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'
                     "
                     :style="{ left: `${visualPercent}%` }"
                   />
@@ -443,15 +448,26 @@ function formatDateTime(value: string | null) {
                 :disabled="busy"
                 :title="`Rev ${layer.revision} (${layer.label})：+${formatBytes(layer.deltaBytes)}`"
                 class="inline-flex h-4 min-w-0 items-center justify-center justify-self-center rounded px-1 font-mono text-[10px] tabular-nums transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.94] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
-                :class="
+                :class="[
+                  revisionSlotClass(layer.revision),
                   selectedLayer.revision === layer.revision
-                    ? 'bg-primary/10 font-semibold text-primary'
-                    : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
-                "
+                    ? 'zpdf-rev-tick-active font-semibold'
+                    : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground',
+                ]"
                 @click="selectLayerByTimelineStep(idx + 1, true)"
               >
-                <template v-if="showNodeLabel(idx)">R{{ layer.revision }}</template>
-                <span v-else class="size-1 rounded-full bg-current opacity-50" aria-hidden="true" />
+                <span v-if="showNodeLabel(idx)" class="inline-flex items-center gap-1">
+                  <span
+                    class="size-1.5 shrink-0 rounded-full bg-[var(--zpdf-rev-accent)]"
+                    aria-hidden="true"
+                  />
+                  R{{ layer.revision }}
+                </span>
+                <span
+                  v-else
+                  class="size-1.5 rounded-full bg-[var(--zpdf-rev-accent)] opacity-70"
+                  aria-hidden="true"
+                />
               </button>
             </div>
 
@@ -468,15 +484,14 @@ function formatDateTime(value: string | null) {
                   :key="`bar-${layer.revision}`"
                   type="button"
                   :title="`Rev ${layer.revision} (${layer.label})：+${formatBytes(layer.deltaBytes)}`"
-                  class="h-full border-r border-background/80 transition-opacity last:border-r-0 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
+                  class="h-full border-r border-background/80 bg-[var(--zpdf-rev-accent)] transition-opacity last:border-r-0 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
                   :class="[
-                    KIND_DOT_CLASS[layer.kind],
-                    selectedLayer.revision === layer.revision ? 'opacity-100' : 'opacity-40',
+                    revisionSlotClass(layer.revision),
+                    selectedLayer.revision === layer.revision
+                      ? 'opacity-100'
+                      : 'opacity-45 hover:opacity-80',
                   ]"
-                  @click="
-                    selectedRevision = layer.revision;
-                    layer.extractable && !busy && emit('select-revision', layer.revision);
-                  "
+                  @click="selectLayerByRevision(layer.revision, true)"
                 ></button>
               </div>
             </div>
@@ -484,14 +499,19 @@ function formatDateTime(value: string | null) {
 
           <div
             class="flex min-h-0 min-w-0 flex-1 flex-col gap-2 rounded-[11px] border p-3 text-[12px] outline-none transition-colors"
-            :class="
+            :class="[
+              revisionSlotClass(selectedLayer.revision),
               activeRevision === selectedLayer.revision
-                ? 'border-primary/50 bg-primary/[0.05]'
-                : 'border-foreground/[0.08] bg-background'
-            "
+                ? 'zpdf-rev-card-active'
+                : 'border-foreground/[0.08] bg-background',
+            ]"
           >
             <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">
+                <span
+                  class="size-2 shrink-0 rounded-full bg-[var(--zpdf-rev-accent)]"
+                  aria-hidden="true"
+                />
                 <span
                   class="font-mono text-[11px] font-semibold text-muted-foreground"
                   :title="`总计 ${formatBytes(layers.totalBytes)}`"
@@ -674,6 +694,7 @@ function formatDateTime(value: string | null) {
               :bytes="bytes"
               :revisions="layers.revisions"
               :selected-layer="selectedLayer"
+              @select-layer="selectLayerByRevision($event, true)"
             />
           </div>
         </div>
