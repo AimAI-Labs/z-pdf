@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { editor } from "monaco-editor";
-import { SwitchRoot, SwitchThumb } from "reka-ui";
 import { computed, reactive, ref, watch } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import type { PdfRevisionLayer } from "../api";
 import { formatRevisionStream } from "./revisionStreamFormatter";
 
@@ -16,10 +16,16 @@ const props = defineProps<{
 // Limit the editor model size while keeping the entire byte range available.
 const BYTES_PER_SEGMENT = 256 * 1024;
 
-const modes = reactive({ inline: false, annotated: false, incrementalOnly: false });
+const modes = reactive({
+  annotated: false,
+  formatted: false,
+  inline: false,
+  incrementalOnly: false,
+});
 const switches = [
+  { key: "annotated", label: "注释" },
+  { key: "formatted", label: "格式化" },
   { key: "inline", label: "内联显示" },
-  { key: "annotated", label: "带注释" },
   { key: "incrementalOnly", label: "只看增量" },
 ] as const;
 
@@ -59,11 +65,15 @@ watch([scopeStart, scopeEnd, () => props.selectedLayer.revision], () => {
 const display = computed(() => {
   const start = segmentStart.value;
   const end = segmentEnd.value;
+  const formatOptions = {
+    annotated: modes.annotated,
+    formatted: modes.formatted,
+  };
   const decorations: editor.IModelDeltaDecoration[] = [];
   let revealLine: number | undefined;
   if (!modes.inline) {
     return {
-      text: formatRevisionStream(props.bytes, start, end, modes.annotated),
+      text: formatRevisionStream(props.bytes, start, end, formatOptions),
       decorations,
       revealLine,
     };
@@ -77,8 +87,11 @@ const display = computed(() => {
     if (stop <= cursor) return;
     const selected = layer?.revision === props.selectedLayer.revision;
     const label = layer ? `第 ${layer.revision} 层 · ${layer.label}` : "未识别修订层";
-    const section = `── ${label} ──\n${formatRevisionStream(props.bytes, cursor, stop, modes.annotated)}`;
-    const lineCount = section.split("\n").length;
+    const body = formatRevisionStream(props.bytes, cursor, stop, formatOptions).replace(/\n$/, "");
+    const section = `── ${label} ──\n${body}`;
+    const sectionLines = section.split("\n");
+    const lineCount = sectionLines.length;
+    const lastLineLength = sectionLines[lineCount - 1]?.length ?? 0;
     const className = selected
       ? "zpdf-revision-stream-selected"
       : layer && layer.revision % 2 === 0
@@ -90,7 +103,7 @@ const display = computed(() => {
         startLineNumber: nextLine,
         endLineNumber: nextLine + lineCount - 1,
         startColumn: 1,
-        endColumn: section.length - section.lastIndexOf("\n"),
+        endColumn: lastLineLength + 1,
       },
       options: { isWholeLine: true, className },
     });
@@ -129,23 +142,18 @@ const display = computed(() => {
       <label
         v-for="{ key, label } in switches"
         :key="key"
-        class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground has-[:enabled]:cursor-pointer has-[:enabled]:hover:text-foreground"
+        class="inline-flex items-center gap-1.5 select-none text-[11px] text-muted-foreground has-[:enabled]:cursor-pointer has-[:enabled]:hover:text-foreground"
         :title="
           key === 'incrementalOnly' && !firstIncrement ? '当前 PDF 没有增量修订层' : undefined
         "
       >
-        <SwitchRoot
+        <Switch
           :model-value="modes[key]"
           :disabled="key === 'incrementalOnly' && !firstIncrement"
           :aria-label="label"
-          class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border border-foreground/15 bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
           @update:model-value="updateMode(key, $event)"
-        >
-          <SwitchThumb
-            class="block size-3 translate-x-0.5 rounded-full bg-background shadow-xs data-[state=checked]:translate-x-3.5"
-          />
-        </SwitchRoot>
-        {{ label }}
+        />
+        <span :class="modes[key] ? 'font-medium text-foreground' : ''">{{ label }}</span>
       </label>
       <div
         v-if="segmentCount > 1"
@@ -180,16 +188,37 @@ const display = computed(() => {
 </template>
 
 <style>
+.monaco-editor .view-overlays {
+  isolation: isolate;
+}
+
+.monaco-editor .zpdf-revision-stream-odd,
+.monaco-editor .zpdf-revision-stream-even,
+.monaco-editor .zpdf-revision-stream-selected {
+  z-index: -1;
+}
+
 .monaco-editor .zpdf-revision-stream-odd {
-  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  background: #dfe8f3;
 }
 
 .monaco-editor .zpdf-revision-stream-even {
-  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  background: #e5e5ea;
 }
 
 .monaco-editor .zpdf-revision-stream-selected {
-  background: color-mix(in srgb, var(--primary) 20%, transparent);
-  box-shadow: inset 2px 0 var(--primary);
+  background: #b6d4f7;
+}
+
+.dark .monaco-editor .zpdf-revision-stream-odd {
+  background: #1f2b38;
+}
+
+.dark .monaco-editor .zpdf-revision-stream-even {
+  background: #2c2c32;
+}
+
+.dark .monaco-editor .zpdf-revision-stream-selected {
+  background: #1a3f6b;
 }
 </style>

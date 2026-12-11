@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { AlertTriangle, Copy, Download, RefreshCw } from "@lucide/vue";
-import { SwitchRoot, SwitchThumb } from "reka-ui";
 import { computed, ref } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { useClipboardCopy } from "@/lib/clipboard";
 import { triggerTextDownload } from "@/lib/download";
 import { formatBytes } from "@/lib/format";
@@ -27,6 +27,7 @@ const emit = defineEmits<{
 type RawScope = "ALL" | "PAGE";
 const scope = ref<RawScope>("ALL");
 const showAnnotated = ref(false);
+const showFormatted = ref(false);
 const { copy } = useClipboardCopy({ errorMessage: "复制失败，请手动选中复制。" });
 
 const fullDocumentText = computed(() => {
@@ -53,63 +54,58 @@ const rawSource = computed<{ text: string; contentStreamOnly: boolean }>(() => {
 const displayedText = computed(() =>
   formatRawStreamDisplay(rawSource.value.text, {
     annotated: showAnnotated.value,
+    formatted: showFormatted.value,
     contentStreamOnly: rawSource.value.contentStreamOnly,
   }),
 );
 
-const displayedTitle = computed(() => {
-  const modeSuffix = showAnnotated.value ? "带注释流" : "完整解析流";
-  return scope.value === "ALL"
-    ? `整份 PDF 原始结构与 Content Stream（${modeSuffix}）`
-    : `第 ${props.pageNumber} 页原始 Content Stream（${modeSuffix}）`;
+const modeLabel = computed(() => {
+  if (showFormatted.value && showAnnotated.value) return "格式化与注释流";
+  if (showFormatted.value) return "格式化流";
+  if (showAnnotated.value) return "带注释流";
+  return "原始流";
 });
+
+const modeFileSuffix = computed(() => {
+  if (showFormatted.value && showAnnotated.value) return "formatted-annotated";
+  if (showFormatted.value) return "formatted";
+  if (showAnnotated.value) return "annotated";
+  return "raw";
+});
+
+const displayedTitle = computed(() =>
+  scope.value === "ALL"
+    ? `整份 PDF 原始结构与 Content Stream（${modeLabel.value}）`
+    : `第 ${props.pageNumber} 页原始 Content Stream（${modeLabel.value}）`,
+);
 
 function downloadRawText() {
   if (!displayedText.value) return;
   const base = props.filename.replace(/\.pdf$/i, "") || "document";
   const scopeSuffix = scope.value === "ALL" ? "full-stream" : `page-${props.pageNumber}-stream`;
-  const modeSuffix = showAnnotated.value ? "annotated" : "raw";
-  triggerTextDownload(displayedText.value, `${base}-${scopeSuffix}-${modeSuffix}.txt`);
+  triggerTextDownload(displayedText.value, `${base}-${scopeSuffix}-${modeFileSuffix.value}.txt`);
 }
 </script>
 
 <template>
   <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[12px]">
-    <div class="flex flex-wrap items-center gap-2.5">
-      <div class="inline-flex items-center gap-1" role="group" aria-label="原始流范围">
-        <Button
-          type="button"
-          size="xs"
-          :variant="scope === 'ALL' ? 'default' : 'outline'"
-          @click="scope = 'ALL'"
-        >
-          整份 PDF（完整）
-        </Button>
-        <Button
-          type="button"
-          size="xs"
-          :variant="scope === 'PAGE' ? 'default' : 'outline'"
-          @click="scope = 'PAGE'"
-        >
-          仅第 {{ pageNumber }} 页
-        </Button>
-      </div>
-
-      <label
-        class="inline-flex cursor-pointer items-center gap-1.5 select-none text-[11px] text-muted-foreground hover:text-foreground"
-        title="切换显示方式：关闭为完整解析的原始流，开启为带中文注释的流"
+    <div class="inline-flex items-center gap-1" role="group" aria-label="原始流范围">
+      <Button
+        type="button"
+        size="xs"
+        :variant="scope === 'ALL' ? 'default' : 'outline'"
+        @click="scope = 'ALL'"
       >
-        <SwitchRoot
-          v-model="showAnnotated"
-          aria-label="切换带注释的数据流"
-          class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border border-foreground/15 bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[state=checked]:border-primary data-[state=checked]:bg-primary"
-        >
-          <SwitchThumb
-            class="block size-3 translate-x-0.5 rounded-full bg-background shadow-xs transition-transform data-[state=checked]:translate-x-3.5"
-          />
-        </SwitchRoot>
-        <span :class="showAnnotated ? 'font-medium text-foreground' : ''">带注释</span>
-      </label>
+        整份 PDF（完整）
+      </Button>
+      <Button
+        type="button"
+        size="xs"
+        :variant="scope === 'PAGE' ? 'default' : 'outline'"
+        @click="scope = 'PAGE'"
+      >
+        仅第 {{ pageNumber }} 页
+      </Button>
     </div>
 
     <span v-if="rawStream" class="text-[11px] tabular-nums text-muted-foreground">
@@ -163,6 +159,21 @@ function downloadRawText() {
 
     <div v-if="displayedText" class="flex min-h-0 flex-1 flex-col gap-2">
       <CodePreview v-if="active" :text="displayedText" :title="displayedTitle" language="plaintext">
+        <label
+          class="inline-flex cursor-pointer items-center gap-1.5 select-none text-[11px] text-muted-foreground hover:text-foreground"
+          title="切换是否在 PDF 结构与指令旁显示中文注释"
+        >
+          <Switch v-model="showAnnotated" aria-label="注释" />
+          <span :class="showAnnotated ? 'font-medium text-foreground' : ''">注释</span>
+        </label>
+        <label
+          class="inline-flex cursor-pointer items-center gap-1.5 select-none text-[11px] text-muted-foreground hover:text-foreground"
+          title="切换是否按块缩进与字典分行格式化显示"
+        >
+          <Switch v-model="showFormatted" aria-label="格式化" />
+          <span :class="showFormatted ? 'font-medium text-foreground' : ''">格式化</span>
+        </label>
+        <span aria-hidden="true" class="mx-0.5 h-3.5 w-px bg-border" />
         <Button
           type="button"
           variant="ghost"
@@ -172,8 +183,8 @@ function downloadRawText() {
               displayedText,
               undefined,
               scope === 'ALL'
-                ? `已复制整份 PDF ${showAnnotated ? '带注释流源码' : '完整解析流源码'}。`
-                : `已复制第 ${pageNumber} 页${showAnnotated ? '带注释流源码' : '完整解析流源码'}。`,
+                ? `已复制整份 PDF ${modeLabel}源码。`
+                : `已复制第 ${pageNumber} 页${modeLabel}源码。`,
             )
           "
         >
