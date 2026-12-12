@@ -14,7 +14,7 @@ export interface UseCanvasKeyboardOptions {
 
 export function useCanvasKeyboard(options: UseCanvasKeyboardOptions) {
   function handleKeyDown(event: KeyboardEvent): void {
-    if (options.disabled?.() || !options.selectedId.value) return;
+    if (event.defaultPrevented || options.disabled?.() || !options.selectedId.value) return;
     const target = event.target as HTMLElement | null;
     if (
       target &&

@@ -175,7 +175,10 @@ function uniqueWidgetPages(field: Field): number[] {
 function focusField(index: number): void {
   const card = formRef.value?.querySelector<HTMLElement>(`#pdf-field-${index}`);
   const input = formRef.value?.querySelector<HTMLElement>(`#pdf-input-${index}`);
-  card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  card?.scrollIntoView({
+    block: "nearest",
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+  });
   (input ?? card)?.focus({ preventScroll: true });
 }
 
@@ -388,7 +391,9 @@ function handleSelectChange(fullName: string, raw: unknown) {
           <div
             class="flex items-center justify-between gap-2 text-[13px] font-semibold tracking-[-0.012em] text-foreground"
           >
-            <label :for="`pdf-input-${index}`" class="break-words">{{ field.fullName }}</label>
+            <label :for="`pdf-input-${index}`" class="min-w-0 wrap-anywhere">{{
+              field.fullName
+            }}</label>
             <div class="flex shrink-0 items-center gap-1">
               <span
                 v-if="overflowMap.has(field.fullName)"

@@ -180,7 +180,7 @@ defineExpose({ getText, setText, clear, resetCopyState });
 
 <template>
   <div class="flex min-h-[16rem] flex-1 flex-col gap-1.5">
-    <div class="flex shrink-0 items-center justify-between gap-2">
+    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
       <div class="flex items-baseline gap-2">
         <span class="text-[13px] font-semibold tracking-[-0.012em] text-foreground">
           Base64 文本
@@ -189,7 +189,7 @@ defineExpose({ getText, setText, clear, resetCopyState });
           {{ textLength.toLocaleString("zh-CN") }} 字符
         </span>
       </div>
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-1 max-sm:[&>button]:min-h-10">
         <Button
           v-if="editorReady && !editorFailed"
           type="button"

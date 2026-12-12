@@ -118,17 +118,20 @@ function handleOpenChange(open: boolean) {
 <template>
   <Dialog :open="open" @update:open="handleOpenChange">
     <DialogContent class="max-w-[min(48rem,calc(100%-2rem))] p-0">
-      <div v-if="template" class="flex max-h-[86dvh] flex-col">
+      <div
+        v-if="template"
+        class="flex max-h-[86dvh] flex-col overflow-y-auto max-sm:[&>div]:px-3 max-sm:[&>div]:shrink-0"
+      >
         <div class="flex items-start justify-between gap-3 border-b border-border px-6 py-4">
           <div class="flex items-center gap-3 min-w-0">
             <div
-              class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+              class="hidden size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary sm:flex"
             >
               <FileUp class="size-4.5" />
             </div>
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <DialogTitle class="text-[17px] font-semibold tracking-[-0.018em]">
+                <DialogTitle class="text-[15px] font-semibold tracking-[-0.018em] sm:text-[17px]">
                   导入 PDF 模板并拆分表单控件
                 </DialogTitle>
                 <StatusBadge :tone="sourceBadge.tone">{{ sourceBadge.label }}</StatusBadge>
@@ -158,7 +161,7 @@ function handleOpenChange(open: boolean) {
         <div
           class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/50 px-6 py-2.5"
         >
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <span class="text-[12px] font-medium text-muted-foreground">拆分模式</span>
             <div class="inline-flex rounded-sm border border-input bg-card p-0.5">
               <button
@@ -237,7 +240,9 @@ function handleOpenChange(open: boolean) {
             参考底图仅存在浏览器内存中，不会写入 IndexedDB 或服务端
           </p>
 
-          <div class="flex items-center gap-2">
+          <div
+            class="flex flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:[&>button]:min-h-11 max-sm:[&>button:last-child]:grow"
+          >
             <Button type="button" variant="outline" size="sm" @click="emit('close')">取消</Button>
             <template v-if="allControls.length > 0">
               <Button

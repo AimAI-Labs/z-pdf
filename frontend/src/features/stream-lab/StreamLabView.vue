@@ -107,10 +107,10 @@ function handleTrySnippet(payload: { title: string; code: string }) {
       </template>
 
       <template #right>
-        <Button as-child variant="outline" size="sm">
-          <RouterLink :to="{ name: 'composer' }">
+        <Button as-child variant="outline" size="sm" class="max-sm:w-11 max-sm:px-0">
+          <RouterLink :to="{ name: 'composer' }" aria-label="表单拼装器">
             <LayoutGrid aria-hidden="true" />
-            表单拼装器
+            <span class="max-sm:hidden">表单拼装器</span>
           </RouterLink>
         </Button>
       </template>
@@ -128,26 +128,34 @@ function handleTrySnippet(payload: { title: string; code: string }) {
         class="apple-frosted sticky top-0 z-20 shrink-0 border-b border-foreground/[0.08] px-4 py-2 sm:px-6"
       >
         <div class="mx-auto w-full max-w-[1440px] overflow-x-auto">
-          <TabsList aria-label="PDF 流知识实验模块" class="w-full min-w-[660px]">
+          <TabsList
+            aria-label="PDF 流知识实验模块"
+            class="w-full max-lg:[&>button]:min-h-11 max-lg:[&>button]:gap-1 max-lg:[&>button]:px-0.5 max-sm:[&>button]:flex-col"
+          >
             <TabsTrigger value="structure" class="px-3 text-[13px]">
               <Layers class="size-3.5 shrink-0" aria-hidden="true" />
-              文件结构与增量修订
+              <span class="max-lg:sr-only">文件结构与增量修订</span>
+              <span aria-hidden="true" class="lg:hidden">结构</span>
             </TabsTrigger>
             <TabsTrigger value="content-stream" class="px-3 text-[13px]">
               <FileCode2 class="size-3.5 shrink-0" aria-hidden="true" />
-              内容流单步沙盒
+              <span class="max-lg:sr-only">内容流单步沙盒</span>
+              <span aria-hidden="true" class="lg:hidden">内容流</span>
             </TabsTrigger>
             <TabsTrigger value="transform" class="px-3 text-[13px]">
               <Compass class="size-3.5 shrink-0" aria-hidden="true" />
-              坐标系与 CTM 矩阵
+              <span class="max-lg:sr-only">坐标系与 CTM 矩阵</span>
+              <span aria-hidden="true" class="lg:hidden">坐标</span>
             </TabsTrigger>
             <TabsTrigger value="filters-sign" class="px-3 text-[13px]">
               <Binary class="size-3.5 shrink-0" aria-hidden="true" />
-              过滤压缩与签章 ByteRange
+              <span class="max-lg:sr-only">过滤压缩与签章 ByteRange</span>
+              <span aria-hidden="true" class="lg:hidden">签章</span>
             </TabsTrigger>
             <TabsTrigger value="reference" class="px-3 text-[13px]">
               <BookOpen class="size-3.5 shrink-0" aria-hidden="true" />
-              操作符与字典速查
+              <span class="max-lg:sr-only">操作符与字典速查</span>
+              <span aria-hidden="true" class="lg:hidden">速查</span>
             </TabsTrigger>
           </TabsList>
         </div>
@@ -172,7 +180,7 @@ function handleTrySnippet(payload: { title: string; code: string }) {
             </span>
           </div>
 
-          <TabsContent value="structure">
+          <TabsContent value="structure" class="max-lg:[&_.grid>*]:min-w-0">
             <StructureLab />
           </TabsContent>
           <TabsContent value="content-stream">
@@ -181,7 +189,10 @@ function handleTrySnippet(payload: { title: string; code: string }) {
           <TabsContent value="transform">
             <TransformLab />
           </TabsContent>
-          <TabsContent value="filters-sign">
+          <TabsContent
+            value="filters-sign"
+            class="max-lg:[&_.grid>*]:min-w-0 max-lg:[&_input]:min-w-0"
+          >
             <FilterAndSignLab />
           </TabsContent>
           <TabsContent value="reference">

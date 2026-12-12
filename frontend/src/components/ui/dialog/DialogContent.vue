@@ -39,7 +39,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits);
       v-bind="{ ...$attrs, ...forwarded }"
       :class="
         cn(
-          'apple-overlay-shadow fixed top-1/2 left-1/2 z-[60] grid w-full max-w-[min(26rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 overscroll-contain rounded-xl border border-foreground/[0.08] bg-card text-card-foreground outline-none',
+          'apple-overlay-shadow fixed top-1/2 left-1/2 z-[60] grid grid-cols-1 w-full max-w-[min(26rem,calc(100%-2rem))] max-h-[calc(100dvh-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-xl border border-foreground/[0.08] bg-card text-card-foreground outline-none',
           'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-200 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
           props.class,
         )

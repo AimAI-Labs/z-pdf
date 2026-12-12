@@ -151,7 +151,7 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
 
     await attachPendingBackgrounds();
     options.libraryTab.value = "preset";
-    toast.success("已载入参考底图，可直接从左侧拖放预设控件进行对照排版并保存到文件夹。");
+    toast.success("已载入参考底图，可从控件库添加预设控件进行对照排版并保存到文件夹。");
   }
 
   async function handleImportSave(payload: {

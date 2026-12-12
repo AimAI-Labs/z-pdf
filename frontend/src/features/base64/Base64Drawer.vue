@@ -284,7 +284,7 @@ onUnmounted(() => {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    class="size-7 shrink-0"
+                    class="size-11 shrink-0 sm:size-7"
                     aria-label="关闭 Base64 抽屉"
                   >
                     <X class="size-4" />
@@ -292,7 +292,9 @@ onUnmounted(() => {
                 </DialogClose>
               </header>
 
-              <div class="drawer-body flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
+              <div
+                class="drawer-body flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain p-3 sm:p-4"
+              >
                 <div
                   class="shrink-0 space-y-3 rounded-md border border-dashed border-input bg-background p-3.5"
                 >
@@ -305,7 +307,9 @@ onUnmounted(() => {
                     @change="fileChanged"
                   />
 
-                  <div class="flex flex-wrap items-center gap-2">
+                  <div
+                    class="flex flex-wrap items-center gap-2 max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1"
+                  >
                     <Button
                       type="button"
                       variant="outline"
@@ -370,7 +374,9 @@ onUnmounted(() => {
                   @clear="handleEditorClear"
                 />
 
-                <div class="flex shrink-0 flex-wrap items-center gap-2">
+                <div
+                  class="flex shrink-0 flex-wrap items-center gap-2 max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1"
+                >
                   <Button
                     type="button"
                     variant="default"

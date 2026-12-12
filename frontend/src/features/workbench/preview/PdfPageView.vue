@@ -202,7 +202,7 @@ function handleFrameMouseLeave() {
 }
 
 function toggleGuidePin(event: MouseEvent) {
-  if (!overlay.showGuides.value || !overlay.pinGuidesEnabled.value || event.button !== 2) return;
+  if (!overlay.showGuides.value || !overlay.pinGuidesEnabled.value) return;
   const point = pointerToPdf(event);
   if (!point) return;
   event.preventDefault();
@@ -213,6 +213,14 @@ function toggleGuidePin(event: MouseEvent) {
 function handlePageClick(event: MouseEvent) {
   if (overlay.textEdit.enabled.value) return;
   if (overlay.picking.value || !pageReady.value || renderError.value) return;
+  if (
+    overlay.pinGuidesEnabled.value &&
+    event instanceof PointerEvent &&
+    event.pointerType === "touch"
+  ) {
+    toggleGuidePin(event);
+    return;
+  }
   const selection = window.getSelection();
   if (selection && !selection.isCollapsed && selection.toString().length > 0) return;
 

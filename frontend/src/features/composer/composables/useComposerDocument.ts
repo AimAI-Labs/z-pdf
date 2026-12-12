@@ -26,7 +26,6 @@ export function useComposerDocument(options: UseComposerDocumentOptions) {
   const currentPageIndex = ref(0);
   const selectedInstanceId = ref<string | null>(null);
   const exportFilename = ref("composed-form.pdf");
-  const zoom = ref(1);
   const snapToGrid = ref(true);
   const busyExporting = ref(false);
 
@@ -216,7 +215,6 @@ export function useComposerDocument(options: UseComposerDocumentOptions) {
     currentPageIndex,
     selectedInstanceId,
     exportFilename,
-    zoom,
     snapToGrid,
     busyExporting,
     currentPage,

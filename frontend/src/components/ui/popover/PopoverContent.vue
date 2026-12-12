@@ -37,7 +37,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits);
       v-bind="{ ...$attrs, ...forwarded }"
       :class="
         cn(
-          'apple-frosted-white apple-overlay-shadow z-40 w-64 rounded-lg border border-foreground/[0.08] p-4 text-popover-foreground outline-none',
+          'apple-frosted-white apple-overlay-shadow z-40 w-64 max-w-[calc(100dvw-1rem)] max-h-(--reka-popover-content-available-height) overflow-y-auto overscroll-contain rounded-lg border border-foreground/[0.08] p-4 text-popover-foreground outline-none',
           'origin-(--reka-popover-content-transform-origin) data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-1 data-[side=right]:slide-in-from-left-1 data-[side=top]:slide-in-from-bottom-1 duration-150',
           props.class,
         )

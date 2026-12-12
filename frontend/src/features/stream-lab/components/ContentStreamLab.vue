@@ -346,7 +346,10 @@ const yGridLines = [60, 120, 180, 240];
           <span class="text-[11px] text-muted-foreground">后缀语法</span>
         </div>
 
-        <div v-if="leftMode === 'step'" class="max-h-[560px] flex-1 overflow-y-auto p-2.5">
+        <div
+          v-if="leftMode === 'step'"
+          class="max-h-[560px] flex-1 overflow-y-auto p-2.5 max-lg:max-h-[45dvh] max-lg:overscroll-y-auto"
+        >
           <ol class="space-y-1">
             <li v-for="ins in currentEvaluation.instructions" :key="ins.index">
               <button

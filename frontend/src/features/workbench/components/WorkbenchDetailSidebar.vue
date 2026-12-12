@@ -290,7 +290,10 @@ defineExpose({ focusField });
         @update:model-value="emit('update:tab', String($event))"
       >
         <div class="shrink-0 border-b border-foreground/[0.06] bg-card px-3 py-2.5">
-          <TabsList aria-label="文档详情">
+          <TabsList
+            aria-label="文档详情"
+            class="@container max-[961px]:[&>button]:min-h-11 max-[961px]:[&>button]:text-[13px] [&_svg]:@max-[21rem]:hidden"
+          >
             <TabsTrigger value="fields" class="gap-1 px-1 text-[11.5px] sm:text-[12px]">
               <SlidersHorizontal class="size-3.5 shrink-0" />
               字段
@@ -549,16 +552,22 @@ defineExpose({ focusField });
   overflow: hidden;
 }
 
-@media (max-width: 960px) {
+@media (width < 961px) {
   .details {
     border-left: 0;
     border-top: 1px solid var(--border);
   }
+  .details :deep(input:is([type="text"], [type="number"], [type="search"])) {
+    min-width: 0;
+    min-height: 2.5rem;
+    font-size: 1rem;
+  }
   .detail-panel {
-    max-height: 70dvh;
+    max-height: max(22rem, 70dvh);
+    overscroll-behavior-y: auto;
   }
   .detail-panel-flex {
-    max-height: 70dvh;
+    max-height: max(22rem, 70dvh);
   }
 }
 </style>

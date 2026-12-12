@@ -53,7 +53,7 @@ function updateNumber(
 
 <template>
   <aside
-    class="flex h-full min-h-0 w-[18.5rem] shrink-0 flex-col border-l border-border bg-card max-[1100px]:w-full max-[1100px]:border-l-0 max-[1100px]:border-t"
+    class="flex h-full min-h-0 w-[18.5rem] shrink-0 flex-col border-l border-border bg-card max-[1100px]:w-full max-[1100px]:border-l-0 max-[1100px]:overflow-y-auto max-[1100px]:[&_:is(input:not([type=checkbox]),select)]:min-h-11 max-[1100px]:[&_:is(input:not([type=checkbox]),select)]:text-base"
   >
     <div class="shrink-0 border-b border-foreground/[0.06] px-4 py-3">
       <div class="flex items-center justify-between gap-2">
@@ -65,7 +65,7 @@ function updateNumber(
     </div>
 
     <template v-if="item">
-      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 text-[13px]">
+      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 text-[13px] max-[1100px]:min-h-44">
         <section class="space-y-3">
           <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             基础标识
@@ -429,7 +429,7 @@ function updateNumber(
           type="button"
           variant="secondary"
           size="sm"
-          class="w-full justify-center"
+          class="w-full justify-center whitespace-normal break-all"
           @click="emit('saveToFolder', item)"
         >
           <BookmarkPlus class="size-3.5" />

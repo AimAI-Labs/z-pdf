@@ -51,9 +51,9 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
 
 <template>
   <aside
-    class="flex min-h-0 w-[19.5rem] shrink-0 flex-col border-r border-border bg-card max-[1100px]:w-full max-[1100px]:border-r-0 max-[1100px]:border-b"
+    class="flex min-h-0 w-[19.5rem] shrink-0 flex-col border-r border-border bg-card max-[1100px]:w-full max-[1100px]:border-r-0 max-[1100px]:overflow-y-auto max-[1100px]:[&_button]:min-h-10 max-[1100px]:[&_button]:min-w-10"
   >
-    <Tabs v-model="libraryTab" class="flex min-h-0 flex-1 flex-col">
+    <Tabs v-model="libraryTab" class="flex min-h-0 flex-1 flex-col max-[1100px]:min-h-[32rem]">
       <div class="shrink-0 border-b border-foreground/[0.06] px-3.5 pt-3 pb-2.5 space-y-2.5">
         <TabsList aria-label="控件来源" class="w-full">
           <TabsTrigger value="project" class="flex-1 gap-1 text-[12px]">
@@ -68,14 +68,14 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
 
         <div class="relative">
           <Search
-            class="pointer-events-none absolute top-2 left-2.5 size-3.5 text-muted-foreground"
+            class="pointer-events-none absolute top-1/2 -translate-y-1/2 left-2.5 size-3.5 text-muted-foreground"
           />
           <input
             v-model="searchKeyword"
             type="search"
             placeholder="筛选控件名称或字段…"
             aria-label="筛选控件"
-            class="h-7.5 w-full rounded-sm border border-input bg-background pr-2.5 pl-8 text-[12px] focus-visible:outline-2 focus-visible:outline-ring"
+            class="h-7.5 w-full rounded-sm border border-input bg-background pr-2.5 pl-8 text-[12px] max-[1100px]:h-11 max-[1100px]:text-base focus-visible:outline-2 focus-visible:outline-ring"
           />
         </div>
       </div>
@@ -133,7 +133,7 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
                 </span>
               </button>
               <div
-                class="flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+                class="flex shrink-0 items-center gap-0.5 opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus-within:opacity-100"
               >
                 <button
                   type="button"
@@ -236,7 +236,7 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
                   </Button>
                   <button
                     type="button"
-                    class="flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive focus:opacity-100"
+                    class="flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive focus:opacity-100"
                     title="从文件夹移除"
                     aria-label="从文件夹移除控件"
                     @click="emit('remove-saved', ctrl)"
@@ -252,7 +252,7 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
 
       <TabsContent value="preset" class="min-h-0 flex-1 overflow-y-auto p-3 space-y-2">
         <p class="px-0.5 text-[11px] text-muted-foreground">
-          点击「添加」或直接拖拽控件到中间画布上进行可视化排布。
+          点击「添加」将控件放到画布上，再拖动调整位置。
         </p>
         <div
           v-for="preset in filteredPresets"

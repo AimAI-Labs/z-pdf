@@ -170,7 +170,7 @@ onBeforeUnmount(revokeCustomSealUrl);
 </script>
 
 <template>
-  <section class="grid gap-3.5" aria-label="模拟盖章">
+  <section class="grid grid-cols-1 gap-3.5" aria-label="模拟盖章">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="text-[14px] font-semibold tracking-[-0.014em] text-foreground">模拟盖章</h3>
       <StatusBadge>本地模拟</StatusBadge>
@@ -290,8 +290,10 @@ onBeforeUnmount(revokeCustomSealUrl);
       </div>
     </div>
 
-    <div class="grid gap-2.5 rounded-md border border-foreground/[0.08] bg-background p-3">
-      <div class="grid gap-1">
+    <div
+      class="grid grid-cols-1 gap-2.5 rounded-md border border-foreground/[0.08] bg-background p-3"
+    >
+      <div class="grid grid-cols-1 gap-1">
         <span class="text-[12px] font-medium text-foreground">盖章定位方式</span>
         <Select v-model="locateMode">
           <SelectTrigger class="h-8 w-full bg-card text-[12px]">
@@ -310,7 +312,7 @@ onBeforeUnmount(revokeCustomSealUrl);
         v-if="
           locateMode === 'UNSIGNED_FIELD' || (locateMode === 'AUTO' && signatureFields.length > 0)
         "
-        class="grid gap-1"
+        class="grid grid-cols-1 gap-1"
       >
         <span class="text-[11px] text-muted-foreground">目标签名域</span>
         <Select v-model="signatureFieldName">
@@ -356,8 +358,8 @@ onBeforeUnmount(revokeCustomSealUrl);
         <template v-else>
           {{
             locateMode === "PLACEMENT"
-              ? "请点击左侧预览底部控制栏的「章位」框选矩形，或展开其坐标面板输入 PDF 坐标。"
-              : "未选定画布坐标（如需指定区域，可在左侧预览底部控制栏点击「章位」）。"
+              ? "请在预览底部点击「章位」框选矩形，或展开坐标面板输入 PDF 坐标。"
+              : "未选定画布坐标。如需指定区域，可在预览底部点击「章位」。"
           }}
         </template>
       </div>

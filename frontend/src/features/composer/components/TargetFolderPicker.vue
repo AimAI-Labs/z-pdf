@@ -67,14 +67,14 @@ defineExpose({ resetInline });
 <template>
   <div class="border-b border-border bg-secondary/70 px-6 py-3.5 space-y-2.5">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2 min-w-0 flex-1">
+      <div class="flex items-center gap-2 min-w-0 flex-1 max-sm:basis-full">
         <label for="import-target-folder" class="shrink-0 text-[13px] font-medium text-foreground">
           保存至项目文件夹
         </label>
         <select
           id="import-target-folder"
           v-model="selectedFolderId"
-          class="h-8 min-w-[12rem] flex-1 max-w-xs rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          class="h-8 min-w-0 flex-1 max-w-xs rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           <option v-for="folder in folders" :key="folder.id" :value="folder.id">
             {{ folder.name }}

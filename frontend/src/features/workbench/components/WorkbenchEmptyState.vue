@@ -67,7 +67,7 @@ const gridTheme = computed(() =>
 
 <template>
   <div
-    class="relative isolate flex min-h-full flex-col items-center justify-center overflow-hidden bg-background px-6 py-16 text-center"
+    class="relative isolate flex min-h-full flex-col items-center justify-center overflow-hidden bg-background px-4 py-7 text-center sm:px-6 sm:py-16"
   >
     <div aria-hidden="true" class="pointer-events-none absolute inset-0 z-0">
       <ShapeGrid
@@ -102,7 +102,7 @@ const gridTheme = computed(() =>
         );
       "
     />
-    <div class="relative z-10 flex max-w-xl flex-col items-center gap-5">
+    <div class="relative z-10 flex w-full max-w-xl flex-col items-center gap-4 sm:gap-5">
       <div
         class="flex size-14 items-center justify-center rounded-lg border border-foreground/[0.06] bg-card/85 backdrop-blur-md"
         aria-hidden="true"
@@ -111,7 +111,7 @@ const gridTheme = computed(() =>
       </div>
       <div class="space-y-3">
         <h2
-          class="text-[32px] font-semibold leading-[1.12] tracking-[-0.025em] text-foreground text-balance sm:text-[40px]"
+          class="text-[clamp(1.5rem,0.75rem+5vw,2rem)] font-semibold leading-[1.12] tracking-[-0.025em] text-foreground text-balance sm:text-[40px]"
         >
           PDF 无状态处理工作台
         </h2>
@@ -122,11 +122,14 @@ const gridTheme = computed(() =>
           字段、执行签章验签，或使用纯本地 PDF ⇄ Base64 互转工具。
         </p>
       </div>
-      <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+      <div
+        class="grid w-full max-w-sm grid-cols-2 gap-2.5 pt-1 max-sm:[&>:is(button,a)]:min-h-11 max-sm:[&>:is(button,a)]:px-2 sm:flex sm:max-w-none sm:flex-wrap sm:items-center sm:justify-center sm:gap-3"
+      >
         <Button
           type="button"
           variant="default"
           size="lg"
+          class="col-span-full"
           :disabled="disabled"
           @click="emit('pick-file')"
         >
@@ -137,19 +140,19 @@ const gridTheme = computed(() =>
           type="button"
           variant="secondary-pill"
           size="lg"
-          class="bg-background/65 backdrop-blur-xs"
+          class="col-span-full bg-background/65 backdrop-blur-xs"
           @click="emit('open-base64')"
         >
           <ArrowLeftRight class="size-4" />
           打开 PDF ⇄ Base64
         </Button>
-        <Button as-child variant="outline" size="lg" class="rounded-full">
+        <Button as-child variant="outline" size="lg" class="rounded-full max-sm:text-[13px]">
           <RouterLink :to="{ name: 'composer' }">
             <LayoutGrid class="size-4" />
             表单控件拼装器
           </RouterLink>
         </Button>
-        <Button as-child variant="outline" size="lg" class="rounded-full">
+        <Button as-child variant="outline" size="lg" class="rounded-full max-sm:text-[13px]">
           <RouterLink :to="{ name: 'stream-lab' }">
             <BookOpen class="size-4" />
             PDF 流实验室
@@ -175,7 +178,7 @@ const gridTheme = computed(() =>
             </span>
           </div>
           <div class="flex items-center gap-2">
-            <span v-if="shortcutLabel" class="text-xs text-muted-foreground">
+            <span v-if="shortcutLabel" class="hidden text-xs text-muted-foreground sm:inline">
               按
               <kbd
                 class="rounded-xs border border-foreground/15 bg-card px-1.5 py-0.5 text-[11px] font-medium text-foreground"
@@ -188,7 +191,7 @@ const gridTheme = computed(() =>
               type="button"
               :disabled="disabled || clearingCache"
               title="清空全部缓存的 PDF"
-              class="inline-flex h-6 items-center gap-1 rounded-xs px-1.5 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+              class="inline-flex h-11 items-center gap-1 rounded-xs px-1.5 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 sm:h-6"
               @click="emit('clear-recent')"
             >
               <LoaderCircle
@@ -207,7 +210,7 @@ const gridTheme = computed(() =>
           <li v-for="(pdf, index) in recentPdfs" :key="pdf.sha256" class="flex items-center">
             <button
               type="button"
-              class="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
+              class="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50 max-sm:flex-wrap sm:min-h-10"
               :disabled="disabled || clearingCache || deletingCacheKeys?.has(pdf.sha256)"
               @click="emit('open-recent', pdf.sha256)"
             >
@@ -217,8 +220,13 @@ const gridTheme = computed(() =>
               >
                 {{ index + 1 }}
               </span>
-              <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span class="min-w-0 flex-1 truncate" :title="pdf.name">{{ pdf.name }}</span>
+              <FileText
+                class="size-4 shrink-0 text-muted-foreground max-sm:hidden"
+                aria-hidden="true"
+              />
+              <span class="min-w-0 flex-1 truncate max-sm:basis-28" :title="pdf.name">{{
+                pdf.name
+              }}</span>
               <span
                 v-for="tag in formatRecentSignatureTags(pdf)"
                 :key="tag"
@@ -245,7 +253,7 @@ const gridTheme = computed(() =>
               :aria-label="`删除缓存 ${pdf.name}`"
               title="删除该缓存"
               :disabled="disabled || clearingCache || deletingCacheKeys?.has(pdf.sha256)"
-              class="mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+              class="mr-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 sm:size-7"
               @click="emit('delete-recent', pdf.sha256)"
             >
               <LoaderCircle

@@ -22,7 +22,7 @@ const emit = defineEmits<{
       <Layers class="size-6 text-muted-foreground" />
       <p class="text-[13px] font-medium text-foreground">画布尚无控件</p>
       <p class="text-[12px] leading-relaxed text-muted-foreground">
-        从左侧点击或拖拽控件到白纸画布上，即可调整位置、编辑属性并拼装导出为 PDF。
+        在控件库中添加控件后，即可调整位置、编辑属性并导出 PDF。
       </p>
     </div>
 

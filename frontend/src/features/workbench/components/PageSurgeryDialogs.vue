@@ -224,7 +224,9 @@ function submitMerge() {
       <div
         class="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-4 text-[13px]"
       >
-        <div class="grid grid-cols-2 gap-3 text-[12px]">
+        <div
+          class="grid grid-cols-2 gap-3 text-[12px] [&_input]:min-w-0 max-sm:[&_input]:h-11 max-sm:[&_input]:text-base"
+        >
           <label class="grid gap-1.5">
             <span class="text-muted-foreground">上边距 (pt)</span>
             <input
@@ -267,7 +269,7 @@ function submitMerge() {
           </label>
         </div>
 
-        <div class="flex items-center gap-4 text-[12px]">
+        <div class="flex flex-wrap items-center gap-4 text-[12px]">
           <label
             class="inline-flex items-center gap-1.5"
             :class="selectedPages.length === 0 ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
@@ -383,7 +385,7 @@ function submitMerge() {
         </div>
 
         <div
-          class="grid max-h-60 gap-1.5 overflow-y-auto rounded-[11px] border border-foreground/[0.08] bg-background/70 p-2.5"
+          class="grid grid-cols-1 max-h-60 gap-1.5 overflow-y-auto rounded-[11px] border border-foreground/[0.08] bg-background/70 p-2.5"
         >
           <p
             v-if="mergeQueue.length === 0"

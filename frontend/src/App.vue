@@ -5,7 +5,7 @@ import { Toaster } from "@/components/ui/toast";
 
 <template>
   <div
-    class="h-dvh w-full overflow-hidden bg-background text-foreground max-[960px]:h-auto max-[960px]:min-h-dvh max-[960px]:overflow-visible"
+    class="h-dvh w-full overflow-hidden bg-background text-foreground max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-visible"
   >
     <RouterView />
     <Toaster />

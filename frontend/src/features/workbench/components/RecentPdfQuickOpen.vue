@@ -131,7 +131,12 @@ function handleMenuKeydown(event: KeyboardEvent): void {
       </Button>
     </PopoverTrigger>
 
-    <PopoverContent align="end" class="w-80 p-1.5 sm:w-96" @open-auto-focus="focusInitialItem">
+    <PopoverContent
+      align="end"
+      :collision-padding="8"
+      class="w-80 p-1.5 sm:w-96"
+      @open-auto-focus="focusInitialItem"
+    >
       <div
         ref="menuContainer"
         role="menu"
@@ -150,11 +155,11 @@ function handleMenuKeydown(event: KeyboardEvent): void {
               {{ recentPdfs.length }}
             </span>
           </div>
-          <span aria-hidden="true">{{ quickHint }}</span>
+          <span class="max-sm:hidden" aria-hidden="true">{{ quickHint }}</span>
         </div>
 
         <ul
-          class="flex max-h-[min(22rem,55vh)] flex-col gap-0.5 overflow-y-auto overscroll-contain pr-0.5"
+          class="flex max-h-[min(22rem,55dvh)] flex-col gap-0.5 overflow-y-auto overscroll-contain pr-0.5"
         >
           <li
             v-for="(pdf, index) in recentPdfs"

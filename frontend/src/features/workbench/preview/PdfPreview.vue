@@ -107,7 +107,7 @@ const placementPanel = useTemplateRef<InstanceType<typeof PlacementPanel>>("plac
 const placementPanelLayer = useTemplateRef<HTMLElement>("placementPanelLayer");
 const dockHeight = ref(40);
 
-const showGuides = ref(true);
+const showGuides = ref(window.matchMedia("(min-width: 640px)").matches);
 const pinGuidesEnabled = ref(false);
 const xray = ref<XRayOptions>({
   boxes: false,
@@ -116,9 +116,8 @@ const xray = ref<XRayOptions>({
   hotspots: false,
 });
 const infoDrawerOpen = ref(false);
-const thumbnailsOpen = ref(
-  typeof window === "undefined" ? true : window.matchMedia("(min-width: 961px)").matches,
-);
+const desktopLayout = window.matchMedia("(min-width: 961px)");
+const thumbnailsOpen = ref(desktopLayout.matches);
 const pageStates = shallowRef(new Map<number, PageRenderState>());
 const fallbackAspectRatio = ref(DEFAULT_PAGE_ASPECT_RATIO);
 const hasMeasuredAspect = ref(false);
@@ -372,11 +371,13 @@ function handleDocumentKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  desktopLayout.addEventListener("change", syncThumbnailLayout);
   document.addEventListener("pointerdown", handleDocumentPointerDown, true);
   document.addEventListener("keydown", handleDocumentKeydown);
 });
 
 onBeforeUnmount(() => {
+  desktopLayout.removeEventListener("change", syncThumbnailLayout);
   document.removeEventListener("pointerdown", handleDocumentPointerDown, true);
   document.removeEventListener("keydown", handleDocumentKeydown);
 });
@@ -473,6 +474,11 @@ watch(
   },
 );
 
+function syncThumbnailLayout() {
+  thumbnailsOpen.value = desktopLayout.matches;
+  void syncRailLayout(thumbnailsOpen.value, false);
+}
+
 function toggleThumbnails() {
   thumbnailsOpen.value = !thumbnailsOpen.value;
   void syncRailLayout(thumbnailsOpen.value, true);
@@ -485,9 +491,7 @@ function closeThumbnails() {
 
 function handleSelectThumbnail(targetPage: number) {
   jumpToPage(targetPage);
-  if (typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches) {
-    closeThumbnails();
-  }
+  if (!desktopLayout.matches) closeThumbnails();
 }
 
 function handlePageViewport(payload: {
@@ -613,8 +617,11 @@ function toggleGuides() {
         <div
           v-if="placementEnabled && panelOpen"
           ref="placementPanelLayer"
-          class="absolute right-4 z-30 w-[340px] max-w-[calc(100%-2rem)]"
-          :style="{ bottom: `${placementPanelBottom}px` }"
+          class="absolute right-4 z-30 w-[340px] max-w-[calc(100%-2rem)] overflow-y-auto overscroll-contain rounded-[14px]"
+          :style="{
+            bottom: `${placementPanelBottom}px`,
+            maxHeight: `calc(100% - ${placementPanelBottom + 8}px)`,
+          }"
         >
           <PlacementPanel
             ref="placementPanel"
@@ -636,13 +643,15 @@ function toggleGuides() {
 
         <div
           v-if="placementEnabled && picking"
-          class="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-foreground/90 px-3 py-1 text-[11px] leading-relaxed text-background shadow-sm"
+          class="pointer-events-none absolute left-1/2 top-3 z-30 w-max max-w-[calc(100%-5rem)] -translate-x-1/2 rounded-md bg-foreground/90 px-3 py-1 text-[11px] leading-relaxed text-background shadow-sm"
           role="status"
         >
           <template v-if="firstCorner">
             已在第 {{ firstCorner.pageNumber }} 页选取首个角点 · 请选择同页的另一个角
           </template>
-          <template v-else>点选矩形的第一个角 · Esc 退出</template>
+          <template v-else
+            >点选矩形的第一个角<span class="pointer-coarse:hidden"> · Esc 退出</span></template
+          >
         </div>
 
         <div
@@ -665,7 +674,7 @@ function toggleGuides() {
               class="preview-page-slot"
             >
               <div
-                v-if="resolvedPageCount > 1"
+                :class="{ 'min-[961px]:hidden': resolvedPageCount === 1 }"
                 class="mb-2 text-center text-[11px] font-normal tabular-nums tracking-[-0.01em] text-muted-foreground"
                 aria-hidden="true"
               >
@@ -747,11 +756,15 @@ function toggleGuides() {
   width: max-content;
   margin-inline: auto;
 }
-@media (max-width: 960px) {
+@media (width < 961px) {
   .preview-body {
     flex: none;
-    min-height: 22rem;
-    height: 62dvh;
+    min-height: clamp(14rem, 100dvh - 6.5rem, 20rem);
+    height: 64dvh;
+  }
+  .preview-area {
+    padding: 28px 10px 20px;
+    overscroll-behavior-y: auto;
   }
 }
 </style>

@@ -99,6 +99,6 @@ function resolveTone(status: string | undefined): ToastTone {
   </ToastRoot>
 
   <ToastViewport
-    class="fixed top-14 left-1/2 z-60 flex w-full max-w-[min(25rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2 p-0 outline-none"
+    class="fixed top-14 left-1/2 z-60 flex w-full max-w-[min(25rem,calc(100%-2rem))] -translate-x-1/2 flex-col gap-2 p-0 outline-none max-[961px]:top-[max(4rem,env(safe-area-inset-top))] max-[961px]:max-h-[32dvh] max-[961px]:overflow-y-auto max-[961px]:[&>li]:shrink-0"
   />
 </template>

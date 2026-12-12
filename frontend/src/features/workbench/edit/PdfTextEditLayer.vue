@@ -378,6 +378,7 @@ function handleContainerKeydown(event: KeyboardEvent) {
   pointer-events: none;
 }
 .text-edit-block {
+  touch-action: none;
   position: absolute;
   border: 1px dashed transparent;
   background: transparent;

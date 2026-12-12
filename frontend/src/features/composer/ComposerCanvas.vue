@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, toRef, useTemplateRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, toRef, useTemplateRef } from "vue";
 import CanvasControlRenderer from "./components/CanvasControlRenderer.vue";
 import { useCanvasInteraction } from "./composables/useCanvasInteraction";
 import { useCanvasKeyboard } from "./composables/useCanvasKeyboard";
@@ -10,7 +10,7 @@ import type { CanvasControl } from "./types";
 const props = defineProps<{
   pageWidth: number;
   pageHeight: number;
-  zoom: number;
+  zoom: number | "fit";
   snapToGrid: boolean;
   items: CanvasControl[];
   selectedId: string | null;
@@ -27,6 +27,20 @@ const emit = defineEmits<{
 }>();
 
 const sheetRef = useTemplateRef<HTMLDivElement>("sheetRef");
+const stageRef = useTemplateRef<HTMLDivElement>("stageRef");
+const stageWidth = ref(0);
+const zoom = computed(() => {
+  if (props.zoom !== "fit") return props.zoom;
+  return stageWidth.value > 0 ? Math.min(1, stageWidth.value / props.pageWidth) : 1;
+});
+
+const observer = new ResizeObserver(([entry]) => {
+  if (entry?.contentRect.width) stageWidth.value = entry.contentRect.width;
+});
+onMounted(() => {
+  if (stageRef.value) observer.observe(stageRef.value);
+});
+onBeforeUnmount(() => observer.disconnect());
 
 const {
   dropOver,
@@ -41,7 +55,7 @@ const {
   sheetRef,
   pageWidth: toRef(props, "pageWidth"),
   pageHeight: toRef(props, "pageHeight"),
-  zoom: toRef(props, "zoom"),
+  zoom,
   snapToGrid: toRef(props, "snapToGrid"),
   onSelect: (id) => emit("select", id),
   onUpdateItem: (id, patch) => emit("updateItem", id, patch),
@@ -59,27 +73,28 @@ useCanvasKeyboard({
 });
 
 const sheetStyle = computed(() => {
-  const gridStepPx = GRID_STEP * 2 * props.zoom;
+  const gridStepPx = GRID_STEP * 2 * zoom.value;
   return {
-    width: `${Math.round(props.pageWidth * props.zoom)}px`,
-    height: `${Math.round(props.pageHeight * props.zoom)}px`,
+    width: `${Math.round(props.pageWidth * zoom.value)}px`,
+    height: `${Math.round(props.pageHeight * zoom.value)}px`,
     backgroundSize: props.snapToGrid ? `${gridStepPx}px ${gridStepPx}px` : undefined,
   };
 });
 
 function itemStyle(item: CanvasControl) {
   return {
-    left: `${item.x * props.zoom}px`,
-    top: `${item.y * props.zoom}px`,
-    width: `${item.width * props.zoom}px`,
-    height: `${item.height * props.zoom}px`,
+    left: `${item.x * zoom.value}px`,
+    top: `${item.y * zoom.value}px`,
+    width: `${item.width * zoom.value}px`,
+    height: `${item.height * zoom.value}px`,
   };
 }
 </script>
 
 <template>
   <div
-    class="composer-stage relative flex-1 overflow-auto bg-background p-6 sm:p-10"
+    ref="stageRef"
+    class="composer-stage relative min-w-0 flex-1 overflow-auto bg-background px-3 py-6 sm:p-10"
     @click.self="emit('select', null)"
   >
     <div class="mx-auto flex w-fit flex-col items-center gap-2">
@@ -111,7 +126,7 @@ function itemStyle(item: CanvasControl) {
           :key="item.instanceId"
           :style="itemStyle(item)"
           :class="[
-            'group absolute cursor-move box-border',
+            'group absolute cursor-move touch-none box-border',
             selectedId === item.instanceId
               ? 'z-20 ring-2 ring-primary ring-offset-1'
               : 'z-10 hover:ring-1 hover:ring-primary/50',
@@ -132,7 +147,7 @@ function itemStyle(item: CanvasControl) {
           </span>
           <div
             v-if="selectedId === item.instanceId"
-            class="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize rounded-xs border border-white bg-primary"
+            class="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize rounded-xs border border-white bg-primary pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
             title="拖拽调整尺寸"
             @pointerdown="startResize($event, item)"
             @pointermove="handlePointerMove"
@@ -143,8 +158,8 @@ function itemStyle(item: CanvasControl) {
       </div>
 
       <p class="text-[11px] tabular-nums text-muted-foreground">
-        画布尺寸 {{ pageWidth }} × {{ pageHeight }} pt · 缩放 {{ Math.round(zoom * 100) }}% ·
-        选中控件可用方向键微调（Shift+方向键 8pt）
+        画布尺寸 {{ pageWidth }} × {{ pageHeight }} pt · 缩放 {{ Math.round(zoom * 100) }}%
+        <span class="max-[1100px]:hidden"> · 选中控件可用方向键微调（Shift+方向键 8pt）</span>
       </p>
     </div>
   </div>

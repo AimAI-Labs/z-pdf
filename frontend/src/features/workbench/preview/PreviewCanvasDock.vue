@@ -150,7 +150,7 @@ const XRAY_ITEMS: ReadonlyArray<{
 
 <template>
   <div
-    class="canvas-dock-wrap pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-end"
+    class="canvas-dock-wrap pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-end max-[961px]:static max-[961px]:shrink-0 max-[961px]:justify-center max-[961px]:p-2"
   >
     <div
       ref="dockElement"
@@ -158,7 +158,7 @@ const XRAY_ITEMS: ReadonlyArray<{
       aria-label="PDF 画布控制栏"
       class="canvas-dock apple-frosted-white apple-overlay-shadow pointer-events-auto inline-flex max-w-full flex-wrap items-center justify-end gap-1 rounded-[14px] border border-foreground/[0.08] p-1.5"
     >
-      <div class="flex items-center gap-0.5">
+      <div class="dock-pages flex items-center gap-0.5">
         <button
           type="button"
           aria-label="上一页"
@@ -199,7 +199,7 @@ const XRAY_ITEMS: ReadonlyArray<{
 
       <span class="mx-0.5 h-4 w-px shrink-0 bg-foreground/[0.08]" aria-hidden="true"></span>
 
-      <div class="flex items-center gap-1">
+      <div class="dock-guides flex items-center gap-1">
         <button
           type="button"
           :aria-pressed="showGuides"
@@ -220,8 +220,8 @@ const XRAY_ITEMS: ReadonlyArray<{
           type="button"
           :aria-pressed="pinGuidesEnabled"
           :disabled="!showGuides"
-          aria-label="右击固定"
-          title="在 PDF 页面右击固定坐标线，再右击解除"
+          aria-label="固定坐标线"
+          title="在 PDF 页面轻触或右击固定坐标线，再次操作可解除"
           class="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] font-normal tracking-[-0.01em] transition-[color,background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.96] motion-reduce:active:scale-100"
           :class="
             pinGuidesEnabled
@@ -231,7 +231,7 @@ const XRAY_ITEMS: ReadonlyArray<{
           @click="emit('toggle-pin')"
         >
           <Pin class="size-3.5 shrink-0" />
-          <span class="dock-label">右击固定</span>
+          <span class="dock-label">固定坐标</span>
         </button>
 
         <Popover>
@@ -310,7 +310,7 @@ const XRAY_ITEMS: ReadonlyArray<{
       <template v-if="placementEnabled">
         <span class="mx-0.5 h-4 w-px shrink-0 bg-foreground/[0.08]" aria-hidden="true"></span>
 
-        <div class="flex items-center">
+        <div class="dock-placement flex items-center">
           <button
             ref="placementTrigger"
             type="button"
@@ -355,7 +355,7 @@ const XRAY_ITEMS: ReadonlyArray<{
 
       <span class="mx-0.5 h-4 w-px shrink-0 bg-foreground/[0.08]" aria-hidden="true"></span>
 
-      <div class="flex items-center gap-0.5">
+      <div class="dock-zoom flex items-center gap-0.5">
         <button
           type="button"
           aria-label="缩小"
@@ -371,7 +371,7 @@ const XRAY_ITEMS: ReadonlyArray<{
           :min="MIN_ZOOM"
           :max="MAX_ZOOM"
           :step="0.01"
-          class="relative mx-1 flex h-7 w-20 touch-none items-center select-none"
+          class="dock-slider relative mx-1 flex h-7 w-20 touch-none items-center select-none"
           @update:model-value="updateZoom($event?.[0])"
         >
           <SliderTrack class="relative h-1 w-full overflow-hidden rounded-full bg-muted">
@@ -424,9 +424,73 @@ const XRAY_ITEMS: ReadonlyArray<{
   -webkit-appearance: none;
   margin: 0;
 }
-@container (max-width: 560px) {
+@container (max-width: 720px) {
   .dock-label {
     display: none;
+  }
+}
+@media (width < 961px) {
+  .canvas-dock {
+    justify-content: center;
+    gap: 0;
+    padding: 0.25rem;
+  }
+  .canvas-dock :deep(button),
+  .dock-page-input {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+    justify-content: center;
+  }
+  .dock-page-input {
+    font-size: 1rem;
+  }
+  @container (max-width: 640px) {
+    .canvas-dock {
+      display: grid;
+      width: 100%;
+      max-width: 26rem;
+      grid-template-columns: auto 1fr auto;
+      justify-items: center;
+    }
+    .dock-pages {
+      grid-column: 1 / 3;
+    }
+    .dock-guides {
+      gap: 0.125rem;
+    }
+    .dock-guides button {
+      padding-inline: 0.25rem;
+    }
+    .dock-placement .dock-label {
+      display: inline;
+    }
+    .canvas-dock > span,
+    .dock-placement ~ .dock-zoom .dock-slider {
+      display: none;
+    }
+    .dock-zoom {
+      grid-column: 1 / -1;
+      justify-content: center;
+    }
+    .dock-placement ~ .dock-zoom {
+      grid-column: 2 / -1;
+    }
+  }
+  @container (max-width: 360px) {
+    .dock-pages button,
+    .dock-guides button {
+      min-width: 2.25rem;
+    }
+    .dock-pages label {
+      padding-inline: 0;
+      white-space: nowrap;
+    }
+    .dock-placement button {
+      padding-inline: 0.25rem;
+    }
+    .dock-placement .dock-label {
+      font-size: 0.6875rem;
+    }
   }
 }
 </style>

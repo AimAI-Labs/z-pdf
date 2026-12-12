@@ -773,7 +773,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="workbench-shell relative flex h-full w-full flex-col bg-background text-foreground"
+    class="relative flex h-dvh w-full flex-col bg-background text-foreground"
     :class="{ 'select-none': resizingSidebar }"
     v-on="dropHandlers"
   >
@@ -847,7 +847,10 @@ onBeforeUnmount(() => {
       </template>
     </InfoNotice>
 
-    <main class="workbench-main min-h-0 flex-1" :class="{ 'overflow-y-auto': !currentSnapshot }">
+    <main
+      class="min-h-0 flex-1 max-[961px]:overflow-y-auto"
+      :class="{ 'overflow-y-auto': !currentSnapshot }"
+    >
       <div
         v-if="currentSnapshot && displayedSnapshot"
         class="reading-layout"
@@ -1110,11 +1113,7 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
-@media (max-width: 960px) {
-  .workbench-shell {
-    height: auto;
-    min-height: 100dvh;
-  }
+@media (width < 961px) {
   .reading-layout {
     grid-template-columns: minmax(0, 1fr);
     height: auto;

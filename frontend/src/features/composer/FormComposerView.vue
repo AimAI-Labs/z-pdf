@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from "vue";
+import { Library, PanelsTopLeft, SlidersHorizontal } from "@lucide/vue";
+import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
+import { computed, ref, useTemplateRef } from "vue";
 import ConfirmDialog from "@/components/shared/ConfirmDialog.vue";
 import FileDropOverlay from "@/components/shared/FileDropOverlay.vue";
 import { useConfirmDialog } from "@/components/shared/useConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { useFileDrop } from "@/lib/fileDrop";
+import { useCompactLayout } from "@/lib/useCompactLayout";
 import ComposerCanvas from "./ComposerCanvas.vue";
 import ControlInspector from "./ControlInspector.vue";
 import FolderDialog from "./FolderDialog.vue";
@@ -16,6 +19,20 @@ import { useComposerLibrary } from "./composables/useComposerLibrary";
 import { useTemplateImport } from "./composables/useTemplateImport";
 
 const templateFileInput = useTemplateRef<HTMLInputElement>("templateFileInput");
+const panes = [
+  { id: "library", label: "控件库", icon: Library },
+  { id: "canvas", label: "画布", icon: PanelsTopLeft },
+  { id: "inspector", label: "属性", icon: SlidersHorizontal },
+] as const;
+const activePane = ref("library");
+const compact = useCompactLayout();
+const zoom = ref<number | "fit">();
+const canvasZoom = computed({
+  get: () => zoom.value ?? (compact.value ? "fit" : 1),
+  set: (value: number | "fit") => {
+    zoom.value = value;
+  },
+});
 
 const {
   confirmation: confirmDialog,
@@ -82,7 +99,7 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
 
 <template>
   <div
-    class="composer-shell relative flex h-full w-full flex-col bg-background text-foreground"
+    class="composer-shell relative flex h-dvh w-full flex-col bg-background text-foreground"
     v-on="dropHandlers"
   >
     <FileDropOverlay
@@ -101,7 +118,7 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
 
     <ComposerToolbar
       v-model:export-filename="doc.exportFilename.value"
-      v-model:zoom="doc.zoom.value"
+      v-model:zoom="canvasZoom"
       :current-page-preset-id="doc.currentPagePresetId.value"
       :current-page-index="doc.currentPageIndex.value"
       :page-count="doc.pages.value.length"
@@ -134,8 +151,28 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
       @export-pdf="doc.handleExportPdf"
     />
 
-    <div class="flex min-h-0 flex-1 max-[1100px]:flex-col max-[1100px]:overflow-y-auto">
+    <RadioGroupRoot
+      v-model="activePane"
+      orientation="horizontal"
+      aria-label="拼装器视图"
+      class="flex shrink-0 gap-1 border-b bg-card p-1 min-[1100px]:hidden"
+    >
+      <RadioGroupItem
+        v-for="pane in panes"
+        :key="pane.id"
+        :value="pane.id"
+        :aria-controls="`composer-${pane.id}`"
+        class="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-sm text-sm text-muted-foreground focus-visible:outline-2 data-[state=checked]:bg-primary/10 data-[state=checked]:font-semibold data-[state=checked]:text-primary"
+      >
+        <component :is="pane.icon" class="size-4" aria-hidden="true" />
+        {{ pane.label }}
+      </RadioGroupItem>
+    </RadioGroupRoot>
+
+    <div class="flex min-h-0 flex-1">
       <ControlLibrarySidebar
+        id="composer-library"
+        :class="{ 'max-[1100px]:hidden': activePane !== 'library' }"
         v-model:library-tab="library.libraryTab.value"
         v-model:search-keyword="library.searchKeyword.value"
         :folders="library.folders.value"
@@ -149,24 +186,35 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
         @clear-database="library.requestClearDatabase"
         @rename-folder="library.openRenameFolder"
         @delete-folder="library.requestDeleteFolder"
-        @apply-all="doc.applyAllFolderControlsToCanvas"
+        @apply-all="
+          doc.applyAllFolderControlsToCanvas();
+          activePane = 'canvas';
+        "
         @import-template="triggerImportPick"
-        @add-saved="doc.addSavedControlToCanvas"
+        @add-saved="
+          doc.addSavedControlToCanvas($event);
+          activePane = 'canvas';
+        "
         @remove-saved="library.removeSavedControl"
-        @add-preset="doc.addPresetToCanvas"
+        @add-preset="
+          doc.addPresetToCanvas($event);
+          activePane = 'canvas';
+        "
         @save-preset="library.savePresetToFolder"
       />
 
       <ComposerCanvas
+        id="composer-canvas"
+        :class="{ 'max-[1100px]:hidden': activePane !== 'canvas' }"
         :page-width="doc.currentPage.value.width"
         :page-height="doc.currentPage.value.height"
-        :zoom="doc.zoom.value"
+        :zoom="canvasZoom"
         :snap-to-grid="doc.snapToGrid.value"
         :items="doc.currentPage.value.items"
         :selected-id="doc.selectedInstanceId.value"
         :background-url="templateImport.currentBackgroundUrl.value"
         :show-background="templateImport.showBackground.value"
-        :keyboard-disabled="anyDialogOpen"
+        :keyboard-disabled="anyDialogOpen || (activePane !== 'canvas' && compact)"
         @select="doc.selectedInstanceId.value = $event"
         @update-item="doc.updateCanvasItem"
         @delete-item="doc.removeCanvasItem"
@@ -174,6 +222,8 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
       />
 
       <ControlInspector
+        id="composer-inspector"
+        :class="{ 'max-[1100px]:hidden': activePane !== 'inspector' }"
         :item="doc.selectedControl.value"
         :page-items="doc.currentPage.value.items"
         :page-width="doc.currentPage.value.width"
@@ -207,9 +257,15 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
       :reparsing="templateImport.reparsingMode.value"
       @close="templateImport.importDialogOpen.value = false"
       @create-folder="library.handleInlineCreateFolder"
-      @use-background-only="templateImport.handleImportUseBackgroundOnly"
+      @use-background-only="
+        templateImport.handleImportUseBackgroundOnly();
+        activePane = 'canvas';
+      "
       @change-mode="templateImport.handleChangeParseMode"
-      @save="templateImport.handleImportSave"
+      @save="
+        templateImport.handleImportSave($event);
+        activePane = $event.applyToCanvas ? 'canvas' : 'library';
+      "
     />
 
     <ConfirmDialog

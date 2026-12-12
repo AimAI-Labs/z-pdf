@@ -337,11 +337,12 @@ async function jumpToMatch(index: number) {
           </TabsTrigger>
           <TabsTrigger value="raw" class="px-1.5 text-[12px]">
             <Code2 class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
-            原始 Content Stream
+            <span class="@min-[25rem]:hidden">原始流</span>
+            <span class="@max-[25rem]:hidden">原始 Content Stream</span>
           </TabsTrigger>
           <TabsTrigger value="cos" class="px-1.5 text-[12px]">
             <Network class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
-            COS 对象树
+            <span>COS<span class="@min-[25rem]:inline hidden"> 对象树</span></span>
           </TabsTrigger>
         </TabsList>
         <Button as-child variant="outline" size="xs" class="shrink-0">

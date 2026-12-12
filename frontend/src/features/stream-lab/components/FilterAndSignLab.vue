@@ -412,7 +412,10 @@ function bytePercent(part: number, total: number): string {
           </div>
 
           <div
-            class="flex min-h-12 w-full gap-1 overflow-hidden rounded-md p-0.5 text-[11px] font-semibold"
+            role="region"
+            aria-label="签章字节范围"
+            tabindex="0"
+            class="flex min-h-12 w-full gap-1 overflow-hidden rounded-md p-0.5 text-[11px] font-semibold max-lg:overflow-x-auto max-lg:[&>div]:min-w-max"
           >
             <div
               class="flex flex-col items-center justify-center rounded-l-[5px] px-2 py-1 transition-colors"

@@ -75,7 +75,7 @@ defineExpose({ focusPickingButton, focusCoordinateInput });
         type="button"
         aria-label="关闭章位定位"
         title="关闭"
-        class="-mr-1 -mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-[color,background-color] duration-150 hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+        class="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-[color,background-color] duration-150 hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring pointer-coarse:size-11"
         @click="emit('close')"
       >
         <X class="size-3.5" />

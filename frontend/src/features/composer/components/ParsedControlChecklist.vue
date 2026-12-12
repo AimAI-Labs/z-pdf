@@ -28,7 +28,9 @@ const allSelected = computed(
 </script>
 
 <template>
-  <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+  <div
+    class="min-h-0 flex-1 overflow-y-auto px-6 py-4 max-sm:flex-none max-sm:max-h-[50dvh] max-md:min-h-40"
+  >
     <div
       v-if="allControls.length === 0"
       class="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-secondary/40 px-6 py-10 text-center"

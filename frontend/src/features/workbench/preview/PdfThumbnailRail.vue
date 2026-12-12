@@ -146,6 +146,7 @@ function rotateSelectedPages() {
               manageMode,
           }"
           :aria-pressed="manageMode"
+          aria-label="页面管理"
           title="页面手术模式：提取 / 删除 / 旋转 / 裁剪 / 合并"
           @click="manageMode = !manageMode"
         >
@@ -168,7 +169,7 @@ function rotateSelectedPages() {
           </button>
           <span class="tabular-nums">已选 {{ selectedPages.length }}</span>
         </div>
-        <div class="grid grid-cols-5 gap-1">
+        <div class="grid grid-cols-5 gap-1 max-[961px]:[&>button]:h-11">
           <button
             type="button"
             :disabled="busy || selectedPages.length === 0"
@@ -396,7 +397,18 @@ function rotateSelectedPages() {
   contain-intrinsic-size: auto 176px;
 }
 
-@media (max-width: 960px) {
+@media (width < 961px) {
+  .thumb-slot,
+  .thumb-panel {
+    width: min(16rem, 100dvw - 4rem);
+  }
+
+  .thumb-toggle {
+    width: 44px;
+    height: 44px;
+    top: 5px;
+  }
+
   .thumb-backdrop {
     display: block;
     position: absolute;
