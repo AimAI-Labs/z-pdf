@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  defineAsyncComponent,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -17,7 +18,6 @@ import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
 import { useWorkbenchActions } from "./composables/useWorkbenchActions";
 import { toast } from "@/components/ui/toast";
-import Base64Drawer from "@/features/base64/Base64Drawer.vue";
 import { useFileDrop } from "@/lib/fileDrop";
 import {
   api,
@@ -38,7 +38,6 @@ import {
 } from "./api";
 import DocumentTransformDialog from "./components/DocumentTransformDialog.vue";
 import PageSurgeryDialogs from "./components/PageSurgeryDialogs.vue";
-import WorkbenchDetailSidebar from "./components/WorkbenchDetailSidebar.vue";
 import WorkbenchEmptyState from "./components/WorkbenchEmptyState.vue";
 import WorkbenchLoadingSkeleton from "./components/WorkbenchLoadingSkeleton.vue";
 import WorkbenchTopBar from "./components/WorkbenchTopBar.vue";
@@ -49,8 +48,13 @@ import { useStreamSync } from "./composables/useStreamSync";
 import { useTextEditing } from "./edit/useTextEditing";
 import { useWorkbenchSnapshot } from "./composables/useWorkbenchSnapshot";
 import { useXfaWorkspace } from "./composables/useXfaWorkspace";
-import PdfPreview from "./preview/PdfPreview.vue";
 import { isSealRect } from "./stream/sealRects";
+
+const Base64Drawer = defineAsyncComponent(() => import("@/features/base64/Base64Drawer.vue"));
+const PdfPreview = defineAsyncComponent(() => import("./preview/PdfPreview.vue"));
+const WorkbenchDetailSidebar = defineAsyncComponent(
+  () => import("./components/WorkbenchDetailSidebar.vue"),
+);
 
 const route = useRoute();
 const router = useRouter();
@@ -68,6 +72,8 @@ const tab = ref("fields");
 const streamSubTab = ref("events");
 const diagnosticsSubTab = ref("preflight");
 const base64Open = ref(false);
+// 首次打开才加载，之后由 Reka 管理关闭动画和焦点恢复。
+const base64Requested = ref(false);
 const textEditOpen = ref(false);
 const transformDialogOpen = ref(false);
 const cropDialogOpen = ref(false);
@@ -101,6 +107,7 @@ const {
 } = useResizableSidebar();
 
 function setBase64Open(open: boolean) {
+  if (open) base64Requested.value = true;
   base64Open.value = open;
   if (!open && route.query.tool === "base64") {
     const nextQuery = { ...route.query };
@@ -390,7 +397,11 @@ function onFileSelected(event: Event) {
 }
 
 const { dragging, handlers: dropHandlers } = useFileDrop({
-  disabled: () => busy.value || inspecting.value || Boolean(confirmation.value),
+  disabled: () =>
+    busy.value ||
+    inspecting.value ||
+    Boolean(confirmation.value) ||
+    (base64Open.value && !base64Drawer.value),
   onFile: (file) => {
     if (base64Open.value) {
       base64Drawer.value?.loadLocalFileForEncode(file);
@@ -574,7 +585,7 @@ watch(
   () => route.query.tool,
   (tool) => {
     if (tool === "base64") {
-      base64Open.value = true;
+      setBase64Open(true);
     }
   },
   { immediate: true },
@@ -934,6 +945,7 @@ onBeforeUnmount(() => {
     </main>
 
     <Base64Drawer
+      v-if="base64Requested"
       ref="base64Drawer"
       :open="base64Open"
       :filename="displayedSnapshot?.filename"

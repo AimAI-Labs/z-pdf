@@ -3,11 +3,54 @@ import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
+// 按依赖顺序提取 Monaco 模块，先匹配的组会包含其依赖。
+// 同一层中的具体目录放在通配目录之前，避免按字节切开互相依赖的模块。
+function monacoChunk(name: string, modules: RegExp) {
+  const root = "/monaco-editor/esm/vs/";
+  return {
+    name: `monaco-${name}`,
+    test(id: string) {
+      const path = id.replaceAll("\\", "/");
+      const start = path.indexOf(root);
+      return start >= 0 && modules.test(path.slice(start + root.length));
+    },
+  };
+}
+
 export default defineConfig({
   plugins: lazyPlugins(() => [vue(), tailwindcss()]),
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+    },
+  },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "runtime",
+              test: /[\\/]node_modules[\\/](?:@vue|vue|vue-router)[\\/]|vite[\\/]preload-helper/,
+            },
+            { name: "icons", test: /[\\/]@lucide[\\/]vue[\\/]/ },
+            { name: "reka", test: /[\\/]reka-ui[\\/]/, tags: ["$initial"] },
+            {
+              name: "overlays",
+              test: /[\\/]reka-ui[\\/]dist[\\/](?:Dialog|AlertDialog|FocusScope|Popper|DismissableLayer)[\\/]/,
+            },
+            // 将样式保留为单独的懒加载文件，遵循原有层叠顺序。
+            monacoChunk("styles", /\.css$/),
+            monacoChunk("base", /^base\/(?:common|browser\/(?!ui\/))/),
+            monacoChunk("ui", /^base\//),
+            monacoChunk("platform", /^platform\//),
+            monacoChunk("core", /^editor\/common\/(?:core|config|cursor|languages|diff)\//),
+            monacoChunk("model", /^editor\/common\//),
+            monacoChunk("view", /^editor\/browser\/(?:view|viewParts|controller)\//),
+            monacoChunk("browser", /^editor\/browser\//),
+          ],
+        },
+      },
     },
   },
   fmt: {

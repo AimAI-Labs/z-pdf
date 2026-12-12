@@ -4,13 +4,12 @@ import {
   type RouteRecordRaw,
   type RouterHistory,
 } from "vue-router";
-import WorkbenchView from "../features/workbench/WorkbenchView.vue";
 
 export const routes: RouteRecordRaw[] = [
   {
     path: "/",
     name: "workbench",
-    component: WorkbenchView,
+    component: () => import("../features/workbench/WorkbenchView.vue"),
     meta: { title: "文档工作台" },
   },
   {

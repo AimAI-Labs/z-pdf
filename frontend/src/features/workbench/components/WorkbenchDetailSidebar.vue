@@ -11,7 +11,7 @@ import {
   Stethoscope,
   X,
 } from "@lucide/vue";
-import { computed, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, defineAsyncComponent, reactive, shallowRef, useTemplateRef, watch } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
@@ -41,14 +41,17 @@ import type {
 } from "../api";
 import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "../composables/useResizableSidebar";
 import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
-import CosTreeTab from "../diagnostics/CosTreeTab.vue";
 import TextEditPanel from "../edit/TextEditPanel.vue";
 import type { TextEditing } from "../edit/useTextEditing";
-import LayersInspector from "../layers/LayersInspector.vue";
-import DiagnosticsInspector from "../diagnostics/DiagnosticsInspector.vue";
-import SigningPanel from "../signing/SigningPanel.vue";
-import StreamInspector from "../stream/StreamInspector.vue";
-import XfaInspector from "../xfa/XfaInspector.vue";
+
+const SigningPanel = defineAsyncComponent(() => import("../signing/SigningPanel.vue"));
+const LayersInspector = defineAsyncComponent(() => import("../layers/LayersInspector.vue"));
+const DiagnosticsInspector = defineAsyncComponent(
+  () => import("../diagnostics/DiagnosticsInspector.vue"),
+);
+const StreamInspector = defineAsyncComponent(() => import("../stream/StreamInspector.vue"));
+const CosTreeTab = defineAsyncComponent(() => import("../diagnostics/CosTreeTab.vue"));
+const XfaInspector = defineAsyncComponent(() => import("../xfa/XfaInspector.vue"));
 
 const props = defineProps<{
   snapshot: PdfSnapshot;
@@ -121,6 +124,18 @@ const props = defineProps<{
   resourcesLoading: boolean;
   resourcesError: string;
 }>();
+
+// Reka 保留隐藏的面板。首次访问时才挂载内容，切换标签时保留本份文档的输入与滚动位置。
+const openedTabs = reactive(new Set<string>());
+watch(
+  [() => props.documentSnapshot.key, () => props.tab, () => props.streamSubTab],
+  ([key, tab, streamTab], [previousKey]) => {
+    if (key !== previousKey) openedTabs.clear();
+    openedTabs.add(tab);
+    if (tab === "stream" && streamTab === "cos") openedTabs.add("cos");
+  },
+  { immediate: true },
+);
 
 const verification = shallowRef<VerifyResult>();
 watch(
@@ -359,6 +374,7 @@ defineExpose({ focusField });
         </TabsContent>
         <TabsContent v-if="snapshot.inspected" value="signing" class="detail-panel-flex p-4">
           <SigningPanel
+            v-if="openedTabs.has('signing')"
             :snapshot-key="snapshot.key"
             :cache-key="snapshot.cacheKey"
             :bytes="snapshot.bytes"
@@ -380,6 +396,7 @@ defineExpose({ focusField });
         </TabsContent>
         <TabsContent value="layers" class="detail-panel-flex p-4">
           <LayersInspector
+            v-if="openedTabs.has('layers')"
             :key="documentSnapshot.key"
             :layers="currentLayers"
             :bytes="documentSnapshot.bytes"
@@ -406,6 +423,7 @@ defineExpose({ focusField });
           class="min-h-0 flex-1 flex-col p-4 data-[state=active]:flex max-[960px]:h-[max(26rem,70dvh)] max-[960px]:flex-none"
         >
           <StreamInspector
+            v-if="openedTabs.has('stream')"
             :key="snapshot.key"
             :sub-tab="streamSubTab"
             :dynamic-xfa="dynamicXfa"
@@ -433,6 +451,7 @@ defineExpose({ focusField });
           >
             <template #cos>
               <CosTreeTab
+                v-if="openedTabs.has('cos')"
                 :root="cosRoot"
                 :loading="cosRootLoading"
                 :error="cosRootError"
@@ -449,6 +468,7 @@ defineExpose({ focusField });
         </TabsContent>
         <TabsContent v-if="snapshot.inspected" value="diagnostics" class="detail-panel-flex p-4">
           <DiagnosticsInspector
+            v-if="openedTabs.has('diagnostics')"
             :key="snapshot.key"
             :snapshot="snapshot"
             :layers="currentLayers"
