@@ -56,21 +56,16 @@ const drawerBody = useTemplateRef<HTMLDivElement>("drawerBody");
           <SplitterPanel :default-size="65" :min-size="5" :max-size="65" class="max-md:hidden" />
           <SplitterResizeHandle
             aria-label="调整文本抽屉宽度"
-            class="group/handle pointer-events-auto relative z-10 -mr-1 w-2 touch-none cursor-col-resize bg-transparent outline-none max-md:hidden"
-          >
-            <span
-              aria-hidden="true"
-              class="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors duration-150 group-hover/handle:bg-foreground/30 group-data-[state=drag]/handle:bg-foreground/45"
-            />
-          </SplitterResizeHandle>
+            class="peer/handle pointer-events-auto relative z-10 -mr-1 w-2 touch-none cursor-col-resize outline-none max-md:hidden"
+          />
           <SplitterPanel
             :default-size="35"
             :min-size="35"
             :max-size="95"
-            class="max-md:flex-[1_1_0%]!"
+            class="relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-px before:transition-colors before:duration-150 peer-hover/handle:before:bg-foreground/30 peer-data-[state=drag]/handle:before:bg-foreground/45 motion-safe:group-data-[state=open]/drawer:animate-in motion-safe:group-data-[state=closed]/drawer:animate-out motion-safe:slide-in-from-right-full motion-safe:slide-out-to-right-full motion-safe:duration-200 max-md:flex-[1_1_0%]!"
           >
             <div
-              class="pointer-events-auto flex h-full min-w-0 flex-col gap-3 bg-card p-4 shadow-2xl motion-safe:group-data-[state=open]/drawer:animate-in motion-safe:group-data-[state=closed]/drawer:animate-out motion-safe:slide-in-from-right-full motion-safe:slide-out-to-right-full motion-safe:duration-200"
+              class="pointer-events-auto flex h-full min-w-0 flex-col gap-3 bg-card p-4 shadow-2xl"
             >
               <div class="flex shrink-0 items-center justify-between gap-3">
                 <DialogTitle class="min-w-0 truncate text-base font-semibold">{{
