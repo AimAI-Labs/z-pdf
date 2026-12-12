@@ -56,5 +56,17 @@ describe("textBlocks", () => {
     ]);
     expect(blocks).toHaveLength(1);
     expect(blocks[0].text).toBe("Valid");
+    expect(blocks[0].rotation).toBe(0);
+  });
+
+  it("extracts 90-degree rotated text with bounding box and angle", () => {
+    const blocks = extractTextBlocks(0, [
+      { str: "竖排", transform: [0, 12, -12, 0, 200, 300], width: 24, height: 12 },
+      { str: "文本", transform: [0, 12, -12, 0, 200, 326], width: 24, height: 12 },
+    ]);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].rotation).toBe(90);
+    expect(blocks[0].text).toBe("竖排文本");
+    expect(blocks[0].bbox.y2).toBeGreaterThan(340);
   });
 });

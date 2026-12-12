@@ -4,7 +4,12 @@ import type { Viewport } from "@/lib/pdfjs";
 import { clientPointToPdf, rectangleStyle } from "../preview/pdfCoords";
 import { PREVIEW_OVERLAY_KEY } from "../preview/previewContext";
 import type { TextBlock } from "./textBlocks";
-import { MAX_TEXT_EDIT_LENGTH } from "./useTextEditing";
+import {
+  estimateNewTextRect,
+  isDraftModified,
+  MAX_TEXT_EDIT_LENGTH,
+  type TextEditDraft,
+} from "./useTextEditing";
 
 const props = defineProps<{
   pageNumber: number;
@@ -20,10 +25,11 @@ const editing = overlay.textEdit!;
 
 const container = useTemplateRef<HTMLElement>("container");
 const editingKey = ref<string | null>(null);
+const editingJustCreated = ref(false);
 const editValue = ref("");
 
 interface DragState {
-  block: TextBlock;
+  key: string;
   startPdf: { x: number; y: number };
   originDx: number;
   originDy: number;
@@ -35,11 +41,29 @@ const drag = ref<DragState | null>(null);
 // 拖动结束后浏览器仍可能派发 dblclick，用短标记避免刚拖完就进入编辑态。
 let justDragged = false;
 
-const visibleBlocks = computed(() => {
+interface LayerBlockItem {
+  key: string;
+  draft: TextEditDraft;
+  labelText: string;
+  style: Record<string, string>;
+  originStyle: Record<string, string>;
+  scaledFontSize: number;
+  tagBelow: boolean;
+  moved: boolean;
+  dirty: boolean;
+  dragging: boolean;
+  selected: boolean;
+  error: boolean;
+}
+
+const visibleBlocks = computed<LayerBlockItem[]>(() => {
   const view = props.viewport;
   if (!view || props.renderError) return [];
   const scaleFactor = view.scale * (view.userUnit || 1);
-  return props.blocks.map((block) => {
+  const pageIndex = props.pageNumber - 1;
+  const items: LayerBlockItem[] = [];
+
+  for (const block of props.blocks) {
     const draft = editing.draftOf(block);
     const offsetX = draft.dx;
     const offsetY = draft.dy;
@@ -56,31 +80,56 @@ const visibleBlocks = computed(() => {
       4,
     );
     const topPx = Number.parseFloat(style.top);
-    const scaledFontSize = Math.max(8, draft.fontSize * scaleFactor);
-    return {
-      block,
+    items.push({
+      key: block.key,
       draft,
+      labelText: block.text,
       style,
       originStyle,
-      scaledFontSize,
+      scaledFontSize: Math.max(8, draft.fontSize * scaleFactor),
       tagBelow: Number.isFinite(topPx) && topPx < 22,
       moved: offsetX !== 0 || offsetY !== 0,
-      dragging: drag.value?.block.key === block.key && drag.value?.moved === true,
+      dirty: isDraftModified(draft),
+      dragging: drag.value?.key === block.key && drag.value?.moved === true,
       selected: editing.selectedKey.value === block.key,
       error: editing.errorKey.value === block.key,
-    };
-  });
+    });
+  }
+
+  for (const draft of editing.drafts.values()) {
+    if (!draft.isNew || draft.pageIndex !== pageIndex) continue;
+    const rect = estimateNewTextRect(draft);
+    const style = rectangleStyle(view, [rect.x1, rect.y1, rect.x2, rect.y2], 12);
+    const topPx = Number.parseFloat(style.top);
+    items.push({
+      key: draft.blockKey,
+      draft,
+      labelText: draft.text,
+      style,
+      originStyle: style,
+      scaledFontSize: Math.max(8, draft.fontSize * scaleFactor),
+      tagBelow: Number.isFinite(topPx) && topPx < 22,
+      moved: false,
+      dirty: true,
+      dragging: drag.value?.key === draft.blockKey && drag.value?.moved === true,
+      selected: editing.selectedKey.value === draft.blockKey,
+      error: editing.errorKey.value === draft.blockKey,
+    });
+  }
+
+  return items;
 });
 
 const movedOrigins = computed(() =>
-  visibleBlocks.value.filter((item) => item.moved && !item.draft.removed),
+  visibleBlocks.value.filter((item) => !item.draft.isNew && item.moved && !item.draft.removed),
 );
 
 watch(
   () => editing.locateRequest.value,
   async (request) => {
     if (!request) return;
-    if (!props.blocks.some((block) => block.key === request.key)) return;
+    const targetDraft = editing.draftByKey(request.key);
+    if (!targetDraft || targetDraft.pageIndex !== props.pageNumber - 1) return;
     await nextTick();
     const element = container.value?.querySelector<HTMLElement>(
       `[data-edit-key="${CSS.escape(request.key)}"]`,
@@ -101,17 +150,33 @@ function pointOf(event: PointerEvent | MouseEvent, clamp = false) {
   return clientPointToPdf(event.clientX, event.clientY, box, view, clamp ? { clamp: true } : {});
 }
 
-function handlePointerDown(event: PointerEvent, block: TextBlock) {
+function handleLayerPointerDown(event: PointerEvent) {
+  if (!editing.insertMode.value || editing.enabled.value !== true || event.button !== 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (editingKey.value) commitEditing();
+  const point = pointOf(event, true);
+  if (!point) return;
+  const key = editing.addTextAt(props.pageNumber - 1, point.x, point.y);
+  editing.insertMode.value = false;
+  if (key) {
+    void startEditingByKey(key, true);
+  }
+}
+
+function handlePointerDown(event: PointerEvent, key: string) {
+  if (editing.insertMode.value) return;
   if (event.button !== 0 || editing.enabled.value !== true) return;
-  if (editingKey.value && editingKey.value !== block.key) commitEditing();
-  if (editingKey.value === block.key) return;
+  if (editingKey.value && editingKey.value !== key) commitEditing();
+  if (editingKey.value === key) return;
   const point = pointOf(event);
   if (!point) return;
-  const draft = editing.draftOf(block);
-  editing.select(block.key);
+  const draft = editing.draftByKey(key);
+  if (!draft) return;
+  editing.select(key);
   editing.beginDrag();
   drag.value = {
-    block,
+    key,
     startPdf: { x: point.x, y: point.y },
     originDx: draft.dx,
     originDy: draft.dy,
@@ -148,7 +213,7 @@ function handlePointerMove(event: PointerEvent) {
     else dx = 0;
   }
   state.moved = true;
-  editing.moveTo(state.block, state.originDx + dx, state.originDy + dy);
+  editing.moveToByKey(state.key, state.originDx + dx, state.originDy + dy);
 }
 
 function handlePointerUp(event: PointerEvent) {
@@ -165,10 +230,13 @@ function handlePointerUp(event: PointerEvent) {
   drag.value = null;
 }
 
-async function startEditing(block: TextBlock) {
-  if (editing.enabled.value !== true || justDragged) return;
-  editingKey.value = block.key;
-  editValue.value = editing.draftOf(block).text;
+async function startEditingByKey(key: string, created = false) {
+  if (editing.enabled.value !== true || (!created && justDragged)) return;
+  const draft = editing.draftByKey(key);
+  if (!draft) return;
+  editingKey.value = key;
+  editingJustCreated.value = created;
+  editValue.value = draft.text;
   await nextTick();
   const input = container.value?.querySelector<HTMLInputElement>("input");
   input?.focus();
@@ -178,14 +246,20 @@ async function startEditing(block: TextBlock) {
 function commitEditing() {
   const key = editingKey.value;
   if (!key) return;
-  const block = editing.blockOf(key);
   editingKey.value = null;
-  if (block) editing.updateText(block, editValue.value);
+  editingJustCreated.value = false;
+  editing.updateTextByKey(key, editValue.value);
 }
 
 function cancelEditing() {
+  const key = editingKey.value;
+  const wasCreated = editingJustCreated.value;
   editingKey.value = null;
+  editingJustCreated.value = false;
   editValue.value = "";
+  if (key && wasCreated) {
+    editing.restoreByKey(key);
+  }
 }
 
 function handleContainerKeydown(event: KeyboardEvent) {
@@ -206,15 +280,19 @@ function handleContainerKeydown(event: KeyboardEvent) {
     v-if="editing.enabled.value && pageReady && !renderError && !overlay.picking.value"
     ref="container"
     class="text-edit-layer"
-    :class="{ 'show-all-boxes': editing.showAllBoxes.value }"
+    :class="{
+      'show-all-boxes': editing.showAllBoxes.value,
+      'insert-mode': editing.insertMode.value,
+    }"
     tabindex="-1"
     role="group"
     aria-label="页面文本编辑"
+    @pointerdown="handleLayerPointerDown"
     @keydown="handleContainerKeydown"
   >
     <div
       v-for="item in movedOrigins"
-      :key="`origin:${item.block.key}`"
+      :key="`origin:${item.key}`"
       class="text-edit-origin-mask"
       :style="item.originStyle"
       aria-hidden="true"
@@ -222,29 +300,30 @@ function handleContainerKeydown(event: KeyboardEvent) {
 
     <div
       v-for="item in visibleBlocks"
-      :key="item.block.key"
-      :data-edit-key="item.block.key"
+      :key="item.key"
+      :data-edit-key="item.key"
       class="text-edit-block"
       :class="{
         selected: item.selected,
         moved: item.moved,
         dragging: item.dragging,
         removed: item.draft.removed,
-        dirty: item.draft.text !== item.block.text || item.moved,
+        dirty: item.dirty,
+        added: item.draft.isNew,
         error: item.error,
       }"
       :style="item.style"
       role="button"
       tabindex="0"
-      :aria-label="`编辑文本 ${item.block.text}`"
-      @pointerdown="handlePointerDown($event, item.block)"
-      @dblclick.stop="startEditing(item.block)"
-      @keydown.enter.prevent.stop="startEditing(item.block)"
+      :aria-label="`编辑文本 ${item.labelText}`"
+      @pointerdown="handlePointerDown($event, item.key)"
+      @dblclick.stop="startEditingByKey(item.key)"
+      @keydown.enter.prevent.stop="startEditingByKey(item.key)"
     >
       <div
-        v-if="editingKey === item.block.key"
+        v-if="editingKey === item.key"
         class="text-edit-input-wrap"
-        :style="{ fontSize: `${item.scaledFontSize}px` }"
+        :style="{ fontSize: `${item.scaledFontSize}px`, color: item.draft.color ?? '#111827' }"
         @pointerdown.stop
         @dblclick.stop
       >
@@ -265,9 +344,10 @@ function handleContainerKeydown(event: KeyboardEvent) {
         >将删除</span
       >
       <span
-        v-else-if="item.draft.text !== item.block.text || item.moved"
+        v-else-if="item.dirty"
         class="text-edit-preview"
-        :style="{ fontSize: `${item.scaledFontSize}px` }"
+        :class="{ added: item.draft.isNew }"
+        :style="{ fontSize: `${item.scaledFontSize}px`, color: item.draft.color ?? '#111827' }"
         >{{ item.draft.text }}</span
       >
     </div>
@@ -283,6 +363,12 @@ function handleContainerKeydown(event: KeyboardEvent) {
   /* 编辑态禁止文本选择，避免拖动时选中底层 PDF 文本。 */
   user-select: none;
   -webkit-user-select: none;
+}
+.text-edit-layer.insert-mode {
+  cursor: crosshair;
+}
+.text-edit-layer.insert-mode .text-edit-block {
+  pointer-events: none;
 }
 .text-edit-origin-mask {
   position: absolute;
@@ -317,6 +403,14 @@ function handleContainerKeydown(event: KeyboardEvent) {
 .text-edit-block.dirty {
   border-color: var(--color-amber-600, #d97706);
   background: color-mix(in oklab, var(--color-amber-500, #f59e0b) 12%, transparent);
+}
+.text-edit-block.added {
+  border-color: var(--color-emerald-600, #059669);
+  border-style: dashed;
+  background: color-mix(in oklab, var(--color-emerald-500, #10b981) 8%, transparent);
+}
+.text-edit-block.added.selected {
+  border-style: solid;
 }
 .text-edit-block.dragging {
   cursor: grabbing;
@@ -357,7 +451,7 @@ function handleContainerKeydown(event: KeyboardEvent) {
   border: 1px solid var(--primary);
   border-radius: 2px;
   background: #ffffff;
-  color: #111827;
+  color: inherit;
   font: inherit;
   line-height: inherit;
   box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
@@ -372,9 +466,11 @@ function handleContainerKeydown(event: KeyboardEvent) {
   overflow: visible;
   white-space: pre;
   line-height: 1.1;
-  color: #111827;
   background: rgb(255 255 255 / 92%);
   pointer-events: none;
+}
+.text-edit-preview.added {
+  background: transparent;
 }
 .text-edit-tag {
   position: absolute;

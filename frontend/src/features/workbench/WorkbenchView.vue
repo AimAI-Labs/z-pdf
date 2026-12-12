@@ -550,9 +550,12 @@ async function applyTextEdits(downloadAfter = false) {
       if (downloadAfter) {
         triggerPdfDownload(result.bytes, result.filename);
       }
-      const notes = [`已改写 ${result.erased} 段原文`];
+      const notes: string[] = [];
+      if (result.erased > 0) notes.push(`已改写 ${result.erased} 段原文`);
+      if (result.added > 0) notes.push(`新增 ${result.added} 段文本`);
       if (result.covered > 0) notes.push(`${result.covered} 段回退为矩形覆盖`);
       if (result.fontFallback) notes.push("部分文字使用了替代字体");
+      if (notes.length === 0) notes.push("已应用文本改动");
       const hitSuffix = result.cacheHit || updated.cacheHit ? "（已读取服务端缓存）" : "";
       const actionSuffix = downloadAfter ? "新 PDF 已下载" : "新 PDF 已载入预览，可继续微调";
       toast.success(`${notes.join(" · ")}，${actionSuffix}${hitSuffix}。`);

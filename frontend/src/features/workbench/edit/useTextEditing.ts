@@ -14,10 +14,14 @@ export interface TextEditDraft {
   original: string;
   text: string;
   removed: boolean;
+  isNew: boolean;
   /** 相对原始基线的位移（PDF 单位，y 轴向上）。 */
   dx: number;
   dy: number;
   fontSize: number;
+  originalFontSize: number;
+  color: string | null;
+  rotation: number;
   baselineX: number;
   baselineY: number;
 }
@@ -32,8 +36,16 @@ interface DraftSnapshot {
   selectedKey: string | null;
 }
 
-function hasMeaningfulChange(draft: TextEditDraft): boolean {
-  return draft.removed || draft.text !== draft.original || draft.dx !== 0 || draft.dy !== 0;
+export function isDraftModified(draft: TextEditDraft): boolean {
+  return (
+    draft.isNew ||
+    draft.removed ||
+    draft.text !== draft.original ||
+    draft.dx !== 0 ||
+    draft.dy !== 0 ||
+    Math.abs(draft.fontSize - draft.originalFontSize) > 1e-3 ||
+    draft.color !== null
+  );
 }
 
 function sameDraft(left: TextEditDraft | undefined, right: TextEditDraft | undefined): boolean {
@@ -41,14 +53,52 @@ function sameDraft(left: TextEditDraft | undefined, right: TextEditDraft | undef
   return (
     left.text === right.text &&
     left.removed === right.removed &&
+    left.isNew === right.isNew &&
     left.dx === right.dx &&
     left.dy === right.dy &&
-    left.fontSize === right.fontSize
+    left.fontSize === right.fontSize &&
+    left.color === right.color &&
+    left.rotation === right.rotation
   );
+}
+
+function hexToRgb(hex: string | null): [number, number, number] | undefined {
+  if (!hex) return undefined;
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!match) return undefined;
+  return [
+    Math.round((Number.parseInt(match[1], 16) / 255) * 1000) / 1000,
+    Math.round((Number.parseInt(match[2], 16) / 255) * 1000) / 1000,
+    Math.round((Number.parseInt(match[3], 16) / 255) * 1000) / 1000,
+  ];
+}
+
+export function estimateNewTextRect(draft: TextEditDraft): PdfRect2D {
+  const lines = (draft.text || " ").split("\n");
+  let maxUnits = 3;
+  for (const line of lines) {
+    let units = 0;
+    for (const ch of line) {
+      units += ch.charCodeAt(0) > 127 ? 1 : 0.58;
+    }
+    maxUnits = Math.max(maxUnits, units);
+  }
+  const size = Math.max(4, draft.fontSize);
+  const x = draft.baselineX + draft.dx;
+  const y = draft.baselineY + draft.dy;
+  const width = Math.max(size * 2.5, maxUnits * size + size * 0.4);
+  const lineHeight = size * 1.25;
+  return {
+    x1: x,
+    y1: y - size * 0.24 - (lines.length - 1) * lineHeight,
+    x2: x + width,
+    y2: y + size * 0.86,
+  };
 }
 
 export function useTextEditing(locked: Ref<boolean>) {
   const enabled = ref(false);
+  const insertMode = ref(false);
   const selectedKey = ref<string | null>(null);
   const errorKey = ref<string | null>(null);
   const lastWarning = ref("");
@@ -60,6 +110,7 @@ export function useTextEditing(locked: Ref<boolean>) {
   const redoStack = ref<DraftSnapshot[]>([]);
 
   let locateToken = 0;
+  let newBlockSeq = 0;
   let dragSnapshot: DraftSnapshot | null = null;
   let dragDirty = false;
 
@@ -119,9 +170,13 @@ export function useTextEditing(locked: Ref<boolean>) {
         original: block.text,
         text: block.text,
         removed: false,
+        isNew: false,
         dx: 0,
         dy: 0,
         fontSize: block.fontSize,
+        originalFontSize: block.fontSize,
+        color: null,
+        rotation: block.rotation ?? 0,
         baselineX: block.baselineX,
         baselineY: block.baselineY,
       }
@@ -147,7 +202,7 @@ export function useTextEditing(locked: Ref<boolean>) {
     }
 
     const previous = drafts.get(draft.blockKey);
-    const meaningful = hasMeaningfulChange(draft);
+    const meaningful = isDraftModified(draft);
     if (!meaningful) {
       if (!previous) return true;
       if (dragSnapshot !== null) dragDirty = true;
@@ -176,6 +231,38 @@ export function useTextEditing(locked: Ref<boolean>) {
     return true;
   }
 
+  function addTextAt(
+    pageIndex: number,
+    x: number,
+    y: number,
+    fontSize = 12,
+    text = "新文本",
+  ): string | undefined {
+    if (locked.value) return undefined;
+    const clampedSize = Math.min(200, Math.max(4, fontSize));
+    const key = `new:${pageIndex}:${++newBlockSeq}`;
+    const draft: TextEditDraft = {
+      blockKey: key,
+      pageIndex,
+      rects: [],
+      original: "",
+      text,
+      removed: false,
+      isNew: true,
+      dx: 0,
+      dy: 0,
+      fontSize: clampedSize,
+      originalFontSize: clampedSize,
+      color: null,
+      rotation: 0,
+      baselineX: x,
+      baselineY: y,
+    };
+    if (!commit(draft)) return undefined;
+    selectedKey.value = key;
+    return key;
+  }
+
   function updateText(block: TextBlock, text: string) {
     updateTextByKey(block.key, text, block);
   }
@@ -183,8 +270,31 @@ export function useTextEditing(locked: Ref<boolean>) {
   function updateTextByKey(key: string, text: string, fallbackBlock?: TextBlock) {
     const base = drafts.get(key) ?? (fallbackBlock ? draftOf(fallbackBlock) : draftByKey(key));
     if (!base) return;
+    if (base.isNew) {
+      if (text.trim().length === 0) {
+        restoreByKey(key);
+        return;
+      }
+      commit({ ...base, text, removed: false });
+      return;
+    }
     // 清空内容等价于删除该段文本，避免提交空字符串被后端拒绝。
     commit({ ...base, text, removed: text.trim().length === 0 });
+  }
+
+  function updateFontSizeByKey(key: string, fontSize: number, fallbackBlock?: TextBlock) {
+    if (!Number.isFinite(fontSize)) return;
+    const base = drafts.get(key) ?? (fallbackBlock ? draftOf(fallbackBlock) : draftByKey(key));
+    if (!base) return;
+    const nextSize = Math.round(Math.min(200, Math.max(4, fontSize)) * 10) / 10;
+    commit({ ...base, fontSize: nextSize });
+  }
+
+  function updateColorByKey(key: string, color: string | null, fallbackBlock?: TextBlock) {
+    if (color !== null && !/^#[0-9a-f]{6}$/i.test(color)) return;
+    const base = drafts.get(key) ?? (fallbackBlock ? draftOf(fallbackBlock) : draftByKey(key));
+    if (!base) return;
+    commit({ ...base, color: color ? color.toLowerCase() : null });
   }
 
   function removeBlock(block: TextBlock) {
@@ -194,6 +304,10 @@ export function useTextEditing(locked: Ref<boolean>) {
   function removeByKey(key: string, fallbackBlock?: TextBlock) {
     const base = drafts.get(key) ?? (fallbackBlock ? draftOf(fallbackBlock) : draftByKey(key));
     if (!base) return;
+    if (base.isNew) {
+      restoreByKey(key);
+      return;
+    }
     commit({ ...base, removed: true });
   }
 
@@ -279,6 +393,7 @@ export function useTextEditing(locked: Ref<boolean>) {
 
   function reset(recordHistory = true) {
     endDrag();
+    insertMode.value = false;
     if (recordHistory) {
       if (drafts.size > 0) {
         pushUndo(captureSnapshot());
@@ -297,6 +412,7 @@ export function useTextEditing(locked: Ref<boolean>) {
     enabled.value = value;
     if (!value) {
       endDrag();
+      insertMode.value = false;
       drafts.clear();
       selectedKey.value = null;
       errorKey.value = null;
@@ -309,9 +425,9 @@ export function useTextEditing(locked: Ref<boolean>) {
   }
 
   function payloadEntries(): TextEditPayloadEntry[] {
-    return [...drafts.values()].map((draft) => ({
-      key: draft.blockKey,
-      change: {
+    return [...drafts.values()].map((draft) => {
+      const rgb = hexToRgb(draft.color);
+      const change: TextEditChange = {
         pageIndex: draft.pageIndex,
         rects: draft.rects,
         original: draft.original,
@@ -320,8 +436,11 @@ export function useTextEditing(locked: Ref<boolean>) {
         y: draft.baselineY + draft.dy,
         fontSize: draft.fontSize,
         removed: draft.removed,
-      },
-    }));
+      };
+      if (rgb) change.color = rgb;
+      if (Math.abs(draft.rotation) >= 0.5) change.rotation = draft.rotation;
+      return { key: draft.blockKey, change };
+    });
   }
 
   /** 转成后端契约；文本为空表示仅删除。 */
@@ -331,6 +450,7 @@ export function useTextEditing(locked: Ref<boolean>) {
 
   return {
     enabled,
+    insertMode,
     selectedKey,
     selectedDraft,
     errorKey,
@@ -348,8 +468,11 @@ export function useTextEditing(locked: Ref<boolean>) {
     blockOf,
     draftOf,
     draftByKey,
+    addTextAt,
     updateText,
     updateTextByKey,
+    updateFontSizeByKey,
+    updateColorByKey,
     removeBlock,
     removeByKey,
     restoreByKey,

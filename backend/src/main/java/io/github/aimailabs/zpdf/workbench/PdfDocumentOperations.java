@@ -79,6 +79,7 @@ class PdfDocumentOperations {
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("X-Pdf-Text-Erased", Integer.toString(outcome.erased()));
             headers.put("X-Pdf-Text-Covered", Integer.toString(outcome.covered()));
+            headers.put("X-Pdf-Text-Added", Integer.toString(outcome.added()));
             headers.put("X-Pdf-Text-Drawn", Integer.toString(outcome.drawn()));
             headers.put("X-Pdf-Text-Cover-Fallback", Boolean.toString(outcome.coverFallback()));
             headers.put("X-Pdf-Text-Font-Fallback", Boolean.toString(outcome.fontFallback()));

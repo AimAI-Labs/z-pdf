@@ -332,6 +332,7 @@ export async function editPdfText(
     ...base,
     erased: count("X-Pdf-Text-Erased"),
     covered: count("X-Pdf-Text-Covered"),
+    added: count("X-Pdf-Text-Added"),
     drawn: count("X-Pdf-Text-Drawn"),
     coverFallback: response.headers.get("X-Pdf-Text-Cover-Fallback") === "true",
     fontFallback: response.headers.get("X-Pdf-Text-Font-Fallback") === "true",

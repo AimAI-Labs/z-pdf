@@ -5,6 +5,7 @@ import {
   Eraser,
   MousePointerClick,
   Move,
+  Plus,
   Redo2,
   RotateCcw,
   Trash2,
@@ -15,7 +16,7 @@ import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import { MAX_TEXT_EDIT_LENGTH, type TextEditing } from "./useTextEditing";
+import { isDraftModified, MAX_TEXT_EDIT_LENGTH, type TextEditing } from "./useTextEditing";
 
 const props = defineProps<{
   editing: TextEditing;
@@ -36,6 +37,9 @@ const emit = defineEmits<{
 
 const currentBlocks = computed(() => props.editing.blocks.get(props.page - 1)?.length ?? 0);
 const selectedDraft = computed(() => props.editing.selectedDraft.value);
+const selectedIsModified = computed(() =>
+  selectedDraft.value ? isDraftModified(selectedDraft.value) : false,
+);
 
 const changes = computed(() =>
   [...props.editing.drafts.values()].map((draft) => ({
@@ -43,10 +47,14 @@ const changes = computed(() =>
     page: draft.pageIndex + 1,
     original: draft.original,
     text: draft.text,
+    isNew: draft.isNew,
     removed: draft.removed,
     moved: draft.dx !== 0 || draft.dy !== 0,
     dx: Math.round(draft.dx * 10) / 10,
     dy: Math.round(draft.dy * 10) / 10,
+    fontSize: draft.fontSize,
+    fontSizeChanged: !draft.isNew && Math.abs(draft.fontSize - draft.originalFontSize) > 1e-3,
+    color: draft.color,
   })),
 );
 
@@ -58,7 +66,8 @@ const submitBlockedReason = computed(() => {
 
 const pageEmptyNotice = computed(() => {
   if (submitBlockedReason.value) return "";
-  if (currentBlocks.value === 0) return "当前页没有可编辑的文本层（可能是扫描件或动态 XFA 页面）。";
+  if (currentBlocks.value === 0)
+    return "当前页没有可编辑的文本层，但仍可在空白处点击“插入文本”新增文字。";
   return "";
 });
 
@@ -88,6 +97,21 @@ function handleOffsetInput(axis: "dx" | "dy", event: Event) {
     axis === "dx" ? value : draft.dx,
     axis === "dy" ? value : draft.dy,
   );
+}
+
+function handleFontSizeInput(event: Event) {
+  const draft = selectedDraft.value;
+  if (!draft) return;
+  const value = Number.parseFloat((event.target as HTMLInputElement).value);
+  if (!Number.isFinite(value)) return;
+  props.editing.updateFontSizeByKey(draft.blockKey, value);
+}
+
+function handleColorInput(event: Event) {
+  const draft = selectedDraft.value;
+  if (!draft) return;
+  const value = (event.target as HTMLInputElement).value;
+  props.editing.updateColorByKey(draft.blockKey, value);
 }
 
 function mapScreenDeltaToPdf(sx: number, sy: number, rotation: number): [number, number] {
@@ -125,6 +149,12 @@ function handleWindowKeydown(event: KeyboardEvent) {
     }
   }
   if (mod) return;
+
+  if (event.key === "Escape" && props.editing.insertMode.value) {
+    event.preventDefault();
+    props.editing.insertMode.value = false;
+    return;
+  }
 
   const draft = selectedDraft.value;
   if (!draft) return;
@@ -168,7 +198,7 @@ onBeforeUnmount(() => {
     <InfoNotice
       tone="info"
       title="页面文本编辑"
-      description="双击页面文字改字，拖动移位（按住 Shift 锁轴），选中后可用方向键微调或 Delete 删除。增量历史或覆盖模式下可能保留原文，请勿用于敏感信息脱敏。"
+      description="双击改字、拖动移位（Shift 锁轴）、支持空白处新增文本及调整字号颜色。增量历史或覆盖模式下可能保留原文，请勿用于敏感信息脱敏。"
     />
 
     <div class="flex flex-wrap items-center gap-2">
@@ -239,6 +269,17 @@ onBeforeUnmount(() => {
           >
             <Redo2 class="size-3.5" />
           </Button>
+          <Button
+            type="button"
+            :variant="editing.insertMode.value ? 'default' : 'outline'"
+            size="xs"
+            :disabled="busy || inspecting"
+            :aria-pressed="editing.insertMode.value"
+            @click="editing.insertMode.value = !editing.insertMode.value"
+          >
+            <Plus class="size-3" />
+            插入文本
+          </Button>
         </div>
 
         <label class="flex cursor-pointer items-center gap-2 text-[11px] text-muted-foreground">
@@ -252,7 +293,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <p v-if="submitBlockedReason" class="text-[12px] leading-relaxed text-muted-foreground">
+    <p v-if="editing.insertMode.value" class="text-[12px] font-medium text-primary" role="status">
+      点击页面任意位置插入文本，按 Esc 取消。
+    </p>
+    <p v-else-if="submitBlockedReason" class="text-[12px] leading-relaxed text-muted-foreground">
       {{ submitBlockedReason }}
     </p>
     <p v-else-if="pageEmptyNotice" class="text-[12px] leading-relaxed text-muted-foreground">
@@ -277,8 +321,9 @@ onBeforeUnmount(() => {
     >
       <div class="flex items-center justify-between gap-2">
         <span class="text-[11px] font-medium text-foreground">
-          选中第 {{ selectedDraft.pageIndex + 1 }} 页文本
-          <span v-if="selectedDraft.removed" class="ml-1 text-red-600">（已标记删除）</span>
+          {{ selectedDraft.isNew ? "新增" : "选中" }}第 {{ selectedDraft.pageIndex + 1 }} 页文本
+          <span v-if="selectedDraft.isNew" class="ml-1 text-emerald-700">（新增）</span>
+          <span v-else-if="selectedDraft.removed" class="ml-1 text-red-600">（已标记删除）</span>
         </span>
         <div class="flex items-center gap-1">
           <Button
@@ -293,12 +338,7 @@ onBeforeUnmount(() => {
             删除
           </Button>
           <Button
-            v-if="
-              selectedDraft.removed ||
-              selectedDraft.text !== selectedDraft.original ||
-              selectedDraft.dx !== 0 ||
-              selectedDraft.dy !== 0
-            "
+            v-if="!selectedDraft.isNew && selectedIsModified"
             type="button"
             variant="ghost"
             size="xs"
@@ -320,6 +360,45 @@ onBeforeUnmount(() => {
         class="mt-2 w-full resize-none rounded border border-foreground/15 bg-background px-2 py-1.5 text-[12px] leading-snug text-foreground outline-none focus:border-primary"
         @input="handleSelectedTextInput"
       />
+
+      <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+        <label class="flex items-center gap-1">
+          <span>字号</span>
+          <input
+            type="number"
+            min="4"
+            max="200"
+            step="0.5"
+            :value="Math.round(selectedDraft.fontSize * 10) / 10"
+            :disabled="busy || inspecting || selectedDraft.removed"
+            class="w-15 rounded border border-foreground/15 bg-background px-1.5 py-0.5 text-[11px] text-foreground outline-none focus:border-primary"
+            @input="handleFontSizeInput"
+          />
+          <span class="text-[10px]">pt</span>
+        </label>
+
+        <label class="flex items-center gap-1">
+          <span>颜色</span>
+          <input
+            type="color"
+            :value="selectedDraft.color ?? '#111827'"
+            :disabled="busy || inspecting || selectedDraft.removed"
+            class="h-5 w-7 cursor-pointer rounded border border-foreground/15 bg-background p-0.5"
+            @input="handleColorInput"
+          />
+        </label>
+        <Button
+          v-if="selectedDraft.color !== null"
+          type="button"
+          variant="ghost"
+          size="xs"
+          class="h-5 px-1.5 text-[10px]"
+          :disabled="busy || inspecting"
+          @click="editing.updateColorByKey(selectedDraft.blockKey, null)"
+        >
+          原色
+        </Button>
+      </div>
 
       <div class="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
         <label class="flex items-center gap-1">
@@ -377,21 +456,36 @@ onBeforeUnmount(() => {
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
               <span>第 {{ change.page }} 页</span>
-              <span v-if="change.removed" class="text-red-600">已删除</span>
+              <span v-if="change.isNew" class="font-medium text-emerald-700">新增</span>
+              <span v-else-if="change.removed" class="text-red-600">已删除</span>
               <span v-else-if="change.moved" class="flex items-center gap-1 text-amber-700">
                 <Move class="size-3" />
                 {{ change.dx }} / {{ change.dy }} pt
               </span>
+              <span v-if="change.fontSizeChanged || change.isNew" class="text-[10px]">
+                {{ change.fontSize }}pt
+              </span>
+              <span
+                v-if="change.color"
+                class="inline-block size-2.5 rounded-full border border-foreground/20"
+                :style="{ backgroundColor: change.color }"
+                :title="`颜色 ${change.color}`"
+              />
               <span v-if="editing.errorKey.value === change.key" class="font-medium text-red-600">
                 匹配冲突，请撤销或缩小范围
               </span>
             </div>
-            <p class="mt-0.5 truncate text-[12px] text-foreground" :title="change.original">
+            <p
+              v-if="!change.isNew"
+              class="mt-0.5 truncate text-[12px] text-foreground"
+              :title="change.original"
+            >
               {{ change.original }}
             </p>
             <p
-              v-if="!change.removed && change.text !== change.original"
-              class="mt-0.5 truncate text-[12px] font-medium text-amber-700"
+              v-if="!change.removed && (change.isNew || change.text !== change.original)"
+              class="mt-0.5 truncate text-[12px] font-medium"
+              :class="change.isNew ? 'text-emerald-700' : 'text-amber-700'"
               :title="change.text"
             >
               {{ change.text }}
@@ -403,7 +497,7 @@ onBeforeUnmount(() => {
             size="sm"
             :disabled="busy || inspecting"
             @click.stop="revert(change.key)"
-            >撤销</Button
+            >{{ change.isNew ? "删除" : "撤销" }}</Button
           >
         </div>
       </li>

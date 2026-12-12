@@ -48,6 +48,7 @@ public class PdfTextEditor {
     private static final int MAX_TEXT = 2000;
     private static final float HIT_EPSILON = 2.5f;
     private static final float DEFAULT_FONT_SIZE = 12f;
+    private static final float MAX_FONT_SIZE = 500f;
 
     private final PdfInspection inspection;
     private final String fontPath;
@@ -72,15 +73,20 @@ public class PdfTextEditor {
         }
     }
 
-    /** 单条文本编辑：命中矩形组、新文本、目标基线起点与字号，removed 表示仅删除不重绘。 */
+    /** 单条文本编辑：命中矩形组（为空且非删除表示自由新增文本）、新文本、目标基线起点、字号、可选 RGB 颜色与旋转角度。 */
     public record Change(int pageIndex, List<Rect> rects, String text, float x, float y, Float fontSize,
-            boolean removed, String original) {
+            boolean removed, String original, float[] color, Float rotation) {
         public Change(int pageIndex, List<Rect> rects, String text, float x, float y, Float fontSize, boolean removed) {
-            this(pageIndex, rects, text, x, y, fontSize, removed, null);
+            this(pageIndex, rects, text, x, y, fontSize, removed, null, null, null);
+        }
+
+        public Change(int pageIndex, List<Rect> rects, String text, float x, float y, Float fontSize, boolean removed,
+                String original) {
+            this(pageIndex, rects, text, x, y, fontSize, removed, original, null, null);
         }
     }
 
-    public record Outcome(int pageCount, int erased, int covered, int drawn, boolean coverFallback,
+    public record Outcome(int pageCount, int erased, int covered, int added, int drawn, boolean coverFallback,
             boolean fontFallback) {
     }
 
@@ -108,11 +114,11 @@ public class PdfTextEditor {
             }
             stats.pageCount = pageCount;
         });
-        log.debug("pdf_text_edit action=APPLY changes={} erased={} covered={} drawn={} coverFallback={} "
-                + "fontFallback={}", validated.size(), stats.erased, stats.covered, stats.drawn,
+        log.debug("pdf_text_edit action=APPLY changes={} erased={} covered={} added={} drawn={} coverFallback={} "
+                + "fontFallback={}", validated.size(), stats.erased, stats.covered, stats.added, stats.drawn,
                 stats.coverFallback, stats.fontFallback);
-        return new Outcome(stats.pageCount, stats.erased, stats.covered, stats.drawn, stats.coverFallback,
-                stats.fontFallback);
+        return new Outcome(stats.pageCount, stats.erased, stats.covered, stats.added, stats.drawn,
+                stats.coverFallback, stats.fontFallback);
     }
 
     private void processPage(PdfDocument document, PdfPage page, List<IndexedChange> changes, Stats stats,
@@ -129,6 +135,11 @@ public class PdfTextEditor {
 
         for (IndexedChange indexed : changes) {
             Change change = indexed.change();
+            if (!change.removed() && (change.rects() == null || change.rects().isEmpty())) {
+                stats.added++;
+                draws.add(new Draw(change, null));
+                continue;
+            }
             var matches = matchBlock(commands, claimed, change, indexed.editIndex());
             if (!matches.isEmpty()) {
                 var command = commands.get(matches.getFirst());
@@ -234,9 +245,17 @@ public class PdfTextEditor {
             throw new ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT, "FONT_MISSING_GLYPH",
                     "The edited text contains characters no available PDF font can render.");
         }
-        float[] color = draw.command == null || draw.command.fillColor() == null
-                ? new float[] { 0, 0, 0 }
-                : draw.command.fillColor();
+        float[] color = draw.change.color() != null && draw.change.color().length == 3
+                ? draw.change.color()
+                : (draw.command == null || draw.command.fillColor() == null
+                        ? new float[] { 0, 0, 0 }
+                        : draw.command.fillColor());
+        float angle = draw.change.rotation() != null
+                ? draw.change.rotation()
+                : (draw.command == null ? 0f : draw.command.rotation());
+        double rad = Math.toRadians(angle);
+        float cos = Math.abs(angle) < 0.05f ? 1f : (float) Math.cos(rad);
+        float sin = Math.abs(angle) < 0.05f ? 0f : (float) Math.sin(rad);
         String[] lines = normalizedText.split("\n", -1);
         float lineHeight = size * 1.25f;
         canvas.saveState();
@@ -248,7 +267,9 @@ public class PdfTextEditor {
             if (line.isEmpty()) {
                 continue;
             }
-            canvas.setTextMatrix(1, 0, 0, 1, draw.change.x(), draw.change.y() - lineIndex * lineHeight);
+            float lineX = draw.change.x() + sin * lineIndex * lineHeight;
+            float lineY = draw.change.y() - cos * lineIndex * lineHeight;
+            canvas.setTextMatrix(cos, sin, -sin, cos, lineX, lineY);
             canvas.showText(line);
         }
         canvas.endText();
@@ -505,18 +526,37 @@ public class PdfTextEditor {
             if (change == null || change.pageIndex() < 0) {
                 throw ApiProblem.badRequest("Text edits must reference a valid page.");
             }
-            if (change.rects() == null || change.rects().isEmpty() || change.rects().size() > MAX_RECTS_PER_CHANGE) {
-                throw ApiProblem.badRequest("Each text edit must reference 1-" + MAX_RECTS_PER_CHANGE
+            if (change.removed() && (change.rects() == null || change.rects().isEmpty())) {
+                throw ApiProblem.badRequest("Removed text edits must reference 1-" + MAX_RECTS_PER_CHANGE
                         + " source rectangles.");
             }
-            for (Rect rect : change.rects()) {
-                if (rect == null || !Float.isFinite(rect.x1()) || !Float.isFinite(rect.y1())
-                        || !Float.isFinite(rect.x2()) || !Float.isFinite(rect.y2())) {
-                    throw ApiProblem.badRequest("Text edit rectangles must be finite numbers.");
+            if (change.rects() != null) {
+                if (change.rects().size() > MAX_RECTS_PER_CHANGE) {
+                    throw ApiProblem.badRequest("Each text edit must reference at most " + MAX_RECTS_PER_CHANGE
+                            + " source rectangles.");
+                }
+                for (Rect rect : change.rects()) {
+                    if (rect == null || !Float.isFinite(rect.x1()) || !Float.isFinite(rect.y1())
+                            || !Float.isFinite(rect.x2()) || !Float.isFinite(rect.y2())) {
+                        throw ApiProblem.badRequest("Text edit rectangles must be finite numbers.");
+                    }
                 }
             }
             if (!Float.isFinite(change.x()) || !Float.isFinite(change.y())) {
                 throw ApiProblem.badRequest("Text edit target position must be finite numbers.");
+            }
+            if (change.fontSize() != null
+                    && (!Float.isFinite(change.fontSize()) || change.fontSize() <= 0 || change.fontSize() > MAX_FONT_SIZE)) {
+                throw ApiProblem.badRequest("Text edit font size must be between 0 and " + MAX_FONT_SIZE + ".");
+            }
+            if (change.color() != null) {
+                if (change.color().length != 3 || !Float.isFinite(change.color()[0])
+                        || !Float.isFinite(change.color()[1]) || !Float.isFinite(change.color()[2])) {
+                    throw ApiProblem.badRequest("Text edit color must be 3 finite RGB components.");
+                }
+            }
+            if (change.rotation() != null && !Float.isFinite(change.rotation())) {
+                throw ApiProblem.badRequest("Text edit rotation must be a finite number.");
             }
             if (change.text() != null && change.text().length() > MAX_TEXT) {
                 throw ApiProblem.badRequest("Edited text is too long.");
@@ -541,6 +581,7 @@ public class PdfTextEditor {
         int pageCount;
         int erased;
         int covered;
+        int added;
         int drawn;
         boolean coverFallback;
         boolean fontFallback;

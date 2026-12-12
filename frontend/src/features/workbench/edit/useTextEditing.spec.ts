@@ -13,6 +13,7 @@ function makeBlock(key: string, pageIndex: number, text: string, x = 72, y = 700
     baselineX: x,
     baselineY: y,
     fontSize: 12,
+    rotation: 0,
   };
 }
 
@@ -81,5 +82,28 @@ describe("useTextEditing", () => {
     const entries = editing.payloadEntries();
     const matched = entries.find((entry) => entry.key === "0:overflow");
     expect(matched?.change.text.length).toBe(MAX_TEXT_EDIT_LENGTH);
+  });
+
+  it("supports free text insertion, custom font size/color, and removes empty/deleted new blocks", () => {
+    const editing = useTextEditing(ref(false));
+    editing.setEnabled(true);
+
+    const key = editing.addTextAt(0, 120, 400, 16, "批注");
+    expect(key).toBeDefined();
+    editing.updateFontSizeByKey(key!, 18.5);
+    editing.updateColorByKey(key!, "#ff3366");
+
+    const entries = editing.payloadEntries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].change.rects).toEqual([]);
+    expect(entries[0].change.fontSize).toBe(18.5);
+    expect(entries[0].change.color?.[0]).toBeCloseTo(1, 2);
+    expect(entries[0].change.color?.[1]).toBeCloseTo(0.2, 2);
+    expect(entries[0].change.color?.[2]).toBeCloseTo(0.4, 2);
+
+    editing.removeByKey(key!);
+    expect(editing.dirty.value).toBe(false);
+    expect(editing.undo()).toBe(true);
+    expect(editing.dirty.value).toBe(true);
   });
 });

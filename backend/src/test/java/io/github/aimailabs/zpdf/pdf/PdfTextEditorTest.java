@@ -260,4 +260,100 @@ class PdfTextEditorTest {
                 .containsEntry("editIndex", 1)
                 .containsEntry("pageIndex", 0);
     }
+
+    @Test
+    void addsFreeTextWithCustomColorAndSize() throws IOException {
+        Path source = sample();
+        var editor = new PdfTextEditor(newInspection(), "");
+        Path target = tempDir.resolve("added.pdf");
+        try (var out = Files.newOutputStream(target)) {
+            var outcome = editor.apply(source, out, List.of(new PdfTextEditor.Change(
+                    0, List.of(), "新增批注\n第二行", 100f, 500f, 18f, false, null, new float[] { 0.9f, 0.1f, 0.2f },
+                    0f)));
+            assertThat(outcome.added()).isEqualTo(1);
+            assertThat(outcome.erased()).isZero();
+            assertThat(outcome.covered()).isZero();
+            assertThat(outcome.drawn()).isEqualTo(1);
+        }
+
+        record RenderedRun(String text, float[] rgb, float fontSize) {
+        }
+        List<RenderedRun> renders = new ArrayList<>();
+        newInspection().read(target, document -> {
+            new PdfCanvasProcessor(new IEventListener() {
+                @Override
+                public void eventOccurred(IEventData data, EventType type) {
+                    if (type == EventType.RENDER_TEXT && data instanceof TextRenderInfo info) {
+                        renders.add(new RenderedRun(
+                                info.getText(),
+                                info.getFillColor().getColorValue(),
+                                info.getFontSize()));
+                    }
+                }
+
+                @Override
+                public Set<EventType> getSupportedEvents() {
+                    return Set.of(EventType.RENDER_TEXT);
+                }
+            }).processPageContent(document.getPage(1));
+            return null;
+        });
+
+        RenderedRun addedRun = renders.stream()
+                .filter(info -> info.text().contains("新") || info.text().contains("增"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(addedRun.rgb()[0]).isBetween(0.85f, 0.95f);
+        assertThat(addedRun.rgb()[1]).isBetween(0.05f, 0.15f);
+        assertThat(addedRun.fontSize()).isEqualTo(18f);
+        String text = textOf(target);
+        assertThat(text).contains("新增批注").contains("第二行").contains("Hello World");
+    }
+
+    @Test
+    void erasesAndRedrawsRotatedTextPreservingAngle() throws IOException {
+        Path source = tempDir.resolve("rotated.pdf");
+        try (var document = new PdfDocument(new PdfWriter(Files.newOutputStream(source)))) {
+            PdfPage page = document.addNewPage();
+            var font = PdfFontFactory.createFont(StandardFonts.HELVETICA);
+            new PdfCanvas(page)
+                    .beginText().setFontAndSize(font, 12)
+                    .setTextMatrix(0, 1, -1, 0, 200f, 300f)
+                    .showText("Vertical").endText();
+        }
+
+        var editor = new PdfTextEditor(newInspection(), "");
+        Path target = tempDir.resolve("rotated-edited.pdf");
+        try (var out = Files.newOutputStream(target)) {
+            var outcome = editor.apply(source, out, List.of(new PdfTextEditor.Change(
+                    0, List.of(new PdfTextEditor.Rect(188f, 298f, 204f, 350f)), "Rotated90", 200f, 300f, 12f,
+                    false, "Vertical")));
+            assertThat(outcome.erased()).isEqualTo(1);
+            assertThat(outcome.covered()).isZero();
+        }
+
+        List<Float> angles = new ArrayList<>();
+        newInspection().read(target, document -> {
+            new PdfCanvasProcessor(new IEventListener() {
+                @Override
+                public void eventOccurred(IEventData data, EventType type) {
+                    if (type == EventType.RENDER_TEXT && data instanceof TextRenderInfo info) {
+                        var m = info.getTextMatrix();
+                        double angle = Math.toDegrees(Math.atan2(m.get(1), m.get(0)));
+                        angles.add((float) angle);
+                    }
+                }
+
+                @Override
+                public Set<EventType> getSupportedEvents() {
+                    return Set.of(EventType.RENDER_TEXT);
+                }
+            }).processPageContent(document.getPage(1));
+            return null;
+        });
+
+        assertThat(textOf(target)).contains("Rotated90").doesNotContain("Vertical");
+        assertThat(angles).isNotEmpty();
+        assertThat(angles.getFirst()).isBetween(89f, 91f);
+    }
 }

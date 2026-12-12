@@ -535,7 +535,7 @@ export interface PdfRect2D {
   y2: number;
 }
 
-/** 单条页面文本编辑：命中区域、新文本、目标基线起点与字号。 */
+/** 单条页面文本编辑：命中区域（为空且非删除表示自由新增文本）、新文本、目标基线起点、字号及可选颜色/旋转。 */
 export interface TextEditChange {
   original: string;
   pageIndex: number;
@@ -545,11 +545,14 @@ export interface TextEditChange {
   y: number;
   fontSize: number;
   removed: boolean;
+  color?: [number, number, number];
+  rotation?: number;
 }
 
 export interface TextEditResult extends BinaryPdfResult {
   erased: number;
   covered: number;
+  added: number;
   drawn: number;
   coverFallback: boolean;
   fontFallback: boolean;
