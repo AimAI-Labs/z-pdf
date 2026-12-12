@@ -29,12 +29,30 @@ final class PdfPageTextScanner {
     record Replacement(int start, int end, byte[] bytes) {
     }
 
+    /** 图形状态快照，用于 q/Q 成对压栈与恢复。 */
+    private record GraphicsState(
+            float[] ctm,
+            float[] fillColor,
+            ColorSpaceKind fillColorSpace,
+            String fontName,
+            PdfFont font,
+            float fontSize,
+            float characterSpacing,
+            float wordSpacing,
+            float horizontalScale,
+            float leading) {
+    }
+
+    private enum ColorSpaceKind {
+        GRAY, RGB, CMYK
+    }
+
     /**
-     * 一条文本绘制指令：基线起点（用户空间）、字体资源名、字号、填充色（RGB，未知为 null），
+     * 一条文本绘制指令：基线起点与终点（用户空间）、旋转角度（度）、字体资源名、字号、填充色（RGB），
      * 以及使其失效的替换点。
      */
-    record TextCommand(float x, float y, float endX, String text, String fontName, float fontSize, float[] fillColor,
-            List<Replacement> replacements) {
+    record TextCommand(float x, float y, float endX, float endY, float rotation, String text, String fontName,
+            float fontSize, float[] fillColor, List<Replacement> replacements) {
     }
 
     record Scan(List<TextCommand> commands, boolean supported) {
@@ -46,9 +64,9 @@ final class PdfPageTextScanner {
 
     private final List<TextCommand> commands = new ArrayList<>();
     private float[] ctm = { 1, 0, 0, 1, 0, 0 };
-    private final List<float[]> graphicsStack = new ArrayList<>();
     private float[] fillColor = { 0, 0, 0 };
-    private final List<float[]> fillColorStack = new ArrayList<>();
+    private ColorSpaceKind fillColorSpace = ColorSpaceKind.GRAY;
+    private final List<GraphicsState> stateStack = new ArrayList<>();
     private float[] textMatrix = { 1, 0, 0, 1, 0, 0 };
     private float[] lineMatrix = { 1, 0, 0, 1, 0, 0 };
     private float fontSize = 0;
@@ -96,34 +114,69 @@ final class PdfPageTextScanner {
 
     private void handleOperator(String operator, List<PdfContentLexer.Token> operands, PdfContentLexer.Token keyword) {
         switch (operator) {
-            case "q" -> {
-                graphicsStack.add(ctm.clone());
-                fillColorStack.add(fillColor.clone());
-            }
+            case "q" -> stateStack.add(new GraphicsState(
+                    ctm.clone(),
+                    fillColor.clone(),
+                    fillColorSpace,
+                    fontName,
+                    font,
+                    fontSize,
+                    characterSpacing,
+                    wordSpacing,
+                    horizontalScale,
+                    leading));
             case "Q" -> {
-                if (!graphicsStack.isEmpty()) {
-                    ctm = graphicsStack.removeLast();
-                }
-                if (!fillColorStack.isEmpty()) {
-                    fillColor = fillColorStack.removeLast();
+                if (!stateStack.isEmpty()) {
+                    GraphicsState saved = stateStack.removeLast();
+                    ctm = saved.ctm();
+                    fillColor = saved.fillColor();
+                    fillColorSpace = saved.fillColorSpace();
+                    fontName = saved.fontName();
+                    font = saved.font();
+                    fontSize = saved.fontSize();
+                    characterSpacing = saved.characterSpacing();
+                    wordSpacing = saved.wordSpacing();
+                    horizontalScale = saved.horizontalScale();
+                    leading = saved.leading();
                 }
             }
             case "g" -> {
                 float[] values = numbers(operands, 1);
                 if (values != null) {
+                    fillColorSpace = ColorSpaceKind.GRAY;
                     fillColor = new float[] { values[0], values[0], values[0] };
                 }
             }
             case "rg" -> {
                 float[] values = numbers(operands, 3);
                 if (values != null) {
+                    fillColorSpace = ColorSpaceKind.RGB;
                     fillColor = values.clone();
                 }
             }
             case "k" -> {
                 float[] values = numbers(operands, 4);
                 if (values != null) {
+                    fillColorSpace = ColorSpaceKind.CMYK;
                     fillColor = cmykToRgb(values);
+                }
+            }
+            case "cs" -> {
+                String name = firstName(operands);
+                if (name != null) {
+                    fillColorSpace = resolveColorSpace(name);
+                }
+            }
+            case "sc", "scn" -> {
+                float[] values = allNumbers(operands);
+                if (values != null && values.length > 0) {
+                    if (values.length == 1) {
+                        fillColor = new float[] { values[0], values[0], values[0] };
+                    } else if (values.length == 3) {
+                        fillColor = values.clone();
+                    } else if (values.length >= 4) {
+                        fillColor = cmykToRgb(values);
+                    }
                 }
             }
             case "cm" -> {
@@ -241,16 +294,22 @@ final class PdfPageTextScanner {
         float[] origin = multiply(textMatrix, ctm);
         advance((float) (units * fontSize * horizontalScale / 100000d));
         float[] end = multiply(textMatrix, ctm);
-        if (text.isEmpty() || Math.abs(end[5] - origin[5]) > 0.5f || end[4] < origin[4]) return;
+        if (text.isEmpty() || Math.hypot(end[4] - origin[4], end[5] - origin[5]) <= 0.01f) return;
 
         // A numeric TJ advances the text matrix without drawing, so following runs stay put.
         String shift = BigDecimal.valueOf(-units).stripTrailingZeros().toPlainString();
         var replacement = new Replacement(operands.getFirst().start(), keyword.end(),
                 bytes(prefix + "[" + shift + "] TJ"));
-        float scale = (float) Math.hypot(textMatrix[0], textMatrix[1]);
-        float resolved = fontSize <= 0 ? 0 : fontSize * (scale < 1e-3f ? 1 : scale);
-        commands.add(new TextCommand(origin[4], origin[5], end[4], text.toString(), fontName, resolved,
-                fillColor.clone(), List.of(replacement)));
+        float scaleY = (float) Math.hypot(origin[2], origin[3]);
+        float scaleX = (float) Math.hypot(origin[0], origin[1]);
+        float scale = scaleY >= 1e-3f ? scaleY : (scaleX >= 1e-3f ? scaleX : 1f);
+        float resolved = Math.abs(fontSize) * scale;
+        float rotation = (float) Math.toDegrees(Math.atan2(origin[1], origin[0]));
+        if (Math.abs(rotation) < 0.5f) {
+            rotation = 0f;
+        }
+        commands.add(new TextCommand(origin[4], origin[5], end[4], end[5], rotation, text.toString(), fontName,
+                resolved, fillColor.clone(), List.of(replacement)));
     }
 
     private static float[] cmykToRgb(float[] cmyk) {
@@ -293,6 +352,58 @@ final class PdfPageTextScanner {
             }
         }
         return null;
+    }
+
+    private ColorSpaceKind resolveColorSpace(String name) {
+        return switch (name) {
+            case "DeviceGray", "CalGray" -> ColorSpaceKind.GRAY;
+            case "DeviceRGB", "CalRGB" -> ColorSpaceKind.RGB;
+            case "DeviceCMYK" -> ColorSpaceKind.CMYK;
+            default -> {
+                if (resources != null) {
+                    try {
+                        PdfObject csObj = resources.getResourceObject(PdfName.ColorSpace, new PdfName(name));
+                        if (csObj instanceof com.itextpdf.kernel.pdf.PdfArray array && array.size() >= 2) {
+                            PdfName csType = array.getAsName(0);
+                            if (PdfName.ICCBased.equals(csType)) {
+                                var stream = array.getAsStream(1);
+                                var n = stream == null ? null : stream.getAsNumber(PdfName.N);
+                                if (n != null) {
+                                    int comps = n.intValue();
+                                    if (comps == 1) yield ColorSpaceKind.GRAY;
+                                    if (comps == 4) yield ColorSpaceKind.CMYK;
+                                }
+                            } else if (PdfName.CalGray.equals(csType)) {
+                                yield ColorSpaceKind.GRAY;
+                            }
+                        }
+                    } catch (RuntimeException ignored) {
+                        // Ignore malformed colorspace resource and fall back to RGB.
+                    }
+                }
+                yield ColorSpaceKind.RGB;
+            }
+        };
+    }
+
+    private static float[] allNumbers(List<PdfContentLexer.Token> operands) {
+        int count = 0;
+        for (PdfContentLexer.Token operand : operands) {
+            if (operand.kind() == PdfContentLexer.Kind.NUMBER) {
+                count++;
+            }
+        }
+        if (count == 0) {
+            return null;
+        }
+        float[] values = new float[count];
+        int index = 0;
+        for (PdfContentLexer.Token operand : operands) {
+            if (operand.kind() == PdfContentLexer.Kind.NUMBER) {
+                values[index++] = number(operand);
+            }
+        }
+        return values;
     }
 
     private static float[] numbers(List<PdfContentLexer.Token> operands, int count) {

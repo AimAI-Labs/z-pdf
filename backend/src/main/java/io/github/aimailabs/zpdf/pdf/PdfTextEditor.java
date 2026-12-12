@@ -24,6 +24,7 @@ import com.itextpdf.kernel.pdf.PdfObject;
 import com.itextpdf.kernel.pdf.PdfPage;
 import com.itextpdf.kernel.pdf.PdfResources;
 import com.itextpdf.kernel.pdf.PdfStream;
+import com.itextpdf.kernel.pdf.PdfString;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
 import io.github.aimailabs.zpdf.error.ApiProblem;
 import org.slf4j.Logger;
@@ -95,9 +96,11 @@ public class PdfTextEditor {
                     throw ApiProblem.badRequest("Text edit references a page outside the document.");
                 }
             }
-            Map<Integer, List<Change>> byPage = new LinkedHashMap<>();
-            for (Change change : validated) {
-                byPage.computeIfAbsent(change.pageIndex(), key -> new ArrayList<>()).add(change);
+            Map<Integer, List<IndexedChange>> byPage = new LinkedHashMap<>();
+            for (int index = 0; index < validated.size(); index++) {
+                Change change = validated.get(index);
+                byPage.computeIfAbsent(change.pageIndex(), key -> new ArrayList<>())
+                        .add(new IndexedChange(index, change));
             }
             for (var entry : byPage.entrySet()) {
                 fonts.byName.clear(); // Font names are local to the page's resource dictionary.
@@ -112,7 +115,7 @@ public class PdfTextEditor {
                 stats.fontFallback);
     }
 
-    private void processPage(PdfDocument document, PdfPage page, List<Change> changes, Stats stats,
+    private void processPage(PdfDocument document, PdfPage page, List<IndexedChange> changes, Stats stats,
             FontScope fonts) {
         byte[] raw = page.getContentBytes();
         byte[] erased = raw;
@@ -122,11 +125,16 @@ public class PdfTextEditor {
         List<PdfPageTextScanner.Replacement> replacements = new ArrayList<>();
         List<Change> coverRegions = new ArrayList<>();
         List<Draw> draws = new ArrayList<>();
+        int firstReplacementEditIndex = -1;
 
-        for (Change change : changes) {
-            var matches = matchBlock(commands, claimed, change);
+        for (IndexedChange indexed : changes) {
+            Change change = indexed.change();
+            var matches = matchBlock(commands, claimed, change, indexed.editIndex());
             if (!matches.isEmpty()) {
                 var command = commands.get(matches.getFirst());
+                if (firstReplacementEditIndex < 0) {
+                    firstReplacementEditIndex = indexed.editIndex();
+                }
                 for (int hit : matches) {
                     claimed[hit] = true;
                     replacements.addAll(commands.get(hit).replacements());
@@ -148,7 +156,9 @@ public class PdfTextEditor {
 
         if (!replacements.isEmpty() && scan.supported()) {
             byte[] rewritten = rewrite(raw, replacements);
-            if (rewritten == null) throw ambiguousText();
+            if (rewritten == null) {
+                throw ambiguousText(Math.max(0, firstReplacementEditIndex), changes.getFirst().change().pageIndex());
+            }
             erased = rewritten;
         }
 
@@ -211,50 +221,83 @@ public class PdfTextEditor {
         if (text == null || text.isEmpty()) {
             return;
         }
+        String normalizedText = text.replace("\r\n", "\n").replace('\r', '\n');
         float size = draw.fontSize();
         if (size <= 0) {
             size = DEFAULT_FONT_SIZE;
         }
         PdfFont font = draw.command == null ? null : fontFor(fonts, resources, draw.command.fontName());
-        if (font == null || !supports(font, text)) {
-            font = fallbackFont(fonts, stats);
+        if (font == null || !canReuseFont(font, normalizedText)) {
+            font = fallbackFont(fonts, normalizedText, stats);
         }
-        if (font == null || !supports(font, text)) {
+        if (font == null || !supports(font, normalizedText)) {
             throw new ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT, "FONT_MISSING_GLYPH",
                     "The edited text contains characters no available PDF font can render.");
         }
         float[] color = draw.command == null || draw.command.fillColor() == null
                 ? new float[] { 0, 0, 0 }
                 : draw.command.fillColor();
+        String[] lines = normalizedText.split("\n", -1);
+        float lineHeight = size * 1.25f;
         canvas.saveState();
         canvas.setFillColor(new DeviceRgb(clamp(color[0]), clamp(color[1]), clamp(color[2])));
         canvas.beginText();
         canvas.setFontAndSize(font, size);
-        canvas.setTextMatrix(1, 0, 0, 1, draw.change.x(), draw.change.y());
-        canvas.showText(text);
+        for (int lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+            String line = lines[lineIndex];
+            if (line.isEmpty()) {
+                continue;
+            }
+            canvas.setTextMatrix(1, 0, 0, 1, draw.change.x(), draw.change.y() - lineIndex * lineHeight);
+            canvas.showText(line);
+        }
         canvas.endText();
         canvas.restoreState();
         stats.drawn++;
     }
 
     private static List<Integer> matchBlock(List<PdfPageTextScanner.TextCommand> commands, boolean[] claimed,
-            Change change) {
+            Change change, int editIndex) {
         var hits = new ArrayList<Integer>();
         boolean[] covered = new boolean[change.rects().size()];
         float blockLeft = change.rects().stream().map(rect -> Math.min(rect.x1(), rect.x2()))
                 .min(Float::compare).orElseThrow();
         float right = change.rects().stream().map(rect -> Math.max(rect.x1(), rect.x2())).max(Float::compare).orElseThrow();
+        float blockBottom = change.rects().stream().map(rect -> Math.min(rect.y1(), rect.y2()))
+                .min(Float::compare).orElseThrow();
+        float blockTop = change.rects().stream().map(rect -> Math.max(rect.y1(), rect.y2()))
+                .max(Float::compare).orElseThrow();
         for (int index = 0; index < commands.size(); index++) {
             var command = commands.get(index);
+            boolean rotated = Math.abs(command.rotation()) >= 0.5f;
+            float cmdMinX = Math.min(command.x(), command.endX());
+            float cmdMaxX = Math.max(command.x(), command.endX());
+            float cmdMinY = Math.min(command.y(), command.endY());
+            float cmdMaxY = Math.max(command.y(), command.endY());
             boolean intersects = false;
             for (int i = 0; i < covered.length; i++) {
                 Rect rect = change.rects().get(i);
                 float left = Math.min(rect.x1(), rect.x2());
                 float end = Math.max(rect.x1(), rect.x2());
-                if (command.x() >= end - 0.1f || command.endX() <= left + 0.1f
-                        || !rect.containsBaseline(command.y())) continue;
-                if (claimed[index] || command.x() < blockLeft - HIT_EPSILON || command.endX() > right + HIT_EPSILON) {
-                    throw ambiguousText();
+                float bottom = Math.min(rect.y1(), rect.y2());
+                float top = Math.max(rect.y1(), rect.y2());
+                if (rotated) {
+                    if (cmdMaxX < left - 0.1f || cmdMinX > end + 0.1f
+                            || cmdMaxY < bottom - HIT_EPSILON || cmdMinY > top + HIT_EPSILON) {
+                        continue;
+                    }
+                    if (claimed[index] || cmdMinX < blockLeft - HIT_EPSILON || cmdMaxX > right + HIT_EPSILON
+                            || cmdMinY < blockBottom - HIT_EPSILON || cmdMaxY > blockTop + HIT_EPSILON) {
+                        throw ambiguousText(editIndex, change.pageIndex());
+                    }
+                } else {
+                    if (command.x() >= end - 0.1f || command.endX() <= left + 0.1f
+                            || !rect.containsBaseline(command.y())) {
+                        continue;
+                    }
+                    if (claimed[index] || command.x() < blockLeft - HIT_EPSILON || command.endX() > right + HIT_EPSILON) {
+                        throw ambiguousText(editIndex, change.pageIndex());
+                    }
                 }
                 intersects = true;
                 covered[i] = true;
@@ -263,19 +306,39 @@ public class PdfTextEditor {
         }
         if (hits.isEmpty()) return hits;
         for (boolean matched : covered) {
-            if (!matched) throw ambiguousText();
+            if (!matched) throw ambiguousText(editIndex, change.pageIndex());
         }
-        hits.sort(Comparator.comparingDouble(i -> commands.get(i).x()));
+        float refAngle = commands.get(hits.getFirst()).rotation();
+        double rad = Math.toRadians(refAngle);
+        float cos = (float) Math.cos(rad);
+        float sin = (float) Math.sin(rad);
+        hits.sort(Comparator.comparingDouble(i -> {
+            var cmd = commands.get(i);
+            return cmd.x() * cos + cmd.y() * sin;
+        }));
         var original = new StringBuilder();
         float previousEnd = Float.NEGATIVE_INFINITY;
+        PdfPageTextScanner.TextCommand lastAppended = null;
         for (int hit : hits) {
             var command = commands.get(hit);
-            if (command.x() < previousEnd - HIT_EPSILON) throw ambiguousText();
+            if (lastAppended != null
+                    && command.text().equals(lastAppended.text())
+                    && Math.hypot(command.x() - lastAppended.x(), command.y() - lastAppended.y())
+                            <= Math.max(1.5f, command.fontSize() * 0.2f)) {
+                // 伪加粗（同位置微偏移重绘相同文本）：一并擦除但避免误判为重叠冲突。
+                continue;
+            }
+            float projStart = command.x() * cos + command.y() * sin;
+            float projEnd = command.endX() * cos + command.endY() * sin;
+            if (projStart < previousEnd - HIT_EPSILON) throw ambiguousText(editIndex, change.pageIndex());
             original.append(command.text());
-            previousEnd = command.endX();
+            previousEnd = Math.max(projStart, projEnd);
+            lastAppended = command;
         }
-        if (change.original() != null && !normalized(original.toString()).equals(normalized(change.original()))) {
-            throw ambiguousText();
+        String scanned = original.toString();
+        if (change.original() != null && scanned.indexOf('\uFFFD') < 0
+                && !normalized(scanned).equals(normalized(change.original()))) {
+            throw ambiguousText(editIndex, change.pageIndex());
         }
         return hits;
     }
@@ -284,9 +347,11 @@ public class PdfTextEditor {
         return java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC).replaceAll("(?U)\\s+", "");
     }
 
-    private static ApiProblem ambiguousText() {
+    private static ApiProblem ambiguousText(int editIndex, int pageIndex) {
         return new ApiProblem(HttpStatus.CONFLICT, "AMBIGUOUS_TEXT_BLOCK",
-                "Cannot match the full source text without changing nearby text.");
+                "Cannot match the full source text without changing nearby text.")
+                .with("editIndex", editIndex)
+                .with("pageIndex", pageIndex);
     }
 
     /** 按字节区间把命中指令替换为等义空操作，保留其余内容原样。 */
@@ -328,31 +393,98 @@ public class PdfTextEditor {
         return resolved;
     }
 
-    private PdfFont fallbackFont(FontScope fonts, Stats stats) {
-        if (fonts.fallback == null) {
-            try {
-                fonts.fallback = fontPath.isBlank()
-                        ? PdfFontFactory.createFont(StandardFonts.HELVETICA)
-                        : PdfFontFactory.createFont(fontPath, PdfEncodings.IDENTITY_H,
-                                PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED);
-            } catch (IOException | RuntimeException e) {
-                log.error("pdf_text_edit_font result=UNAVAILABLE type={}", e.getClass().getSimpleName());
-                throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "PDF_FONT_UNAVAILABLE",
-                        "The configured PDF text font is unavailable.");
+    private PdfFont fallbackFont(FontScope fonts, String text, Stats stats) {
+        stats.fontFallback = true;
+        if (fontPath != null && !fontPath.isBlank()) {
+            if (fonts.configuredFallback == null) {
+                try {
+                    fonts.configuredFallback = PdfFontFactory.createFont(fontPath, PdfEncodings.IDENTITY_H,
+                            PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED);
+                } catch (IOException | RuntimeException e) {
+                    log.error("pdf_text_edit_font result=UNAVAILABLE type={}", e.getClass().getSimpleName());
+                    throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "PDF_FONT_UNAVAILABLE",
+                            "The configured PDF text font is unavailable.");
+                }
+            }
+            if (supports(fonts.configuredFallback, text)) {
+                return fonts.configuredFallback;
             }
         }
-        stats.fontFallback = true;
-        return fonts.fallback;
+        if (fonts.latinFallback == null) {
+            try {
+                fonts.latinFallback = PdfFontFactory.createFont(StandardFonts.HELVETICA);
+            } catch (IOException | RuntimeException e) {
+                log.error("pdf_text_edit_font result=UNAVAILABLE source=HELVETICA type={}",
+                        e.getClass().getSimpleName());
+                throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "PDF_FONT_UNAVAILABLE",
+                        "The fallback Latin PDF font is unavailable.");
+            }
+        }
+        if (supports(fonts.latinFallback, text)) {
+            return fonts.latinFallback;
+        }
+        if (fonts.cjkFallback == null) {
+            try {
+                fonts.cjkFallback = PdfFontFactory.createFont("STSong-Light", "UniGB-UCS2-H");
+            } catch (IOException | RuntimeException e) {
+                log.warn("pdf_text_edit_font result=UNAVAILABLE source=STSong-Light type={}",
+                        e.getClass().getSimpleName());
+                fonts.cjkFallbackUnavailable = true;
+            }
+        }
+        if (!fonts.cjkFallbackUnavailable && fonts.cjkFallback != null && supports(fonts.cjkFallback, text)) {
+            return fonts.cjkFallback;
+        }
+        return null;
     }
 
     /** 单次请求内的字体缓存，避免把绑定到某个 PdfDocument 的字体对象泄漏到下一个请求。 */
     private static final class FontScope {
         private final Map<String, PdfFont> byName = new LinkedHashMap<>();
-        private PdfFont fallback;
+        private PdfFont configuredFallback;
+        private PdfFont latinFallback;
+        private PdfFont cjkFallback;
+        private boolean cjkFallbackUnavailable;
+    }
+
+    private static boolean canReuseFont(PdfFont font, String text) {
+        if (!supports(font, text)) {
+            return false;
+        }
+        try {
+            for (String line : text.split("\n", -1)) {
+                if (line.isEmpty()) {
+                    continue;
+                }
+                byte[] encoded = font.convertToBytes(line);
+                if (encoded == null || encoded.length == 0) {
+                    return false;
+                }
+                String decoded = font.decode(new PdfString(encoded));
+                if (decoded == null || decoded.indexOf('\uFFFD') >= 0
+                        || !normalized(decoded).equals(normalized(line))) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private static boolean supports(PdfFont font, String text) {
-        return text.codePoints().noneMatch(point -> point != '\n' && !font.containsGlyph(point));
+        return text.codePoints().noneMatch(point -> {
+            if (point == '\n' || point == '\r') {
+                return false;
+            }
+            if (Character.isISOControl(point)) {
+                return true;
+            }
+            return !font.containsGlyph(point);
+        });
+    }
+
+    private record IndexedChange(int editIndex, Change change) {
     }
 
     private static float clamp(float value) {
