@@ -4,6 +4,13 @@ import { computed, ref, watch } from "vue";
 import CodeViewer from "@/components/ui/CodeViewer.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { formatBytes } from "@/lib/format";
 import type { PdfCosNodeResult, PdfCosRootResult } from "../api";
 import { parseCosObjRef } from "../composables/usePdfDiagnostics";
@@ -39,6 +46,11 @@ const focusedLoading = computed(() =>
 const focusedError = computed(() =>
   focusedRefKey.value ? props.errors.get(focusedRefKey.value) : undefined,
 );
+const focusedPage = computed(() =>
+  viewMode.value === "node"
+    ? props.root?.pages.find((page) => page.objRef === focusedRefKey.value)
+    : undefined,
+);
 
 watch(
   () => props.activeTarget,
@@ -65,9 +77,7 @@ function handleJumpSubmit() {
   jumpToObj(parsed.objNum, parsed.genNum);
 }
 
-function handlePageSelect(event: Event) {
-  const value = (event.target as HTMLSelectElement).value;
-  if (!value) return;
+function handlePageSelect(value: string) {
   const parsed = parseCosObjRef(value);
   if (parsed) jumpToObj(parsed.objNum, parsed.genNum);
 }
@@ -186,17 +196,34 @@ watch(
             />
           </label>
           <Button type="submit" variant="outline" size="xs">跳转</Button>
-          <select
+          <Select
             v-if="root.pages.length > 0"
-            aria-label="跳转到页面对象"
-            class="h-8 rounded-sm border border-input bg-card px-2 text-[11px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-none"
-            @change="handlePageSelect"
+            :model-value="focusedPage?.objRef ?? ''"
+            @update:model-value="handlePageSelect"
           >
-            <option value="">页面对象…</option>
-            <option v-for="p in root.pages" :key="p.pageNumber" :value="p.objRef">
-              第 {{ p.pageNumber }} 页 ({{ p.objRef }})
-            </option>
-          </select>
+            <SelectTrigger
+              aria-label="跳转到页面对象"
+              class="min-h-9 w-40 max-w-full cursor-pointer rounded-full border-border bg-secondary px-3 text-sm hover:bg-accent/60 active:scale-95 data-[state=open]:border-ring data-placeholder:text-secondary-foreground motion-reduce:active:scale-100 pointer-coarse:min-h-11"
+            >
+              <SelectValue placeholder="页面对象…" />
+            </SelectTrigger>
+            <SelectContent
+              align="end"
+              :side-offset="6"
+              :collision-padding="8"
+              class="max-h-[min(18rem,var(--reka-select-content-available-height))] w-56 max-w-(--reka-select-content-available-width) bg-popover! shadow-none! motion-reduce:animate-none"
+            >
+              <SelectItem
+                v-for="page in root.pages"
+                :key="page.pageNumber"
+                :value="page.objRef"
+                class="min-h-9 cursor-pointer rounded-sm text-sm tabular-nums data-[state=checked]:font-semibold data-[state=checked]:text-primary data-highlighted:bg-primary/10 data-highlighted:text-primary dark:data-[state=checked]:text-primary-focus dark:data-highlighted:text-primary-focus pointer-coarse:min-h-11"
+              >
+                第 {{ page.pageNumber }} 页
+                <span class="ml-1.5 font-mono text-xs opacity-80">({{ page.objRef }})</span>
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </form>
       </div>
 
