@@ -530,6 +530,8 @@ async function applyEdits() {
 async function applyTextEdits() {
   const snapshot = writeSnapshot.value;
   if (!snapshot?.inspected || !textEditing.dirty.value) return;
+  const entries = textEditing.payloadEntries();
+  textEditing.markError(null);
   await runWrite(
     snapshot,
     "EDITED",
@@ -537,7 +539,7 @@ async function applyTextEdits() {
       editPdfText(
         snapshot.bytes,
         snapshot.filename,
-        textEditing.payload(),
+        entries.map((entry) => entry.change),
         lifetime.signal,
         snapshot.cacheKey,
       ),
@@ -547,6 +549,20 @@ async function applyTextEdits() {
       if (result.fontFallback) notes.push("部分文字使用了替代字体");
       const hitSuffix = result.cacheHit || updated.cacheHit ? "（已读取服务端缓存）" : "";
       toast.success(`${notes.join(" · ")}，新 PDF 已生成，可直接下载${hitSuffix}。`);
+    },
+    (failure) => {
+      if (
+        failure instanceof RequestError &&
+        failure.problem.code === "AMBIGUOUS_TEXT_BLOCK" &&
+        typeof failure.problem.editIndex === "number"
+      ) {
+        const target = entries[failure.problem.editIndex];
+        if (target) {
+          textEditing.markError(target.key);
+          textEditing.select(target.key);
+          page.value = Math.max(1, target.change.pageIndex + 1);
+        }
+      }
     },
   );
 }

@@ -4,6 +4,7 @@ import type { Viewport } from "@/lib/pdfjs";
 import { clientPointToPdf, rectangleStyle } from "../preview/pdfCoords";
 import { PREVIEW_OVERLAY_KEY } from "../preview/previewContext";
 import type { TextBlock } from "./textBlocks";
+import { MAX_TEXT_EDIT_LENGTH } from "./useTextEditing";
 
 const props = defineProps<{
   pageNumber: number;
@@ -47,12 +48,17 @@ const visibleBlocks = computed(() => {
       x2: block.bbox.x2 + offsetX,
       y2: block.bbox.y2 + offsetY,
     };
+    const style = rectangleStyle(view, [rect.x1, rect.y1, rect.x2, rect.y2], 4);
+    const topPx = Number.parseFloat(style.top);
     return {
       block,
       draft,
-      style: rectangleStyle(view, [rect.x1, rect.y1, rect.x2, rect.y2], 4),
+      style,
+      tagBelow: Number.isFinite(topPx) && topPx < 22,
       moved: offsetX !== 0 || offsetY !== 0,
+      dragging: drag.value?.block.key === block.key && drag.value?.moved === true,
       selected: editing.selectedKey.value === block.key,
+      error: editing.errorKey.value === block.key,
     };
   });
 });
@@ -62,11 +68,11 @@ function bounds() {
   return container.value?.getBoundingClientRect() ?? props.paper?.getBoundingClientRect();
 }
 
-function pointOf(event: PointerEvent | MouseEvent) {
+function pointOf(event: PointerEvent | MouseEvent, clamp = false) {
   const view = props.viewport;
   const box = bounds();
   if (!view || !box || !box.width) return undefined;
-  return clientPointToPdf(event.clientX, event.clientY, box, view);
+  return clientPointToPdf(event.clientX, event.clientY, box, view, clamp ? { clamp: true } : {});
 }
 
 function handlePointerDown(event: PointerEvent, block: TextBlock) {
@@ -102,7 +108,7 @@ onBeforeUnmount(stopListening);
 function handlePointerMove(event: PointerEvent) {
   const state = drag.value;
   if (!state || state.pointerId !== event.pointerId) return;
-  const point = pointOf(event);
+  const point = pointOf(event, true);
   if (!point) return;
   const dx = point.x - state.startPdf.x;
   const dy = point.y - state.startPdf.y;
@@ -188,8 +194,10 @@ function handleContainerKeydown(event: KeyboardEvent) {
       :class="{
         selected: item.selected,
         moved: item.moved,
+        dragging: item.dragging,
         removed: item.draft.removed,
         dirty: item.draft.text !== item.block.text || item.moved,
+        error: item.error,
       }"
       :style="item.style"
       role="button"
@@ -204,6 +212,7 @@ function handleContainerKeydown(event: KeyboardEvent) {
         v-model="editValue"
         class="text-edit-input"
         type="text"
+        :maxlength="MAX_TEXT_EDIT_LENGTH"
         spellcheck="false"
         :style="{ fontSize: `${Math.max(10, item.block.fontSize)}px` }"
         @pointerdown.stop
@@ -213,7 +222,9 @@ function handleContainerKeydown(event: KeyboardEvent) {
         @keydown.esc.prevent.stop="cancelEditing"
         @blur="commitEditing"
       />
-      <span v-else-if="item.draft.removed" class="text-edit-tag">将删除</span>
+      <span v-else-if="item.draft.removed" class="text-edit-tag" :class="{ below: item.tagBelow }"
+        >将删除</span
+      >
       <span
         v-else-if="item.draft.text !== item.block.text || item.moved"
         class="text-edit-preview"
@@ -257,8 +268,14 @@ function handleContainerKeydown(event: KeyboardEvent) {
   border-color: var(--color-amber-600, #d97706);
   background: color-mix(in oklab, var(--color-amber-500, #f59e0b) 12%, transparent);
 }
-.text-edit-block.moved {
+.text-edit-block.dragging {
   cursor: grabbing;
+}
+.text-edit-block.error {
+  border-color: var(--color-red-600, #dc2626);
+  border-style: solid;
+  background: color-mix(in oklab, var(--color-red-500, #ef4444) 16%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-red-500, #ef4444) 28%, transparent);
 }
 .text-edit-block.removed {
   border-color: var(--color-red-600, #dc2626);
@@ -306,6 +323,9 @@ function handleContainerKeydown(event: KeyboardEvent) {
   line-height: 1.5;
   white-space: nowrap;
   pointer-events: none;
+}
+.text-edit-tag.below {
+  top: calc(100% + 2px);
 }
 @media (prefers-reduced-motion: reduce) {
   .text-edit-block {

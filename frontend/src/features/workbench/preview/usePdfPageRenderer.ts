@@ -33,7 +33,7 @@ export interface UsePdfPageRendererOptions {
   onTextBlocks?: (
     pageNumber: number,
     items: readonly PdfTextItem[],
-    baseViewport: Viewport,
+    baseViewport?: Viewport,
   ) => void;
 }
 
@@ -49,6 +49,9 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
   let exitingCanvas: HTMLCanvasElement | undefined;
   let activeSlideAnimations: Animation[] = [];
   let lastAnimatedSlideToken = 0;
+  let cachedTextContent:
+    | { doc: PdfDocument; pageNumber: number; items: readonly PdfTextItem[] }
+    | undefined;
 
   function cleanupSlideTransition() {
     for (const animation of activeSlideAnimations) {
@@ -96,11 +99,10 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
       options.paper,
       options.visible,
       options.showGuides,
-      textEditEnabled,
       ocgVisibility,
     ],
     (
-      [document, pageNumber, magnification, availableWidth, target, visible, guides, , ocgMap],
+      [document, pageNumber, magnification, availableWidth, target, visible, guides, ocgMap],
       [prevDoc, prevPage, prevZoom, prevWidth, previousTarget, , prevGuides],
       onCleanup,
     ) => {
@@ -326,17 +328,6 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
             text.replaceChildren();
           });
           cancelText = undefined;
-
-          if (textEditEnabled.value && options.onTextBlocks) {
-            try {
-              const content = await page.getTextContent();
-              if (!cancelled) {
-                options.onTextBlocks(pageNumber, content.items, page.getViewport({ scale: 1 }));
-              }
-            } catch {
-              // 文本层提取失败不影响预览，编辑标签页会提示当前页无可编辑文本。
-            }
-          }
         } catch (error) {
           if (!cancelled) {
             if (import.meta.env.DEV) {
@@ -358,6 +349,52 @@ export function usePdfPageRenderer(options: UsePdfPageRendererOptions) {
       })();
     },
     { flush: "post" },
+  );
+
+  // 文本块提取独立于主 Canvas 渲染，避免开关编辑模式时重绘整页画布。
+  watch(
+    [options.pdfDocument, options.pageNumber, options.visible, textEditEnabled],
+    ([document, pageNumber, visible, enabled], _prev, onCleanup) => {
+      if (document !== cachedTextContent?.doc) {
+        cachedTextContent = undefined;
+      }
+      if (
+        !enabled ||
+        !visible ||
+        !document ||
+        document.isPureXfa ||
+        !options.onTextBlocks ||
+        pageNumber < 1 ||
+        pageNumber > document.numPages
+      ) {
+        return;
+      }
+      if (
+        cachedTextContent &&
+        cachedTextContent.doc === document &&
+        cachedTextContent.pageNumber === pageNumber
+      ) {
+        options.onTextBlocks(pageNumber, cachedTextContent.items);
+        return;
+      }
+      let cancelled = false;
+      onCleanup(() => {
+        cancelled = true;
+      });
+      void (async () => {
+        try {
+          const page = await document.getPage(pageNumber);
+          if (cancelled) return;
+          const content = await page.getTextContent();
+          if (cancelled) return;
+          cachedTextContent = { doc: document, pageNumber, items: content.items };
+          options.onTextBlocks?.(pageNumber, content.items);
+        } catch {
+          // 文本层提取失败不影响预览，编辑标签页会提示当前页无可编辑文本。
+        }
+      })();
+    },
+    { flush: "post", immediate: true },
   );
 
   function getXfaFieldInfo(elementId: string) {

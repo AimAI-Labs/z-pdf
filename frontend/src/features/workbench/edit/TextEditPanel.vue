@@ -37,16 +37,20 @@ const changes = computed(() =>
   })),
 );
 
-const blockedReason = computed(() => {
+const submitBlockedReason = computed(() => {
   if (props.hasSignature) return "已签名的 PDF 无法改写文本（签名会失效）。";
   if (!props.writeEnabled) return "当前部署未开启写入能力，无法导出编辑后的 PDF。";
+  return "";
+});
+
+const pageEmptyNotice = computed(() => {
+  if (submitBlockedReason.value) return "";
   if (currentBlocks.value === 0) return "当前页没有可编辑的文本层（可能是扫描件或动态 XFA 页面）。";
   return "";
 });
 
 function revert(key: string) {
-  const block = props.editing.blockOf(key);
-  if (block) props.editing.restoreBlock(block);
+  props.editing.restoreByKey(key);
 }
 </script>
 
@@ -73,7 +77,7 @@ function revert(key: string) {
         type="button"
         variant="default"
         size="sm"
-        :disabled="busy || inspecting || !editing.dirty.value || Boolean(blockedReason)"
+        :disabled="busy || inspecting || !editing.dirty.value || Boolean(submitBlockedReason)"
         @click="emit('apply')"
       >
         <FileDown class="size-3.5" />
@@ -91,8 +95,11 @@ function revert(key: string) {
       </Button>
     </div>
 
-    <p v-if="blockedReason" class="text-[12px] leading-relaxed text-muted-foreground">
-      {{ blockedReason }}
+    <p v-if="submitBlockedReason" class="text-[12px] leading-relaxed text-muted-foreground">
+      {{ submitBlockedReason }}
+    </p>
+    <p v-else-if="pageEmptyNotice" class="text-[12px] leading-relaxed text-muted-foreground">
+      {{ pageEmptyNotice }}
     </p>
 
     <div v-else class="flex items-center gap-1.5 text-[12px] text-muted-foreground">
@@ -100,15 +107,28 @@ function revert(key: string) {
       <span>双击改字 · 拖动移位 · Delete 删除</span>
     </div>
 
+    <p
+      v-if="editing.lastWarning.value"
+      class="text-[12px] leading-relaxed text-amber-700"
+      role="status"
+    >
+      {{ editing.lastWarning.value }}
+    </p>
+
     <ol v-if="changes.length" class="flex min-h-0 flex-1 flex-col gap-2 overflow-auto pr-1 pb-1">
       <li
         v-for="change in changes"
         :key="change.key"
-        class="rounded-md border border-foreground/[0.08] bg-background/60 px-3 py-2"
+        class="rounded-md border px-3 py-2"
+        :class="
+          editing.errorKey.value === change.key
+            ? 'border-red-500/70 bg-red-500/[0.06]'
+            : 'border-foreground/[0.08] bg-background/60'
+        "
       >
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
               <button
                 type="button"
                 class="underline-offset-2 hover:underline"
@@ -120,6 +140,9 @@ function revert(key: string) {
               <span v-else-if="change.moved" class="flex items-center gap-1 text-amber-700">
                 <Move class="size-3" />
                 {{ change.dx }} / {{ change.dy }} pt
+              </span>
+              <span v-if="editing.errorKey.value === change.key" class="font-medium text-red-600">
+                匹配冲突，请撤销或缩小范围
               </span>
             </div>
             <p class="mt-0.5 truncate text-[12px] text-foreground" :title="change.original">

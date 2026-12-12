@@ -3,6 +3,8 @@ export interface Problem {
   detail?: string;
   traceId?: string;
   errors?: { fullName: string; code: string }[];
+  editIndex?: number;
+  pageIndex?: number;
 }
 
 export class RequestError extends Error {

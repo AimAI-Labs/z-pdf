@@ -2,6 +2,9 @@ import { computed, reactive, ref, type Ref } from "vue";
 import type { PdfRect2D, TextEditChange } from "../types";
 import type { TextBlock } from "./textBlocks";
 
+export const MAX_TEXT_EDIT_CHANGES = 200;
+export const MAX_TEXT_EDIT_LENGTH = 2000;
+
 /** 一条未提交的文本改动：保留原始块信息（用于定位并擦除原文）与当前编辑结果。 */
 export interface TextEditDraft {
   blockKey: string;
@@ -18,6 +21,11 @@ export interface TextEditDraft {
   baselineY: number;
 }
 
+export interface TextEditPayloadEntry {
+  key: string;
+  change: TextEditChange;
+}
+
 function hasMeaningfulChange(draft: TextEditDraft): boolean {
   return draft.removed || draft.text !== draft.original || draft.dx !== 0 || draft.dy !== 0;
 }
@@ -25,9 +33,10 @@ function hasMeaningfulChange(draft: TextEditDraft): boolean {
 export function useTextEditing(locked: Ref<boolean>) {
   const enabled = ref(false);
   const selectedKey = ref<string | null>(null);
+  const errorKey = ref<string | null>(null);
+  const lastWarning = ref("");
   const drafts = reactive(new Map<string, TextEditDraft>());
   const blocks = reactive(new Map<number, TextBlock[]>());
-  const pageCount = ref(0);
 
   const dirty = computed(() => drafts.size > 0);
   const changeCount = computed(() => drafts.size);
@@ -66,10 +75,27 @@ export function useTextEditing(locked: Ref<boolean>) {
     );
   }
 
-  function commit(draft: TextEditDraft) {
-    if (locked.value) return;
-    if (hasMeaningfulChange(draft)) drafts.set(draft.blockKey, draft);
-    else drafts.delete(draft.blockKey);
+  function commit(draft: TextEditDraft): boolean {
+    if (locked.value) return false;
+    lastWarning.value = "";
+    if (errorKey.value === draft.blockKey) {
+      errorKey.value = null;
+    }
+    if (!hasMeaningfulChange(draft)) {
+      drafts.delete(draft.blockKey);
+      return true;
+    }
+    if (!drafts.has(draft.blockKey) && drafts.size >= MAX_TEXT_EDIT_CHANGES) {
+      lastWarning.value = `单次最多保存 ${MAX_TEXT_EDIT_CHANGES} 处改动，请先应用当前修改。`;
+      return false;
+    }
+    let nextText = draft.text;
+    if (!draft.removed && nextText.length > MAX_TEXT_EDIT_LENGTH) {
+      nextText = nextText.slice(0, MAX_TEXT_EDIT_LENGTH);
+      lastWarning.value = `单段文本最多 ${MAX_TEXT_EDIT_LENGTH} 个字符，已自动截断。`;
+    }
+    drafts.set(draft.blockKey, { ...draft, text: nextText });
+    return true;
   }
 
   function updateText(block: TextBlock, text: string) {
@@ -81,10 +107,16 @@ export function useTextEditing(locked: Ref<boolean>) {
     commit({ ...draftOf(block), removed: true });
   }
 
-  function restoreBlock(block: TextBlock) {
+  function restoreByKey(key: string) {
     if (locked.value) return;
-    drafts.delete(block.key);
-    if (selectedKey.value === block.key) selectedKey.value = null;
+    drafts.delete(key);
+    if (selectedKey.value === key) selectedKey.value = null;
+    if (errorKey.value === key) errorKey.value = null;
+    lastWarning.value = "";
+  }
+
+  function restoreBlock(block: TextBlock) {
+    restoreByKey(block.key);
   }
 
   function moveBy(block: TextBlock, dx: number, dy: number) {
@@ -100,9 +132,15 @@ export function useTextEditing(locked: Ref<boolean>) {
     selectedKey.value = key;
   }
 
+  function markError(key: string | null) {
+    errorKey.value = key;
+  }
+
   function reset() {
     drafts.clear();
     selectedKey.value = null;
+    errorKey.value = null;
+    lastWarning.value = "";
   }
 
   function setEnabled(value: boolean) {
@@ -113,26 +151,34 @@ export function useTextEditing(locked: Ref<boolean>) {
     }
   }
 
+  function payloadEntries(): TextEditPayloadEntry[] {
+    return [...drafts.values()].map((draft) => ({
+      key: draft.blockKey,
+      change: {
+        pageIndex: draft.pageIndex,
+        rects: draft.rects,
+        original: draft.original,
+        text: draft.removed ? "" : draft.text,
+        x: draft.baselineX + draft.dx,
+        y: draft.baselineY + draft.dy,
+        fontSize: draft.fontSize,
+        removed: draft.removed,
+      },
+    }));
+  }
+
   /** 转成后端契约；文本为空表示仅删除。 */
   function payload(): TextEditChange[] {
-    return [...drafts.values()].map((draft) => ({
-      pageIndex: draft.pageIndex,
-      rects: draft.rects,
-      original: draft.original,
-      text: draft.removed ? "" : draft.text,
-      x: draft.baselineX + draft.dx,
-      y: draft.baselineY + draft.dy,
-      fontSize: draft.fontSize,
-      removed: draft.removed,
-    }));
+    return payloadEntries().map((entry) => entry.change);
   }
 
   return {
     enabled,
     selectedKey,
+    errorKey,
+    lastWarning,
     drafts,
     blocks,
-    pageCount,
     dirty,
     changeCount,
     registerBlocks,
@@ -141,12 +187,15 @@ export function useTextEditing(locked: Ref<boolean>) {
     draftOf,
     updateText,
     removeBlock,
+    restoreByKey,
     restoreBlock,
     moveBy,
     moveTo,
     select,
+    markError,
     reset,
     setEnabled,
+    payloadEntries,
     payload,
   };
 }

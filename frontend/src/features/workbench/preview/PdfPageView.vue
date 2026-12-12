@@ -67,13 +67,16 @@ const { viewport, displayViewport, pageReady, renderError, getXfaFieldInfo } = u
   onViewport: (payload) => emit("viewport", payload),
   onBeforeRender: () => {
     cursor.value = undefined;
-    textBlocks.value = [];
   },
   textEditEnabled: computed(() => overlay.textEdit.enabled.value),
   onTextBlocks: (pageNumber, items) => {
     textBlocks.value = extractTextBlocks(pageNumber - 1, items);
     overlay.textEdit.registerBlocks(pageNumber - 1, textBlocks.value);
   },
+});
+
+watch([() => props.pdfDocument, () => props.pageNumber], () => {
+  textBlocks.value = [];
 });
 
 const guidePoint = computed(() => {
