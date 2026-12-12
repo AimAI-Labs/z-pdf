@@ -234,25 +234,24 @@ onUnmounted(() => {
         class="group/drawer pointer-events-none! fixed inset-0 z-50 outline-none motion-safe:data-[state=closed]:animate-out motion-safe:fade-out-0 motion-safe:duration-200"
         @interact-outside="handleInteractOutside"
       >
-        <SplitterGroup direction="horizontal" class="h-full">
+        <SplitterGroup
+          direction="horizontal"
+          auto-save-id="zpdf.workbench.base64DrawerWidth"
+          class="h-full"
+        >
           <SplitterPanel :default-size="58" :min-size="10" :max-size="68" class="max-md:hidden" />
           <SplitterResizeHandle
             aria-label="调整 Base64 抽屉宽度"
-            class="group/handle pointer-events-auto relative z-10 -mr-1 w-2 touch-none cursor-col-resize bg-transparent outline-none max-md:hidden"
-          >
-            <span
-              aria-hidden="true"
-              class="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors duration-150 group-hover/handle:bg-foreground/30 group-data-[state=drag]/handle:bg-foreground/45"
-            />
-          </SplitterResizeHandle>
+            class="peer/handle pointer-events-auto relative z-10 -mr-1 w-2 touch-none cursor-col-resize outline-none max-md:hidden"
+          />
           <SplitterPanel
             :default-size="42"
             :min-size="32"
             :max-size="90"
-            class="max-md:flex-[1_1_0%]!"
+            class="relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-px before:transition-colors before:duration-150 peer-hover/handle:before:bg-foreground/30 peer-data-[state=drag]/handle:before:bg-foreground/45 motion-safe:group-data-[state=open]/drawer:animate-in motion-safe:group-data-[state=closed]/drawer:animate-out motion-safe:slide-in-from-right-full motion-safe:slide-out-to-right-full motion-safe:duration-200 max-md:flex-[1_1_0%]!"
           >
             <aside
-              class="pointer-events-auto relative flex h-full min-h-0 min-w-0 flex-col bg-card shadow-2xl motion-safe:group-data-[state=open]/drawer:animate-in motion-safe:group-data-[state=closed]/drawer:animate-out motion-safe:slide-in-from-right-full motion-safe:slide-out-to-right-full motion-safe:duration-200"
+              class="pointer-events-auto relative flex h-full min-h-0 min-w-0 flex-col bg-card shadow-2xl"
               aria-labelledby="base64-drawer-title"
               v-on="dropHandlers"
             >
