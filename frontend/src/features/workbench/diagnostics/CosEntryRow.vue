@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, FileCode2, LoaderCircle } from "@lucide/vue";
+import { ChevronRight, FileCode2, LoaderCircle } from "@lucide/vue";
 import { computed, ref } from "vue";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { CosEntry, PdfCosNodeResult } from "../api";
 
 defineOptions({ name: "CosEntryRow" });
@@ -55,47 +56,46 @@ const isStreamTarget = computed(
     props.entry.valueType === "STREAM",
 );
 
-function toggleExpand() {
+function setExpanded(open: boolean) {
   if (!hasChildren.value) return;
-  expanded.value = !expanded.value;
-  if (expanded.value && props.entry.refObjNum !== null && !resolvedNode.value && !isLoading.value) {
+  expanded.value = open;
+  if (open && props.entry.refObjNum !== null && !resolvedNode.value && !isLoading.value) {
     emit("load-node", props.entry.refObjNum, props.entry.refGenNum ?? 0, false);
   }
 }
 </script>
 
 <template>
-  <div class="grid">
+  <Collapsible :open="expanded" class="grid" @update:open="setExpanded">
     <div
       class="flex items-start gap-1 rounded-[6px] px-1.5 py-1 text-[11px] transition-colors hover:bg-foreground/[0.04]"
       :style="{ paddingLeft: `${6 + level * 14}px` }"
     >
-      <button
+      <CollapsibleTrigger
         v-if="hasChildren"
-        type="button"
         class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.92] motion-reduce:active:scale-100"
-        :aria-expanded="expanded"
-        @click="toggleExpand"
+        :aria-label="entry.key"
       >
-        <LoaderCircle v-if="isLoading" class="size-3 animate-spin" />
-        <ChevronDown v-else-if="expanded" class="size-3" />
-        <ChevronRight v-else class="size-3" />
-      </button>
+        <ChevronRight
+          class="size-3 motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out"
+          :class="{ 'rotate-90': expanded }"
+          aria-hidden="true"
+        />
+      </CollapsibleTrigger>
       <span v-else class="inline-block w-4 shrink-0" aria-hidden="true" />
 
       <div class="min-w-0 flex-1 break-all font-mono leading-relaxed">
         <span class="font-semibold text-foreground">{{ entry.key }}</span>
         <span class="mx-1 text-muted-foreground">:</span>
-        <button
-          v-if="entry.refObjNum !== null"
-          type="button"
-          class="text-left text-primary transition-transform active:scale-[0.98] hover:underline"
-          :class="{ 'opacity-60': isCycle }"
-          @click="toggleExpand"
+        <CollapsibleTrigger
+          v-if="entry.refObjNum !== null && hasChildren"
+          class="text-left text-primary hover:underline motion-safe:transition-transform motion-safe:active:scale-[0.98]"
         >
           {{ entry.summary }}
-        </button>
-        <span v-else class="text-muted-foreground">{{ entry.summary }}</span>
+        </CollapsibleTrigger>
+        <span v-else :class="isCycle ? 'text-primary/60' : 'text-muted-foreground'">
+          {{ entry.summary }}
+        </span>
 
         <span
           v-if="isCycle"
@@ -117,34 +117,56 @@ function toggleExpand() {
       </button>
     </div>
 
-    <p
-      v-if="expanded && loadError"
-      class="py-1 text-[10px] text-destructive"
-      :style="{ paddingLeft: `${26 + level * 14}px` }"
+    <CollapsibleContent
+      v-if="hasChildren"
+      :inert="!expanded"
+      class="duration-150 data-[state=closed]:animation-duration-120 motion-reduce:animate-none!"
     >
-      {{ loadError }}
-    </p>
+      <p
+        v-if="loadError"
+        class="py-1 text-[10px] text-destructive"
+        :style="{ paddingLeft: `${26 + level * 14}px` }"
+      >
+        {{ loadError }}
+      </p>
+      <p
+        v-else-if="isLoading && childEntries.length === 0"
+        class="flex h-[22px] items-center gap-1 text-[10px] text-muted-foreground"
+        :style="{ paddingLeft: `${26 + level * 14}px` }"
+        role="status"
+      >
+        <LoaderCircle class="size-3 motion-safe:animate-spin" aria-hidden="true" />
+        正在读取对象…
+      </p>
+      <p
+        v-else-if="resolvedNode && childEntries.length === 0"
+        class="py-0.5 font-mono text-[10px] text-muted-foreground"
+        :style="{ paddingLeft: `${26 + level * 14}px` }"
+      >
+        ({{ resolvedNode.type }} 无下级键)
+      </p>
 
-    <template v-if="expanded && childEntries.length > 0">
-      <CosEntryRow
-        v-for="(child, idx) in childEntries"
-        :key="`${child.key}-${child.refLabel ?? idx}`"
-        :entry="child"
-        :ancestors="nextAncestors"
-        :nodes="nodes"
-        :loading-refs="loadingRefs"
-        :errors="errors"
-        :depth="level + 1"
-        @load-node="(n, g, s) => emit('load-node', n, g, s)"
-        @inspect-stream="(n, g) => emit('inspect-stream', n, g)"
-      />
-    </template>
-    <p
-      v-else-if="expanded && resolvedNode && childEntries.length === 0 && !isLoading"
-      class="py-0.5 font-mono text-[10px] text-muted-foreground"
-      :style="{ paddingLeft: `${26 + level * 14}px` }"
-    >
-      ({{ resolvedNode.type }} 无下级键)
-    </p>
-  </div>
+      <Transition
+        enter-active-class="motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-150 motion-safe:ease-out"
+        enter-from-class="motion-safe:grid-rows-[minmax(22px,0fr)]! motion-safe:opacity-0"
+      >
+        <div v-if="childEntries.length > 0" class="grid grid-rows-[minmax(22px,1fr)]">
+          <div class="min-h-0 overflow-clip">
+            <CosEntryRow
+              v-for="(child, idx) in childEntries"
+              :key="`${child.key}-${child.refLabel ?? idx}`"
+              :entry="child"
+              :ancestors="nextAncestors"
+              :nodes="nodes"
+              :loading-refs="loadingRefs"
+              :errors="errors"
+              :depth="level + 1"
+              @load-node="(n, g, s) => emit('load-node', n, g, s)"
+              @inspect-stream="(n, g) => emit('inspect-stream', n, g)"
+            />
+          </div>
+        </div>
+      </Transition>
+    </CollapsibleContent>
+  </Collapsible>
 </template>
