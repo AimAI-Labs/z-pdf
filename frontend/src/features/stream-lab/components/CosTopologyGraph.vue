@@ -78,6 +78,11 @@ function clamp(val: number, min: number, max: number): number {
 function clientToSvg(clientX: number, clientY: number): NodePoint {
   const svg = svgRef.value;
   if (!svg) return { x: 0, y: 0 };
+  const ctm = svg.getScreenCTM();
+  if (ctm) {
+    const pt = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+    return { x: pt.x, y: pt.y };
+  }
   const rect = svg.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
   return {
