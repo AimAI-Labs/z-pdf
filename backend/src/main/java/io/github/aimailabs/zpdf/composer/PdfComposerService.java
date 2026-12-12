@@ -35,7 +35,9 @@ import com.itextpdf.kernel.font.PdfFontFactory;
 import com.itextpdf.kernel.geom.PageSize;
 import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfPage;
+import com.itextpdf.kernel.pdf.PdfString;
 import com.itextpdf.kernel.pdf.PdfWriter;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvasConstants;
@@ -350,6 +352,7 @@ public class PdfComposerService {
         String value = stringValue(item.defaultValue());
         if (!value.isEmpty() && canEncodeAllGlyphs(font, value)) {
             field.setValue(value, font, fontSize);
+            field.setDefaultValue(new PdfString(value, PdfEncodings.UNICODE_BIG));
         }
     }
 
@@ -386,6 +389,7 @@ public class PdfComposerService {
         form.addField(checkbox, page);
         boolean checked = booleanValue(item.defaultValue());
         checkbox.setValue(checked ? "Yes" : "Off");
+        if (checked) checkbox.setDefaultValue(new PdfName("Yes"));
         if (annot != null) {
             annot.regenerateField();
         }
@@ -442,6 +446,7 @@ public class PdfComposerService {
 
         if (matchedExport != null) {
             group.setValue(matchedExport);
+            group.setDefaultValue(new PdfName(matchedExport));
         }
         form.addField(group, page);
     }
@@ -451,7 +456,7 @@ public class PdfComposerService {
         List<Option> options = normalizeOptions(item.options());
         String[][] matrix = new String[options.size()][2];
         String defaultVal = stringValue(item.defaultValue());
-        String matchedVal = null;
+        int matchedIndex = -1;
 
         for (int i = 0; i < options.size(); i++) {
             Option opt = options.get(i);
@@ -460,7 +465,7 @@ public class PdfComposerService {
             matrix[i][0] = val;
             matrix[i][1] = label;
             if (!defaultVal.isEmpty() && (defaultVal.equals(val) || defaultVal.equals(label))) {
-                matchedVal = val;
+                matchedIndex = i;
             }
         }
 
@@ -474,8 +479,9 @@ public class PdfComposerService {
         choice.setRequired(item.required());
         choice.setReadOnly(item.readOnly());
         styleAnnotation(choice.getFirstFormAnnotation());
-        if (matchedVal != null) {
-            choice.setListSelected(new String[] { matchedVal });
+        if (matchedIndex >= 0) {
+            choice.setListSelected(new int[] { matchedIndex });
+            choice.setDefaultValue(new PdfString(matrix[matchedIndex][0], PdfEncodings.UNICODE_BIG));
         }
         form.addField(choice, page);
     }

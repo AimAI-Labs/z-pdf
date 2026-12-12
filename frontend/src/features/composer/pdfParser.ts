@@ -115,7 +115,7 @@ function findNearbyLabel(
 function normalizeDefaultValue(raw: unknown): string | boolean | undefined {
   if (typeof raw === "boolean") return raw;
   if (typeof raw === "string") return raw;
-  if (Array.isArray(raw) && raw.length > 0 && typeof raw[0] === "string") return raw[0];
+  if (Array.isArray(raw) && raw.length === 1 && typeof raw[0] === "string") return raw[0];
   return undefined;
 }
 
@@ -184,7 +184,7 @@ function extractFallbackTextControls(
         y: round1(Math.max(0, span.y)),
         width: round1(Math.min(pageWidth - span.x, Math.max(90, label.length * 12 + 24))),
         height: 22,
-        defaultValue: raw.includes("☑") || raw.includes("☒"),
+        defaultValue: false,
         required: false,
         readOnly: false,
         fontSize: 10.5,
@@ -322,13 +322,13 @@ export async function parsePdfTemplate(
             existing.boxes.push(box);
             existing.options.push({ value: optValue, label: optLabel });
           } else {
-            const rawVal = normalizeDefaultValue(annot.fieldValue);
+            const rawVal = normalizeDefaultValue(annot.defaultFieldValue);
             radioGroups.set(fieldName, {
               name: fieldName,
               label: altLabel || fieldName,
               boxes: [box],
               options: [{ value: optValue, label: optLabel }],
-              defaultValue: typeof rawVal === "string" ? rawVal : undefined,
+              defaultValue: typeof rawVal === "string" && rawVal !== "Off" ? rawVal : undefined,
               required: Boolean(annot.required),
               readOnly: Boolean(annot.readOnly),
               fontSize,
@@ -348,7 +348,8 @@ export async function parsePdfTemplate(
             .filter((opt) => opt.value.length > 0);
         }
 
-        let defaultValue = normalizeDefaultValue(annot.fieldValue);
+        let defaultValue =
+          kind === "SIGNATURE" ? undefined : normalizeDefaultValue(annot.defaultFieldValue);
         if (kind === "CHECKBOX") {
           defaultValue =
             typeof defaultValue === "string"

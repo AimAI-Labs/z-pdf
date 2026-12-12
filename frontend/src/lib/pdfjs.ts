@@ -31,6 +31,7 @@ export interface PdfAnnotation {
   buttonValue?: string;
   exportValue?: string;
   fieldValue?: unknown;
+  defaultFieldValue?: unknown;
   options?: { exportValue?: string; displayValue?: string }[];
   defaultAppearanceData?: { fontSize?: number };
 }

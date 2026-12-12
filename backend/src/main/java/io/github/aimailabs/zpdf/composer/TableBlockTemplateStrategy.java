@@ -470,10 +470,9 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
                 continue;
             }
             innerOccupied.add(cbBox);
-            boolean checked = span.text().contains("☑") || span.text().contains("☒");
             String label = firstNonBlank(rest, "复选框 " + (fieldSeq[0] + 1));
             addBlockField(blockFields, cellBox, "checkbox_" + (++fieldSeq[0]), label, ControlKind.CHECKBOX,
-                    cbBox.x(), cbBox.y(), cbBox.width(), cbBox.height(), checked,
+                    cbBox.x(), cbBox.y(), cbBox.width(), cbBox.height(), false,
                     clamp(round1(span.fontSize()), 6f, 48f), rest);
         }
     }

@@ -108,6 +108,9 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
               </button>
             </div>
           </div>
+          <p v-if="folders.length" class="text-muted-foreground text-xs leading-relaxed">
+            旧版导入的控件可能含有已填答案。复用前请检查默认值，必要时删除旧控件再重新导入。
+          </p>
           <div class="max-h-36 space-y-1 overflow-y-auto pr-0.5">
             <div
               v-for="folder in folders"

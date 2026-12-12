@@ -96,7 +96,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
             }
             TextSpan right = findRightSameLineSpan(spans, sq, 120f);
             String optText = right == null ? "" : cleanLabel(right.text());
-            candidates.add(new CheckCandidate(sq, optText, false));
+            candidates.add(new CheckCandidate(sq, optText));
         }
 
         for (TextSpan span : spans) {
@@ -112,8 +112,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
             Box box = new Box(span.x(), span.y(), Math.min(14f, Math.max(10f, span.height())),
                     Math.min(14f, Math.max(10f, span.height())));
             if (!isOccupied(box, occupied)) {
-                boolean checked = span.text().contains("☑") || span.text().contains("☒");
-                candidates.add(new CheckCandidate(box, rest, checked));
+                candidates.add(new CheckCandidate(box, rest));
             }
         }
 
@@ -208,7 +207,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                         round1(cbBox.y()),
                         round1(cbBox.width()),
                         round1(cbBox.height()),
-                        single.checked(),
+                        false,
                         false,
                         false,
                         null,
@@ -432,7 +431,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
         }
     }
 
-    private record CheckCandidate(Box box, String optionText, boolean checked) {
+    private record CheckCandidate(Box box, String optionText) {
     }
 
     private static String findLeftLabelForLine(List<TextSpan> spans, HLine line) {

@@ -97,7 +97,7 @@ final class AcroFormTemplateStrategy implements TemplateParsingStrategy {
                 if (limit > 0) {
                     maxLength = Math.min(limit, 4096);
                 }
-                PdfObject raw = field.getValue();
+                PdfObject raw = field.getDefaultValue();
                 if (raw instanceof PdfString str) {
                     defaultValue = str.toUnicodeString();
                 }
@@ -107,13 +107,16 @@ final class AcroFormTemplateStrategy implements TemplateParsingStrategy {
             } else if (field instanceof PdfChoiceFormField choice) {
                 kind = ControlKind.SELECT;
                 options = extractChoiceOptions(field.getPdfObject().getAsArray(PdfName.Opt));
-                PdfObject raw = field.getValue();
+                PdfObject raw = field.getDefaultValue();
+                if (raw instanceof PdfArray array && array.size() == 1) {
+                    raw = array.get(0);
+                }
                 if (raw instanceof PdfString str) {
                     defaultValue = str.toUnicodeString();
                 }
             } else if (PdfName.Btn.equals(field.getFormType()) && !field.getFieldFlag(1 << 16)) {
                 kind = ControlKind.CHECKBOX;
-                PdfObject raw = field.getValue();
+                PdfObject raw = field.getDefaultValue();
                 defaultValue = raw instanceof PdfName state && !PdfName.OFF.equals(state);
             }
 
@@ -195,7 +198,7 @@ final class AcroFormTemplateStrategy implements TemplateParsingStrategy {
 
         String alt = cleanLabel(field.getAlternativeName() == null ? "" : field.getAlternativeName().toUnicodeString());
         String label = !alt.isEmpty() ? alt : fullName;
-        String defaultVal = field.getValue() instanceof PdfName name && !PdfName.OFF.equals(name)
+        String defaultVal = field.getDefaultValue() instanceof PdfName name && !PdfName.OFF.equals(name)
                 ? name.getValue()
                 : null;
 
