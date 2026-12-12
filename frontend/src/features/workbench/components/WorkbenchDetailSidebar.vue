@@ -98,6 +98,7 @@ const props = defineProps<{
   hoveredStreamKey: string | null;
   streamRevealToken: number;
   streamKeyword: string;
+  activeRawCosTarget: { objRef: string; token: number } | null;
   cosRoot?: PdfCosRootResult;
   cosRootLoading: boolean;
   cosRootError: string;
@@ -181,6 +182,7 @@ const emit = defineEmits<{
   "stream-retry-cos-root": [];
   "stream-load-cos-node": [objNum: number, genNum: number, includeStream: boolean];
   "open-cos-ref": [objRef: string];
+  "open-raw-cos-ref": [objRef: string];
   // Layers
   "layers-retry": [];
   "layers-select-revision": [revision: number | null];
@@ -440,6 +442,7 @@ defineExpose({ focusField });
             :reveal-token="streamRevealToken"
             :keyword="streamKeyword"
             :active="tab === 'stream' && !textEditOpen"
+            :raw-cos-target="activeRawCosTarget"
             @update:sub-tab="emit('update:stream-sub-tab', $event)"
             @update:keyword="emit('update:stream-keyword', $event)"
             @retry="emit('stream-retry')"
@@ -463,6 +466,7 @@ defineExpose({ focusField });
                 @retry="emit('stream-retry-cos-root')"
                 @load-node="(n, g, s) => emit('stream-load-cos-node', n, g, s)"
                 @focus-ref="emit('open-cos-ref', $event)"
+                @locate-raw-ref="emit('open-raw-cos-ref', $event)"
               />
             </template>
           </StreamInspector>

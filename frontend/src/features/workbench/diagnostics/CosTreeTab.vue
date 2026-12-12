@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Code2,
   FileCode2,
   RefreshCw,
   Search,
@@ -52,6 +53,7 @@ const emit = defineEmits<{
   retry: [];
   "load-node": [objNum: number, genNum: number, includeStream: boolean];
   "focus-ref": [rawRef: string];
+  "locate-raw-ref": [objRef: string];
 }>();
 
 const treeScroll = useTemplateRef<HTMLDivElement>("treeScroll");
@@ -507,12 +509,14 @@ watch(
                 :key="row.item.objRef"
                 :entry="row.entry"
                 :role-tag="row.roleTag"
+                :source-obj-ref="row.item.objRef"
                 :ancestors="[]"
                 :nodes="nodes"
                 :loading-refs="loadingRefs"
                 :errors="errors"
                 @load-node="(n, g, s) => emit('load-node', n, g, s)"
                 @inspect-stream="handleInspectStream"
+                @locate-raw="emit('locate-raw-ref', $event)"
               />
             </div>
           </div>
@@ -534,6 +538,7 @@ watch(
             :errors="errors"
             @load-node="(n, g, s) => emit('load-node', n, g, s)"
             @inspect-stream="handleInspectStream"
+            @locate-raw="emit('locate-raw-ref', $event)"
           />
         </template>
 
@@ -545,16 +550,29 @@ watch(
               <span class="font-mono font-semibold text-foreground">{{ focusedRefKey }}</span>
               <StatusBadge v-if="focusedNode">{{ focusedNode.type }}</StatusBadge>
             </div>
-            <Button
-              v-if="focusedNode?.type === 'STREAM'"
-              type="button"
-              variant="outline"
-              size="xs"
-              @click="handleInspectStream(focusedNode.objNum, focusedNode.genNum)"
-            >
-              <FileCode2 class="size-3" />
-              查看流内容
-            </Button>
+            <div class="flex flex-wrap items-center gap-1">
+              <Button
+                v-if="focusedRefKey"
+                type="button"
+                variant="outline"
+                size="xs"
+                title="在原始 Content Stream 中定位该对象"
+                @click="emit('locate-raw-ref', focusedRefKey)"
+              >
+                <Code2 class="size-3" />
+                原始流
+              </Button>
+              <Button
+                v-if="focusedNode?.type === 'STREAM'"
+                type="button"
+                variant="outline"
+                size="xs"
+                @click="handleInspectStream(focusedNode.objNum, focusedNode.genNum)"
+              >
+                <FileCode2 class="size-3" />
+                查看流内容
+              </Button>
+            </div>
           </div>
 
           <p
@@ -580,6 +598,7 @@ watch(
               :errors="errors"
               @load-node="(n, g, s) => emit('load-node', n, g, s)"
               @inspect-stream="handleInspectStream"
+              @locate-raw="emit('locate-raw-ref', $event)"
             />
           </template>
         </template>

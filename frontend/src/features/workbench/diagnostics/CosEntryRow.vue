@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, FileCode2, LoaderCircle } from "@lucide/vue";
+import { ChevronRight, Code2, FileCode2, LoaderCircle } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { CosEntry, PdfCosNodeResult } from "../api";
@@ -14,11 +14,13 @@ const props = defineProps<{
   errors: ReadonlyMap<string, string>;
   depth?: number;
   roleTag?: string;
+  sourceObjRef?: string;
 }>();
 
 const emit = defineEmits<{
   "load-node": [objNum: number, genNum: number, includeStream: boolean];
   "inspect-stream": [objNum: number, genNum: number];
+  "locate-raw": [objRef: string];
 }>();
 
 const expanded = ref(false);
@@ -29,6 +31,7 @@ const refKey = computed(() =>
     ? `${props.entry.refObjNum} ${props.entry.refGenNum ?? 0} R`
     : null,
 );
+const jumpObjRef = computed(() => refKey.value ?? props.sourceObjRef ?? null);
 
 const isCycle = computed(() => Boolean(refKey.value && props.ancestors.includes(refKey.value)));
 const resolvedNode = computed(() => (refKey.value ? props.nodes.get(refKey.value) : undefined));
@@ -68,7 +71,7 @@ function setExpanded(open: boolean) {
 
 <template>
   <Collapsible :open="expanded" class="grid" @update:open="setExpanded">
-    <div class="flex rounded-[6px] transition-colors hover:bg-foreground/[0.04]">
+    <div class="group/cos-row flex rounded-[6px] transition-colors hover:bg-foreground/[0.04]">
       <component
         :is="hasChildren ? CollapsibleTrigger : 'div'"
         class="flex min-w-0 flex-1 items-start gap-1 rounded-[6px] px-1.5 py-1 text-left text-[11px]"
@@ -117,16 +120,33 @@ function setExpanded(open: boolean) {
         </span>
       </component>
 
-      <button
-        v-if="entry.refObjNum !== null && isStreamTarget"
-        type="button"
-        class="mt-1 mr-1.5 inline-flex shrink-0 items-center gap-0.5 self-start rounded-[6px] border border-foreground/[0.1] bg-card px-1.5 py-0.5 text-[10px] text-primary transition-[background-color,transform] duration-150 ease-out hover:bg-primary/[0.08] active:scale-[0.95] motion-reduce:active:scale-100"
-        title="加载并查看该流对象的内容"
-        @click="emit('inspect-stream', entry.refObjNum, entry.refGenNum ?? 0)"
+      <div
+        v-if="(entry.refObjNum !== null && isStreamTarget) || jumpObjRef"
+        class="mt-1 mr-1.5 flex shrink-0 items-center gap-1 self-start"
       >
-        <FileCode2 class="size-2.5" />
-        流内容
-      </button>
+        <button
+          v-if="jumpObjRef"
+          type="button"
+          class="inline-flex items-center gap-0.5 rounded-[6px] border border-foreground/[0.1] bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-0 transition-[color,background-color,opacity,transform] duration-150 ease-out hover:border-primary/30 hover:bg-primary/[0.08] hover:text-primary active:scale-[0.95] group-hover/cos-row:opacity-100 group-focus-within/cos-row:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring motion-reduce:active:scale-100 pointer-coarse:opacity-100"
+          title="在原始 Content Stream 中定位该对象"
+          :aria-label="`在原始 Content Stream 中定位 ${jumpObjRef}`"
+          @click="emit('locate-raw', jumpObjRef)"
+        >
+          <Code2 class="size-2.5" />
+          原始流
+        </button>
+
+        <button
+          v-if="entry.refObjNum !== null && isStreamTarget"
+          type="button"
+          class="inline-flex items-center gap-0.5 rounded-[6px] border border-foreground/[0.1] bg-card px-1.5 py-0.5 text-[10px] text-primary transition-[background-color,transform] duration-150 ease-out hover:bg-primary/[0.08] active:scale-[0.95] motion-reduce:active:scale-100"
+          title="加载并查看该流对象的内容"
+          @click="emit('inspect-stream', entry.refObjNum, entry.refGenNum ?? 0)"
+        >
+          <FileCode2 class="size-2.5" />
+          流内容
+        </button>
+      </div>
     </div>
 
     <CollapsibleContent
@@ -175,6 +195,7 @@ function setExpanded(open: boolean) {
               :depth="level + 1"
               @load-node="(n, g, s) => emit('load-node', n, g, s)"
               @inspect-stream="(n, g) => emit('inspect-stream', n, g)"
+              @locate-raw="emit('locate-raw', $event)"
             />
           </div>
         </div>

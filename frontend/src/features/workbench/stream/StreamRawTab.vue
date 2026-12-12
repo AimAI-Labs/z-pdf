@@ -1,19 +1,33 @@
 <script setup lang="ts">
-import { AlertTriangle, Copy, Download, Network, RefreshCw, Search, X } from "@lucide/vue";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Network,
+  RefreshCw,
+  Search,
+  X,
+} from "@lucide/vue";
 import type { editor } from "monaco-editor";
 import { computed, ref, watch } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
+import { toast } from "@/components/ui/toast";
 import { useClipboardCopy } from "@/lib/clipboard";
 import { triggerTextDownload } from "@/lib/download";
 import { formatBytes } from "@/lib/format";
 import type { PdfRawStreamResult, StreamPage } from "../api";
 import {
   buildCosRefDecorations,
+  buildCosTargetDecorations,
+  findCosObjectOccurrences,
   findCosRefAtPosition,
   parseRawStreamCosRefs,
+  pickPreferredCosOccurrenceIndex,
 } from "./rawStreamCosRefs";
 import { formatRawStreamDisplay } from "./rawStreamFormatter";
 
@@ -28,6 +42,7 @@ const props = defineProps<{
   rawLoading: boolean;
   rawError: string;
   active: boolean;
+  targetCosRef?: { objRef: string; token: number } | null;
 }>();
 
 const emit = defineEmits<{
@@ -42,6 +57,10 @@ const showFormatted = ref(false);
 const drawerOpen = ref(false);
 const cosListOpen = ref(false);
 const cosFilter = ref("");
+const lastHandledTargetToken = ref(0);
+const locatedObjRef = ref<string | null>(null);
+const locatedMatchIndex = ref(0);
+const revealToken = ref(0);
 const { copy } = useClipboardCopy({ errorMessage: "复制失败，请手动选中复制。" });
 
 const fullDocumentText = computed(() => {
@@ -97,6 +116,15 @@ const parsedCos = computed(() =>
   parseRawStreamCosRefs(displayedText.value, rawSource.value.contentStreamOnly),
 );
 const cosDecorations = computed(() => buildCosRefDecorations(parsedCos.value.decorationSpans));
+const locatedMatches = computed(() =>
+  locatedObjRef.value ? findCosObjectOccurrences(parsedCos.value, locatedObjRef.value) : [],
+);
+const activeLocatedSpan = computed(() => locatedMatches.value[locatedMatchIndex.value]);
+const revealLine = computed(() => activeLocatedSpan.value?.lineNumber);
+const mergedDecorations = computed(() => [
+  ...cosDecorations.value,
+  ...buildCosTargetDecorations(activeLocatedSpan.value),
+]);
 const filteredCosObjects = computed(() => {
   const kw = cosFilter.value.trim().toLowerCase();
   if (!kw) return parsedCos.value.objects;
@@ -112,6 +140,84 @@ watch(cosListOpen, (open) => {
     cosFilter.value = "";
   }
 });
+
+watch(
+  () => props.rawStream?.sha256,
+  () => {
+    locatedObjRef.value = null;
+    locatedMatchIndex.value = 0;
+  },
+);
+
+watch(
+  () => locatedMatches.value.length,
+  (len) => {
+    if (len === 0) {
+      locatedMatchIndex.value = 0;
+    } else if (locatedMatchIndex.value >= len) {
+      locatedMatchIndex.value = 0;
+    }
+  },
+);
+
+watch(
+  [
+    () => props.targetCosRef,
+    () => props.rawStream,
+    () => props.rawLoading,
+    () => props.rawError,
+    () => props.active,
+  ],
+  ([target, rawStream, , rawError, active]) => {
+    if (!target || target.token === lastHandledTargetToken.value || !active) return;
+    if (rawError && !rawStream) {
+      lastHandledTargetToken.value = target.token;
+      return;
+    }
+    if (!rawStream) return;
+
+    const localMatches = findCosObjectOccurrences(parsedCos.value, target.objRef);
+    if (localMatches.length > 0) {
+      lastHandledTargetToken.value = target.token;
+      locatedObjRef.value = target.objRef;
+      locatedMatchIndex.value = pickPreferredCosOccurrenceIndex(localMatches);
+      revealToken.value += 1;
+      return;
+    }
+
+    if (scope.value === "PAGE" && fullDocumentText.value) {
+      const fullFormatted = formatRawStreamDisplay(fullDocumentText.value, {
+        annotated: showAnnotated.value,
+        formatted: showFormatted.value,
+        contentStreamOnly: false,
+      });
+      const fullParsed = parseRawStreamCosRefs(fullFormatted, false);
+      const fullMatches = findCosObjectOccurrences(fullParsed, target.objRef);
+      if (fullMatches.length > 0) {
+        scope.value = "ALL";
+        lastHandledTargetToken.value = target.token;
+        locatedObjRef.value = target.objRef;
+        locatedMatchIndex.value = pickPreferredCosOccurrenceIndex(fullMatches);
+        revealToken.value += 1;
+        return;
+      }
+    }
+
+    lastHandledTargetToken.value = target.token;
+    locatedObjRef.value = null;
+    toast.info(
+      `当前原始 Content Stream 未导出对象 ${target.objRef}（仅包含文档根字典、页面、内容流、Form XObject 与批注/签名相关对象）。`,
+    );
+  },
+  { immediate: true },
+);
+
+function stepLocatedMatch(delta: number) {
+  const len = locatedMatches.value.length;
+  if (len === 0) return;
+  locatedMatchIndex.value = (((locatedMatchIndex.value + delta) % len) + len) % len;
+  revealToken.value += 1;
+}
 
 function jumpToCosObject(objRef: string) {
   cosListOpen.value = false;
@@ -209,13 +315,66 @@ function downloadRawText() {
     </div>
 
     <div v-if="displayedText" class="flex min-h-0 flex-1 flex-col gap-2">
+      <div
+        v-if="locatedObjRef && activeLocatedSpan"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-primary/25 bg-primary/[0.06] px-2.5 py-1.5 text-[11px]"
+        role="status"
+      >
+        <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span class="text-muted-foreground">已定位</span>
+          <span class="font-mono font-semibold text-primary">{{ locatedObjRef }}</span>
+          <span class="tabular-nums text-muted-foreground">
+            第 {{ locatedMatchIndex + 1 }}/{{ locatedMatches.length }} 处 · L{{
+              activeLocatedSpan.lineNumber
+            }}
+            ({{ activeLocatedSpan.kind === "reference" ? "引用" : "定义" }})
+          </span>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          <template v-if="locatedMatches.length > 1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-label="上一处匹配"
+              @click="stepLocatedMatch(-1)"
+            >
+              <ChevronUp class="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-label="下一处匹配"
+              @click="stepLocatedMatch(1)"
+            >
+              <ChevronDown class="size-3.5" />
+            </Button>
+          </template>
+          <Button type="button" variant="outline" size="xs" @click="jumpToCosObject(locatedObjRef)">
+            <Network class="size-3" />
+            COS 树
+          </Button>
+          <button
+            type="button"
+            class="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label="清除定位高亮"
+            @click="locatedObjRef = null"
+          >
+            <X class="size-3.5" />
+          </button>
+        </div>
+      </div>
+
       <CodePreview
         v-if="active"
         v-model:open="drawerOpen"
         :text="displayedText"
         :title="displayedTitle"
         language="plaintext"
-        :decorations="cosDecorations"
+        :decorations="mergedDecorations"
+        :reveal-line="revealLine"
+        :reveal-token="revealToken"
         @mouse-down="handleEditorMouseDown"
       >
         <template v-if="parsedCos.objects.length > 0" #header-left>
@@ -341,6 +500,10 @@ function downloadRawText() {
 </template>
 
 <style>
+.monaco-editor .view-overlays {
+  isolation: isolate;
+}
+
 .monaco-editor .zpdf-cos-ref-token {
   color: #0066cc !important;
   font-weight: 600;
@@ -353,5 +516,31 @@ function downloadRawText() {
 .dark .monaco-editor .zpdf-cos-ref-token {
   color: #2997ff !important;
   text-decoration-color: rgb(41 151 255 / 50%);
+}
+
+.monaco-editor .zpdf-cos-target-line {
+  z-index: -1;
+  background: rgb(0 102 204 / 10%);
+}
+
+.dark .monaco-editor .zpdf-cos-target-line {
+  background: rgb(10 132 255 / 16%);
+}
+
+.monaco-editor .zpdf-cos-target-gutter {
+  box-shadow: inset 3px 0 0 #0066cc;
+}
+
+.dark .monaco-editor .zpdf-cos-target-gutter {
+  box-shadow: inset 3px 0 0 #0a84ff;
+}
+
+.monaco-editor .zpdf-cos-ref-token-active {
+  background: rgb(0 102 204 / 16%);
+  border-radius: 2px;
+}
+
+.dark .monaco-editor .zpdf-cos-ref-token-active {
+  background: rgb(41 151 255 / 24%);
 }
 </style>

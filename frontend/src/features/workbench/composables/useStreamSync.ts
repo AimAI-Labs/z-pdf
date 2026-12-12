@@ -28,6 +28,8 @@ export function useStreamSync(options: UseStreamSyncOptions) {
   const streamRevealToken = ref(0);
   const streamScrollToken = ref(0);
   const streamFlashToken = ref(0);
+  const activeRawCosTarget = ref<{ objRef: string; token: number } | null>(null);
+  let rawCosTargetToken = 0;
 
   const {
     data: currentStream,
@@ -74,12 +76,17 @@ export function useStreamSync(options: UseStreamSyncOptions) {
   function resetStreamState(): void {
     activeStreamItem.value = undefined;
     hoveredStreamItem.value = undefined;
+    activeRawCosTarget.value = null;
     const prevSameKey = Boolean(currentStream.value);
     resetStreamResource();
     resetRawStreamResource();
     if (!prevSameKey) {
       streamKeyword.value = "";
     }
+  }
+
+  function focusRawCosRef(objRef: string): void {
+    activeRawCosTarget.value = { objRef, token: ++rawCosTargetToken };
   }
 
   function handleSelectStreamEvent(payload: StreamHighlight & { eventIndex: number }): void {
@@ -129,6 +136,7 @@ export function useStreamSync(options: UseStreamSyncOptions) {
     streamRevealToken,
     streamScrollToken,
     streamFlashToken,
+    activeRawCosTarget,
     currentStream,
     streamLoading,
     streamError,
@@ -143,6 +151,7 @@ export function useStreamSync(options: UseStreamSyncOptions) {
     retryRawStream,
     cancelRawStreamRequest,
     resetStreamState,
+    focusRawCosRef,
     handleSelectStreamEvent,
     handlePreviewSelectStreamEvent,
     handleHoverStreamEvent,

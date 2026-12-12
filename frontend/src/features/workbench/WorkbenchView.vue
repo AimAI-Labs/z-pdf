@@ -237,6 +237,19 @@ function openCosRef(objRef: string) {
   diagnostics.focusCosRef(objRef);
 }
 
+function openRawCosRef(objRef: string) {
+  if (dynamicXfa.value) {
+    toast.info("动态 XFA 文档不支持原始 Content Stream 定位。");
+    return;
+  }
+  tab.value = "stream";
+  streamSubTab.value = "raw";
+  streamSync.focusRawCosRef(objRef);
+  if (displayedSnapshot.value?.inspected) {
+    void streamSync.loadRawStream(displayedSnapshot.value);
+  }
+}
+
 const xfaWorkspace = useXfaWorkspace({
   currentSnapshot: displayedSnapshot,
   readOnly: computed(() => revisionPreview.value || draft.value.size > 0 || textEditOpen.value),
@@ -899,6 +912,7 @@ onBeforeUnmount(() => {
           :hovered-stream-key="streamSync.hoveredStreamItem.value?.key ?? null"
           :stream-reveal-token="streamSync.streamRevealToken.value"
           :stream-keyword="streamSync.streamKeyword.value"
+          :active-raw-cos-target="streamSync.activeRawCosTarget.value"
           :current-layers="pdfLayers.currentLayers.value"
           :layers-loading="pdfLayers.layersLoading.value"
           :layers-error="pdfLayers.layersError.value"
@@ -929,6 +943,7 @@ onBeforeUnmount(() => {
           @stream-retry-cos-root="diagnostics.retryCosRoot"
           @stream-load-cos-node="diagnostics.loadCosNode"
           @open-cos-ref="openCosRef"
+          @open-raw-cos-ref="openRawCosRef"
           @diagnostics-locate-field="selectField"
           @update:page="page = $event"
           :pending-kind="pendingKind"

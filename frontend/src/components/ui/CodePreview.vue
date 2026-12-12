@@ -26,6 +26,7 @@ defineProps<{
   lineNumbers?: readonly number[];
   decorations?: readonly editor.IModelDeltaDecoration[];
   revealLine?: number;
+  revealToken?: number;
   drawerOnly?: boolean;
 }>();
 
@@ -123,6 +124,7 @@ const drawerBody = useTemplateRef<HTMLDivElement>("drawerBody");
         :line-numbers="lineNumbers"
         :decorations="decorations"
         :reveal-line="revealLine"
+        :reveal-token="revealToken"
         @mouse-down="emit('mouse-down', $event)"
       >
         <slot />

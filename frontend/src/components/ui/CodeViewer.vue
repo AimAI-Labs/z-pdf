@@ -12,6 +12,7 @@ const props = defineProps<{
   lineNumbers?: readonly number[];
   decorations?: readonly editor.IModelDeltaDecoration[];
   revealLine?: number;
+  revealToken?: number;
 }>();
 
 const emit = defineEmits<{
@@ -54,7 +55,14 @@ watch(
   (ariaLabel) => updateOptions({ ariaLabel }),
 );
 watch(
-  [ready, () => props.decorations, () => props.revealLine, () => props.text, () => props.language],
+  [
+    ready,
+    () => props.decorations,
+    () => props.revealLine,
+    () => props.revealToken,
+    () => props.text,
+    () => props.language,
+  ],
   ([isReady, decorations, revealLine]) => {
     if (isReady) setDecorations(decorations ?? [], revealLine);
   },

@@ -46,6 +46,7 @@ const props = defineProps<{
   revealToken?: number;
   keyword: string;
   active: boolean;
+  rawCosTarget?: { objRef: string; token: number } | null;
 }>();
 
 const emit = defineEmits<{
@@ -543,6 +544,7 @@ async function jumpToMatch(index: number) {
           :raw-loading="rawLoading"
           :raw-error="rawError"
           :active="active && subTab === 'raw'"
+          :target-cos-ref="rawCosTarget"
           @retry="emit('retry-raw')"
           @open-cos-ref="emit('open-cos-ref', $event)"
         />

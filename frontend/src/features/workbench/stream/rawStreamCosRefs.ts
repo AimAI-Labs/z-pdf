@@ -2,6 +2,9 @@ import type { editor } from "monaco-editor";
 import { isDelimiterChar, isWhitespaceChar, readBalancedParenString } from "../pdfStreamSyntax";
 
 export const MAX_COS_REF_DECORATIONS = 5_000;
+const OVERVIEW_RULER_FULL = 7;
+
+export type CosRefKind = "definition" | "comment" | "reference";
 
 export interface CosRefSpan {
   lineNumber: number;
@@ -11,6 +14,7 @@ export interface CosRefSpan {
   objRef: string;
   objNum: number;
   genNum: number;
+  kind: CosRefKind;
 }
 
 export interface RawStreamCosObject {
@@ -170,6 +174,7 @@ export function parseRawStreamCosRefs(
               objRef: `${objNum} ${genNum} R`,
               objNum,
               genNum,
+              kind: "comment",
             },
             sectionLabel,
             sectionLabel !== null,
@@ -269,6 +274,7 @@ export function parseRawStreamCosRefs(
                 objRef: `${objNum} ${genNum} R`,
                 objNum,
                 genNum,
+                kind: t2.text === "obj" ? "definition" : "reference",
               },
               lastKey,
               false,
@@ -323,4 +329,65 @@ export function buildCosRefDecorations(
       hoverMessage: { value: `点击跳转到 COS 对象树：${span.objRef}` },
     },
   }));
+}
+
+export function findCosObjectOccurrences(
+  parsed: ParsedRawStreamCosRefs,
+  objRef: string,
+): CosRefSpan[] {
+  const results: CosRefSpan[] = [];
+  for (const lineSpans of parsed.spansByLine.values()) {
+    for (const span of lineSpans) {
+      if (span.objRef === objRef) {
+        results.push(span);
+      }
+    }
+  }
+  return results;
+}
+
+export function pickPreferredCosOccurrenceIndex(matches: readonly CosRefSpan[]): number {
+  if (matches.length === 0) return -1;
+  const defIndex = matches.findIndex((span) => span.kind === "definition");
+  if (defIndex >= 0) return defIndex;
+  const commentIndex = matches.findIndex((span) => span.kind === "comment");
+  if (commentIndex >= 0) return commentIndex;
+  return 0;
+}
+
+export function buildCosTargetDecorations(
+  span: CosRefSpan | undefined,
+): editor.IModelDeltaDecoration[] {
+  if (!span) return [];
+  return [
+    {
+      range: {
+        startLineNumber: span.lineNumber,
+        endLineNumber: span.lineNumber,
+        startColumn: 1,
+        endColumn: span.endColumn,
+      },
+      options: {
+        isWholeLine: true,
+        className: "zpdf-cos-target-line",
+        linesDecorationsClassName: "zpdf-cos-target-gutter",
+        overviewRuler: {
+          color: "#0066cc",
+          darkColor: "#0a84ff",
+          position: OVERVIEW_RULER_FULL,
+        },
+      },
+    },
+    {
+      range: {
+        startLineNumber: span.lineNumber,
+        endLineNumber: span.lineNumber,
+        startColumn: span.startColumn,
+        endColumn: span.endColumn,
+      },
+      options: {
+        inlineClassName: "zpdf-cos-ref-token-active",
+      },
+    },
+  ];
 }
