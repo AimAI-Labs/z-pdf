@@ -298,7 +298,7 @@ watch(
 
       <div
         v-if="streamPreviewNode"
-        class="grid gap-2 rounded-[11px] border border-primary/25 bg-card p-3"
+        class="grid min-w-0 gap-2 rounded-[11px] border border-primary/25 bg-card p-3"
       >
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -345,7 +345,7 @@ watch(
           >
             流内容已按安全上限截断预览。
           </p>
-          <div class="h-64 overflow-hidden rounded-sm border border-foreground/[0.08]">
+          <div class="flex h-64 min-h-0 min-w-0 flex-col">
             <CodeViewer
               :text="streamPreviewNode.stream.content"
               language="plaintext"
