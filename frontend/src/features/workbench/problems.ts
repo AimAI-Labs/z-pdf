@@ -8,6 +8,8 @@ const messages: Record<string, string> = {
   PDF_CACHE_MISS: "服务端缓存已过期，请重新上传文档。",
   PDF_ENCRYPTED: "暂不支持加密 PDF。",
   PDF_INVALID: "PDF 已损坏或包含不支持的结构。",
+  PAGE_FORM_MISMATCH: "无法完整保留表单字段，已取消页面操作。",
+  DUPLICATE_FORM_FIELDS: "合并文件含同名表单字段，请先重命名或展平相应字段。",
   PAGE_LIMIT: "PDF 页数超过上限（150 页）。",
   PROCESSING_BUSY: "PDF 处理繁忙，请稍后重试。",
   PROCESSING_TIMEOUT: "PDF 处理超过时限。",

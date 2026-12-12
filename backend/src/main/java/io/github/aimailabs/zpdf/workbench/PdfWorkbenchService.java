@@ -544,10 +544,12 @@ public class PdfWorkbenchService {
             var source = lease.captured();
             var metadata = inspection.inspect(source.path());
             lease.cacheIfUploaded(cacheStore);
+            PdfPageSurgeryService.ExpectedPages expected;
             try (OutputStream out = targetTemp.open()) {
-                pageSurgeryService.operate(source.path(), metadata, out, request);
+                expected = pageSurgeryService.operate(source.path(), metadata, out, request);
             }
             var result = targetTemp.captured();
+            pageSurgeryService.confirm(result.path(), expected);
             var resultMeta = inspection.inspect(result.path());
             boolean resultCached = cacheStore.put(result);
             log.info("pdf_op action=PAGE_SURGERY result=SUCCEEDED traceId={} bytes={} srcPages={} dstPages={} "
@@ -581,10 +583,12 @@ public class PdfWorkbenchService {
                 }
                 paths.add(lease.captured().path());
             }
+            PdfPageSurgeryService.ExpectedPages expected;
             try (OutputStream out = targetTemp.open()) {
-                pageSurgeryService.merge(paths, out);
+                expected = pageSurgeryService.merge(paths, out);
             }
             var result = targetTemp.captured();
+            pageSurgeryService.confirm(result.path(), expected);
             var resultMeta = inspection.inspect(result.path());
             boolean resultCached = cacheStore.put(result);
             log.info("pdf_op action=MERGE result=SUCCEEDED traceId={} files={} bytes={} pages={} cached={} "

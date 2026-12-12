@@ -287,7 +287,7 @@ public class PdfFields {
         return result;
     }
 
-    private static Map<PdfDictionary, Integer> indexWidgets(PdfDocument document) {
+    static Map<PdfDictionary, Integer> indexWidgets(PdfDocument document) {
         var pages = new HashMap<PdfDictionary, Integer>();
         int count = 0;
         for (int index = 0; index < document.getNumberOfPages(); index++) {
