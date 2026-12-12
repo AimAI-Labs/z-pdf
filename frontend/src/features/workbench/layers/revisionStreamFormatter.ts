@@ -10,6 +10,7 @@ import {
 export interface RevisionStreamFormatOptions {
   annotated: boolean;
   formatted: boolean;
+  escapeBinary?: boolean;
 }
 
 const BYTE_TEXT = Array.from({ length: 256 }, (_, byte) => {
@@ -662,11 +663,18 @@ export function formatRevisionStream(
   end: number,
   options: RevisionStreamFormatOptions,
 ): string {
-  if (!options.formatted && !options.annotated) {
-    return escapeBytes(bytes, start, end);
+  let text: string;
+  if (options.formatted) {
+    text = formatStructuredBytes(bytes, start, end, options.annotated);
+  } else if (options.annotated) {
+    text = formatAnnotatedRawBytes(bytes, start, end);
+  } else {
+    text = escapeBytes(bytes, start, end);
   }
-  if (!options.formatted && options.annotated) {
-    return formatAnnotatedRawBytes(bytes, start, end);
-  }
-  return formatStructuredBytes(bytes, start, end, options.annotated);
+
+  if (options.escapeBinary !== false) return text;
+  // Parse escapes after formatting so binary bytes cannot affect PDF syntax detection.
+  return text.replace(/\\(?:\\|x([0-9A-F]{2}))/g, (_match, hex: string | undefined) =>
+    hex === undefined ? "\\" : String.fromCharCode(Number.parseInt(hex, 16)),
+  );
 }

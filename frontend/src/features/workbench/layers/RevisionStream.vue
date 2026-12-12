@@ -25,12 +25,14 @@ const OVERVIEW_RULER_FULL = 7 as editor.OverviewRulerLane;
 const modes = reactive({
   annotated: false,
   formatted: false,
+  escapeBinary: true,
   inline: false,
   incrementalOnly: false,
 });
 const switches = [
   { key: "annotated", label: "注释" },
   { key: "formatted", label: "格式化" },
+  { key: "escapeBinary", label: "转义字节（\\xNN）" },
   { key: "inline", label: "内联显示" },
   { key: "incrementalOnly", label: "只看增量" },
 ] as const;
@@ -86,10 +88,16 @@ const formattedView = computed(() => {
   const formatOptions = {
     annotated: modes.annotated,
     formatted: modes.formatted,
+    escapeBinary: modes.escapeBinary,
   };
 
+  function formatRange(from: number, to: number): string {
+    // Match Monaco's line breaks when unescaped bytes contain CR.
+    return formatRevisionStream(props.bytes, from, to, formatOptions).replace(/\r\n?/g, "\n");
+  }
+
   if (!modes.inline) {
-    const text = formatRevisionStream(props.bytes, start, end, formatOptions);
+    const text = formatRange(start, end);
     const lines = text.split("\n");
     return {
       text,
@@ -107,7 +115,7 @@ const formattedView = computed(() => {
   function appendSection(stop: number, layer?: PdfRevisionLayer) {
     if (stop <= cursor) return;
     const label = layer ? `第 ${layer.revision} 层 · ${layer.label}` : "未识别修订层";
-    const body = formatRevisionStream(props.bytes, cursor, stop, formatOptions).replace(/\n$/, "");
+    const body = formatRange(cursor, stop).replace(/\n$/, "");
     const section = modes.annotated ? `── ${label} ──\n${body}` : body;
     const sectionLines = section.split("\n");
     const lineCount = sectionLines.length;
@@ -258,7 +266,6 @@ const decorationState = computed(() => {
         />
         {{ title }}
       </h4>
-      <span class="text-[10px] text-muted-foreground">二进制字节以 \xNN 转义显示</span>
     </div>
     <CodePreview
       :text="formattedView.text"
