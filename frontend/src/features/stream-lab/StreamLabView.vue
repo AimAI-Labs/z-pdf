@@ -86,7 +86,9 @@ function handleTrySnippet(payload: { title: string; code: string }) {
 </script>
 
 <template>
-  <div class="flex h-full w-full flex-col bg-background text-foreground">
+  <div
+    class="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground max-lg:h-auto max-lg:min-h-dvh max-lg:overflow-visible"
+  >
     <AppTopBar>
       <template #left>
         <Button as-child variant="outline" size="icon" class="shrink-0">
@@ -120,82 +122,83 @@ function handleTrySnippet(payload: { title: string; code: string }) {
       :model-value="activeTab"
       activation-mode="manual"
       :unmount-on-hide="false"
-      class="flex min-h-0 flex-1 flex-col overflow-y-auto max-[960px]:overflow-visible"
+      class="flex min-h-0 flex-1 flex-col overflow-hidden max-lg:overflow-visible"
       @update:model-value="handleTabChange"
     >
       <!-- 吸顶磨砂副导航（Apple sub-nav-frosted） -->
       <div
-        class="apple-frosted sticky top-0 z-20 shrink-0 border-b border-foreground/[0.08] px-4 py-2 sm:px-6"
+        class="apple-frosted shrink-0 border-b border-foreground/[0.08] px-3 py-1.5 sm:px-4 max-lg:sticky max-lg:top-0 max-lg:z-20"
       >
-        <div class="mx-auto w-full max-w-[1440px] overflow-x-auto">
-          <TabsList
-            aria-label="PDF 流知识实验模块"
-            class="w-full max-lg:[&>button]:min-h-11 max-lg:[&>button]:gap-1 max-lg:[&>button]:px-0.5 max-sm:[&>button]:flex-col"
+        <div class="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-3">
+          <div class="min-w-0 flex-1 overflow-x-auto">
+            <TabsList
+              aria-label="PDF 流知识实验模块"
+              class="w-full lg:w-auto max-lg:[&>button]:min-h-11 max-lg:[&>button]:gap-1 max-lg:[&>button]:px-0.5 max-sm:[&>button]:flex-col"
+            >
+              <TabsTrigger value="structure" class="px-2.5 py-1 text-[12px]">
+                <Layers class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="max-lg:sr-only">文件结构与增量修订</span>
+                <span aria-hidden="true" class="lg:hidden">结构</span>
+              </TabsTrigger>
+              <TabsTrigger value="content-stream" class="px-2.5 py-1 text-[12px]">
+                <FileCode2 class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="max-lg:sr-only">内容流单步沙盒</span>
+                <span aria-hidden="true" class="lg:hidden">内容流</span>
+              </TabsTrigger>
+              <TabsTrigger value="transform" class="px-2.5 py-1 text-[12px]">
+                <Compass class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="max-lg:sr-only">坐标系与 CTM 矩阵</span>
+                <span aria-hidden="true" class="lg:hidden">坐标</span>
+              </TabsTrigger>
+              <TabsTrigger value="filters-sign" class="px-2.5 py-1 text-[12px]">
+                <Binary class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="max-lg:sr-only">过滤压缩与签章 ByteRange</span>
+                <span aria-hidden="true" class="lg:hidden">签章</span>
+              </TabsTrigger>
+              <TabsTrigger value="reference" class="px-2.5 py-1 text-[12px]">
+                <BookOpen class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="max-lg:sr-only">操作符与字典速查</span>
+                <span aria-hidden="true" class="lg:hidden">速查</span>
+              </TabsTrigger>
+            </TabsList>
+          </div>
+          <p
+            class="hidden max-w-md truncate text-[12px] text-muted-foreground 2xl:block"
+            :title="currentMeta.subtitle"
           >
-            <TabsTrigger value="structure" class="px-3 text-[13px]">
-              <Layers class="size-3.5 shrink-0" aria-hidden="true" />
-              <span class="max-lg:sr-only">文件结构与增量修订</span>
-              <span aria-hidden="true" class="lg:hidden">结构</span>
-            </TabsTrigger>
-            <TabsTrigger value="content-stream" class="px-3 text-[13px]">
-              <FileCode2 class="size-3.5 shrink-0" aria-hidden="true" />
-              <span class="max-lg:sr-only">内容流单步沙盒</span>
-              <span aria-hidden="true" class="lg:hidden">内容流</span>
-            </TabsTrigger>
-            <TabsTrigger value="transform" class="px-3 text-[13px]">
-              <Compass class="size-3.5 shrink-0" aria-hidden="true" />
-              <span class="max-lg:sr-only">坐标系与 CTM 矩阵</span>
-              <span aria-hidden="true" class="lg:hidden">坐标</span>
-            </TabsTrigger>
-            <TabsTrigger value="filters-sign" class="px-3 text-[13px]">
-              <Binary class="size-3.5 shrink-0" aria-hidden="true" />
-              <span class="max-lg:sr-only">过滤压缩与签章 ByteRange</span>
-              <span aria-hidden="true" class="lg:hidden">签章</span>
-            </TabsTrigger>
-            <TabsTrigger value="reference" class="px-3 text-[13px]">
-              <BookOpen class="size-3.5 shrink-0" aria-hidden="true" />
-              <span class="max-lg:sr-only">操作符与字典速查</span>
-              <span aria-hidden="true" class="lg:hidden">速查</span>
-            </TabsTrigger>
-          </TabsList>
+            {{ currentMeta.subtitle }}
+          </p>
         </div>
       </div>
 
-      <main class="flex-1 px-4 pt-6 pb-10 sm:px-6 sm:pt-7 sm:pb-12">
-        <div class="mx-auto flex w-full max-w-[1440px] flex-col gap-5 sm:gap-6">
-          <!-- 无框 Editorial 模块标题头 -->
-          <div class="flex flex-wrap items-end justify-between gap-3">
-            <div class="space-y-1.5">
-              <h1
-                class="font-display text-[26px] leading-[1.12] font-semibold tracking-[-0.022em] text-foreground sm:text-[32px]"
-              >
-                {{ currentMeta.title }}
-              </h1>
-              <p class="max-w-3xl text-[14px] leading-[1.47] text-muted-foreground sm:text-[15px]">
-                {{ currentMeta.subtitle }}
-              </p>
-            </div>
-            <span class="shrink-0 text-[12px] text-apple-ink-48">
-              纯浏览器内存演算 · 不读写服务端或本地存储
-            </span>
-          </div>
+      <main
+        class="flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-2.5 sm:px-4 sm:py-3 max-lg:overflow-visible"
+      >
+        <div class="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col">
+          <h1 class="sr-only">{{ currentMeta.title }}</h1>
 
-          <TabsContent value="structure" class="max-lg:[&_.grid>*]:min-w-0">
+          <TabsContent
+            value="structure"
+            class="min-h-0 flex-1 flex-col data-[state=active]:flex max-lg:[&_.grid>*]:min-w-0"
+          >
             <StructureLab />
           </TabsContent>
-          <TabsContent value="content-stream">
+          <TabsContent
+            value="content-stream"
+            class="min-h-0 flex-1 flex-col data-[state=active]:flex"
+          >
             <ContentStreamLab :incoming-snippet="incomingSnippet" />
           </TabsContent>
-          <TabsContent value="transform">
+          <TabsContent value="transform" class="min-h-0 flex-1 flex-col data-[state=active]:flex">
             <TransformLab />
           </TabsContent>
           <TabsContent
             value="filters-sign"
-            class="max-lg:[&_.grid>*]:min-w-0 max-lg:[&_input]:min-w-0"
+            class="min-h-0 flex-1 flex-col data-[state=active]:flex max-lg:[&_.grid>*]:min-w-0 max-lg:[&_input]:min-w-0"
           >
             <FilterAndSignLab />
           </TabsContent>
-          <TabsContent value="reference">
+          <TabsContent value="reference" class="min-h-0 flex-1 flex-col data-[state=active]:flex">
             <OperatorReferenceLab @try-snippet="handleTrySnippet" />
           </TabsContent>
         </div>

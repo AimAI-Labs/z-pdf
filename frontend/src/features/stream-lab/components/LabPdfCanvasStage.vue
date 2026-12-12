@@ -21,6 +21,7 @@ const props = withDefaults(
     pageWidth?: number;
     pageHeight?: number;
     maxWidthClass?: string;
+    maxWidthPx?: number;
     showRulers?: boolean;
     showCrosshair?: boolean;
     stageLabel: string;
@@ -31,6 +32,7 @@ const props = withDefaults(
     pageWidth: LAB_PAGE_WIDTH,
     pageHeight: LAB_PAGE_HEIGHT,
     maxWidthClass: "max-w-[560px]",
+    maxWidthPx: 560,
     showRulers: true,
     showCrosshair: true,
     anchorPoint: null,
@@ -195,247 +197,255 @@ defineExpose({ clearPinned });
 
 <template>
   <div
-    class="flex flex-1 flex-col items-center justify-center gap-2.5 rounded-md bg-background p-4 sm:p-7 dark:bg-[#141416]"
+    class="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-md bg-background p-2.5 sm:p-3 dark:bg-[#141416]"
   >
-    <div
-      role="group"
-      :aria-label="stageLabel"
-      class="grid w-full"
-      :class="[
-        maxWidthClass,
-        showRulers ? 'grid-cols-[34px_1fr] grid-rows-[1fr_24px]' : 'grid-cols-1',
-      ]"
-    >
-      <!-- 左侧 Y 轴标尺（自下而上 0 -> pageHeight） -->
+    <div class="lab-stage-frame flex min-h-0 w-full flex-1 items-center justify-center">
       <div
-        v-if="showRulers"
-        aria-hidden="true"
-        class="relative select-none border-r border-foreground/15"
+        role="group"
+        :aria-label="stageLabel"
+        class="lab-stage-grid grid"
+        :data-rulers="showRulers ? 'true' : 'false'"
+        :class="[
+          maxWidthClass,
+          showRulers ? 'grid-cols-[34px_1fr] grid-rows-[1fr_24px]' : 'grid-cols-1',
+        ]"
+        :style="{
+          '--lab-page-w': String(pageWidth),
+          '--lab-page-h': String(pageHeight),
+          '--lab-max-w': `${maxWidthPx}px`,
+        }"
       >
+        <!-- 左侧 Y 轴标尺（自下而上 0 -> pageHeight） -->
         <div
-          v-for="tick in yTicks"
-          :key="`yt-${tick.value}`"
-          class="absolute right-0 flex items-center"
-          :style="{ top: `${tick.percent}%` }"
+          v-if="showRulers"
+          aria-hidden="true"
+          class="relative select-none border-r border-foreground/15"
         >
-          <span
-            v-if="tick.major"
-            class="mr-1.5 font-mono text-[9px] leading-none tabular-nums text-muted-foreground"
-            :class="
-              tick.value === 0
-                ? '-translate-y-1.5'
-                : tick.value >= pageHeight
-                  ? 'translate-y-1'
-                  : '-translate-y-1/2'
-            "
+          <div
+            v-for="tick in yTicks"
+            :key="`yt-${tick.value}`"
+            class="absolute right-0 flex items-center"
+            :style="{ top: `${tick.percent}%` }"
           >
-            {{ tick.value }}
-          </span>
+            <span
+              v-if="tick.major"
+              class="mr-1.5 font-mono text-[9px] leading-none tabular-nums text-muted-foreground"
+              :class="
+                tick.value === 0
+                  ? '-translate-y-1.5'
+                  : tick.value >= pageHeight
+                    ? 'translate-y-1'
+                    : '-translate-y-1/2'
+              "
+            >
+              {{ tick.value }}
+            </span>
+            <span
+              class="h-px bg-foreground/25"
+              :class="tick.major ? 'w-2.5' : 'w-1.5 bg-foreground/15'"
+            />
+          </div>
+
+          <!-- 语义锚点在 Y 标尺上的轻量标记 -->
           <span
-            class="h-px bg-foreground/25"
-            :class="tick.major ? 'w-2.5' : 'w-1.5 bg-foreground/15'"
-          />
-        </div>
-
-        <!-- 语义锚点在 Y 标尺上的轻量标记 -->
-        <span
-          v-if="visibleAnchor && !activePoint"
-          class="absolute right-0 h-px w-3 bg-foreground/60"
-          :style="{ top: `${visibleAnchor.topPercent}%` }"
-        />
-
-        <!-- 实时指针 / 钉住游标 -->
-        <div
-          v-if="activePoint"
-          class="pointer-events-none absolute right-0 z-10 flex items-center"
-          :style="{ top: `${(activePoint.svgY / pageHeight) * 100}%` }"
-        >
-          <span
-            class="mr-0.5 -translate-y-1/2 rounded-xs bg-primary px-1 py-px font-mono text-[9px] leading-tight font-semibold tabular-nums text-primary-foreground"
-          >
-            {{ Math.round(activePoint.y) }}
-          </span>
-          <span class="h-[1.5px] w-2.5 bg-primary" />
-        </div>
-      </div>
-
-      <!-- 核心 PDF 白纸画布 -->
-      <div
-        ref="paperRef"
-        class="apple-product-shadow relative w-full overflow-hidden rounded-[2px] bg-white"
-        :class="showCrosshair ? 'cursor-crosshair' : ''"
-        @pointermove="handlePointerMove"
-        @pointerleave="handlePointerLeave"
-        @click="handlePaperClick"
-      >
-        <slot />
-
-        <!-- 语义锚点虚线投影（当前画笔落点或 CTM 原点） -->
-        <template v-if="visibleAnchor">
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-x-0 border-t border-dashed border-foreground/25"
+            v-if="visibleAnchor && !activePoint"
+            class="absolute right-0 h-px w-3 bg-foreground/60"
             :style="{ top: `${visibleAnchor.topPercent}%` }"
           />
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-y-0 border-l border-dashed border-foreground/25"
-            :style="{ left: `${visibleAnchor.leftPercent}%` }"
-          />
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#1d1d1f] bg-white"
-            :style="{
-              left: `${visibleAnchor.leftPercent}%`,
-              top: `${visibleAnchor.topPercent}%`,
-            }"
-          />
-          <span
-            v-if="!hoverPoint"
-            aria-hidden="true"
-            class="pointer-events-none absolute rounded-full bg-[#1d1d1f]/80 px-2 py-0.5 font-mono text-[10px] leading-tight whitespace-nowrap tabular-nums text-white"
-            :style="{
-              left: `${visibleAnchor.leftPercent}%`,
-              top: `${visibleAnchor.topPercent}%`,
-              transform: `translate(${visibleAnchor.flipLeft ? 'calc(-100% - 6px)' : '6px'}, ${
-                visibleAnchor.flipTop ? '6px' : 'calc(-100% - 6px)'
-              })`,
-            }"
-          >
-            {{ visibleAnchor.label ? `${visibleAnchor.label} ` : "" }}({{ visibleAnchor.x }},
-            {{ visibleAnchor.y }})
-          </span>
-        </template>
 
-        <!-- 钉住参考十字线（虚线 Action Blue） -->
-        <template v-if="showCrosshair && pinnedPoint">
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-x-0 border-t border-dashed border-primary/70"
-            :style="{ top: `${(pinnedPoint.svgY / pageHeight) * 100}%` }"
-          />
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-y-0 border-l border-dashed border-primary/70"
-            :style="{ left: `${(pinnedPoint.svgX / pageWidth) * 100}%` }"
-          />
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-white"
-            :style="{
-              left: `${(pinnedPoint.svgX / pageWidth) * 100}%`,
-              top: `${(pinnedPoint.svgY / pageHeight) * 100}%`,
-            }"
-          />
-          <span
-            v-if="!hoverPoint"
-            aria-hidden="true"
-            class="pointer-events-none absolute z-20 rounded-full bg-[#1d1d1f]/90 px-2.5 py-0.5 font-mono text-[11px] leading-[1.4] whitespace-nowrap tabular-nums text-white"
-            :style="capsulePositionStyle(pinnedPoint)"
+          <!-- 实时指针 / 钉住游标 -->
+          <div
+            v-if="activePoint"
+            class="pointer-events-none absolute right-0 z-10 flex items-center"
+            :style="{ top: `${(activePoint.svgY / pageHeight) * 100}%` }"
           >
-            已钉住 · {{ readoutLabel(pinnedPoint) }}
-          </span>
-        </template>
-
-        <!-- 实时悬停十字线（1px 实线 Action Blue） -->
-        <template v-if="showCrosshair && hoverPoint">
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-x-0 h-px bg-primary/70"
-            :style="{ top: `${(hoverPoint.svgY / pageHeight) * 100}%` }"
-          />
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute inset-y-0 w-px bg-primary/70"
-            :style="{ left: `${(hoverPoint.svgX / pageWidth) * 100}%` }"
-          />
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary bg-white"
-            :style="{
-              left: `${(hoverPoint.svgX / pageWidth) * 100}%`,
-              top: `${(hoverPoint.svgY / pageHeight) * 100}%`,
-            }"
-          />
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute z-20 rounded-full bg-[#1d1d1f]/90 px-2.5 py-0.5 font-mono text-[11px] leading-[1.4] whitespace-nowrap tabular-nums text-white"
-            :style="capsulePositionStyle(hoverPoint)"
-          >
-            {{ readoutLabel(hoverPoint) }}
-          </span>
-        </template>
-      </div>
-
-      <!-- 左下角单位角标 -->
-      <div
-        v-if="showRulers"
-        aria-hidden="true"
-        class="flex items-start justify-end pr-1.5 pt-1 font-mono text-[10px] leading-none text-muted-foreground"
-      >
-        pt
-      </div>
-
-      <!-- 底部 X 轴标尺（自左向右 0 -> pageWidth） -->
-      <div
-        v-if="showRulers"
-        aria-hidden="true"
-        class="relative select-none border-t border-foreground/15"
-      >
-        <div
-          v-for="tick in xTicks"
-          :key="`xt-${tick.value}`"
-          class="absolute top-0 flex flex-col items-center"
-          :style="{ left: `${tick.percent}%` }"
-        >
-          <span
-            class="w-px bg-foreground/25"
-            :class="tick.major ? 'h-2.5' : 'h-1.5 bg-foreground/15'"
-          />
-          <span
-            v-if="tick.major"
-            class="mt-0.5 font-mono text-[9px] leading-none tabular-nums text-muted-foreground"
-            :class="
-              tick.value === 0
-                ? 'translate-x-1'
-                : tick.value >= pageWidth
-                  ? '-translate-x-full'
-                  : '-translate-x-1/2'
-            "
-          >
-            {{ tick.value }}
-          </span>
+            <span
+              class="mr-0.5 -translate-y-1/2 rounded-xs bg-primary px-1 py-px font-mono text-[9px] leading-tight font-semibold tabular-nums text-primary-foreground"
+            >
+              {{ Math.round(activePoint.y) }}
+            </span>
+            <span class="h-[1.5px] w-2.5 bg-primary" />
+          </div>
         </div>
 
-        <!-- 语义锚点在 X 标尺上的轻量标记 -->
-        <span
-          v-if="visibleAnchor && !activePoint"
-          class="absolute top-0 h-3 w-px bg-foreground/60"
-          :style="{ left: `${visibleAnchor.leftPercent}%` }"
-        />
-
-        <!-- 实时指针 / 钉住游标 -->
+        <!-- 核心 PDF 白纸画布 -->
         <div
-          v-if="activePoint"
-          class="pointer-events-none absolute top-0 z-10 flex flex-col items-center"
-          :style="{ left: `${(activePoint.svgX / pageWidth) * 100}%` }"
+          ref="paperRef"
+          class="apple-product-shadow relative w-full overflow-hidden rounded-[2px] bg-white"
+          :class="showCrosshair ? 'cursor-crosshair' : ''"
+          @pointermove="handlePointerMove"
+          @pointerleave="handlePointerLeave"
+          @click="handlePaperClick"
         >
-          <span class="h-2.5 w-[1.5px] bg-primary" />
-          <span
-            class="-translate-x-1/2 rounded-xs bg-primary px-1 py-px font-mono text-[9px] leading-tight font-semibold tabular-nums text-primary-foreground"
+          <slot />
+
+          <!-- 语义锚点虚线投影（当前画笔落点或 CTM 原点） -->
+          <template v-if="visibleAnchor">
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-x-0 border-t border-dashed border-foreground/25"
+              :style="{ top: `${visibleAnchor.topPercent}%` }"
+            />
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-y-0 border-l border-dashed border-foreground/25"
+              :style="{ left: `${visibleAnchor.leftPercent}%` }"
+            />
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#1d1d1f] bg-white"
+              :style="{
+                left: `${visibleAnchor.leftPercent}%`,
+                top: `${visibleAnchor.topPercent}%`,
+              }"
+            />
+            <span
+              v-if="!hoverPoint"
+              aria-hidden="true"
+              class="pointer-events-none absolute rounded-full bg-[#1d1d1f]/80 px-2 py-0.5 font-mono text-[10px] leading-tight whitespace-nowrap tabular-nums text-white"
+              :style="{
+                left: `${visibleAnchor.leftPercent}%`,
+                top: `${visibleAnchor.topPercent}%`,
+                transform: `translate(${visibleAnchor.flipLeft ? 'calc(-100% - 6px)' : '6px'}, ${
+                  visibleAnchor.flipTop ? '6px' : 'calc(-100% - 6px)'
+                })`,
+              }"
+            >
+              {{ visibleAnchor.label ? `${visibleAnchor.label} ` : "" }}({{ visibleAnchor.x }},
+              {{ visibleAnchor.y }})
+            </span>
+          </template>
+
+          <!-- 钉住参考十字线（虚线 Action Blue） -->
+          <template v-if="showCrosshair && pinnedPoint">
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-x-0 border-t border-dashed border-primary/70"
+              :style="{ top: `${(pinnedPoint.svgY / pageHeight) * 100}%` }"
+            />
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-y-0 border-l border-dashed border-primary/70"
+              :style="{ left: `${(pinnedPoint.svgX / pageWidth) * 100}%` }"
+            />
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-white"
+              :style="{
+                left: `${(pinnedPoint.svgX / pageWidth) * 100}%`,
+                top: `${(pinnedPoint.svgY / pageHeight) * 100}%`,
+              }"
+            />
+            <span
+              v-if="!hoverPoint"
+              aria-hidden="true"
+              class="pointer-events-none absolute z-20 rounded-full bg-[#1d1d1f]/90 px-2.5 py-0.5 font-mono text-[11px] leading-[1.4] whitespace-nowrap tabular-nums text-white"
+              :style="capsulePositionStyle(pinnedPoint)"
+            >
+              已钉住 · {{ readoutLabel(pinnedPoint) }}
+            </span>
+          </template>
+
+          <!-- 实时悬停十字线（1px 实线 Action Blue） -->
+          <template v-if="showCrosshair && hoverPoint">
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-x-0 h-px bg-primary/70"
+              :style="{ top: `${(hoverPoint.svgY / pageHeight) * 100}%` }"
+            />
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-y-0 w-px bg-primary/70"
+              :style="{ left: `${(hoverPoint.svgX / pageWidth) * 100}%` }"
+            />
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary bg-white"
+              :style="{
+                left: `${(hoverPoint.svgX / pageWidth) * 100}%`,
+                top: `${(hoverPoint.svgY / pageHeight) * 100}%`,
+              }"
+            />
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute z-20 rounded-full bg-[#1d1d1f]/90 px-2.5 py-0.5 font-mono text-[11px] leading-[1.4] whitespace-nowrap tabular-nums text-white"
+              :style="capsulePositionStyle(hoverPoint)"
+            >
+              {{ readoutLabel(hoverPoint) }}
+            </span>
+          </template>
+        </div>
+
+        <!-- 左下角单位角标 -->
+        <div
+          v-if="showRulers"
+          aria-hidden="true"
+          class="flex items-start justify-end pr-1.5 pt-1 font-mono text-[10px] leading-none text-muted-foreground"
+        >
+          pt
+        </div>
+
+        <!-- 底部 X 轴标尺（自左向右 0 -> pageWidth） -->
+        <div
+          v-if="showRulers"
+          aria-hidden="true"
+          class="relative select-none border-t border-foreground/15"
+        >
+          <div
+            v-for="tick in xTicks"
+            :key="`xt-${tick.value}`"
+            class="absolute top-0 flex flex-col items-center"
+            :style="{ left: `${tick.percent}%` }"
           >
-            {{ Math.round(activePoint.x) }}
-          </span>
+            <span
+              class="w-px bg-foreground/25"
+              :class="tick.major ? 'h-2.5' : 'h-1.5 bg-foreground/15'"
+            />
+            <span
+              v-if="tick.major"
+              class="mt-0.5 font-mono text-[9px] leading-none tabular-nums text-muted-foreground"
+              :class="
+                tick.value === 0
+                  ? 'translate-x-1'
+                  : tick.value >= pageWidth
+                    ? '-translate-x-full'
+                    : '-translate-x-1/2'
+              "
+            >
+              {{ tick.value }}
+            </span>
+          </div>
+
+          <!-- 语义锚点在 X 标尺上的轻量标记 -->
+          <span
+            v-if="visibleAnchor && !activePoint"
+            class="absolute top-0 h-3 w-px bg-foreground/60"
+            :style="{ left: `${visibleAnchor.leftPercent}%` }"
+          />
+
+          <!-- 实时指针 / 钉住游标 -->
+          <div
+            v-if="activePoint"
+            class="pointer-events-none absolute top-0 z-10 flex flex-col items-center"
+            :style="{ left: `${(activePoint.svgX / pageWidth) * 100}%` }"
+          >
+            <span class="h-2.5 w-[1.5px] bg-primary" />
+            <span
+              class="-translate-x-1/2 rounded-xs bg-primary px-1 py-px font-mono text-[9px] leading-tight font-semibold tabular-nums text-primary-foreground"
+            >
+              {{ Math.round(activePoint.x) }}
+            </span>
+          </div>
         </div>
       </div>
     </div>
 
     <div
       v-if="showCrosshair && pinnedPoint"
-      class="flex items-center gap-3 text-[12px] text-muted-foreground"
+      class="apple-overlay-shadow absolute right-2.5 bottom-2 z-20 flex items-center gap-2.5 rounded-full border border-foreground/[0.08] bg-card/90 px-2.5 py-0.5 text-[11px] text-muted-foreground backdrop-blur-sm"
     >
       <span class="font-mono tabular-nums text-foreground">
-        已钉住参考点：({{ pinnedPoint.x }}, {{ pinnedPoint.y }}) pt
+        已钉住 ({{ pinnedPoint.x }}, {{ pinnedPoint.y }}) pt
       </span>
       <button
         type="button"
@@ -447,3 +457,31 @@ defineExpose({ clearPinned });
     </div>
   </div>
 </template>
+
+<style scoped>
+.lab-stage-grid {
+  width: min(100%, var(--lab-max-w, 560px));
+}
+
+@media (min-width: 1024px) {
+  .lab-stage-frame {
+    container-type: size;
+  }
+
+  .lab-stage-grid[data-rulers="true"] {
+    width: min(
+      100cqw,
+      calc((100cqh - 24px) * (var(--lab-page-w) / var(--lab-page-h)) + 34px),
+      calc(var(--lab-max-w, 560px) + 34px)
+    );
+  }
+
+  .lab-stage-grid[data-rulers="false"] {
+    width: min(
+      100cqw,
+      calc(100cqh * (var(--lab-page-w) / var(--lab-page-h))),
+      var(--lab-max-w, 560px)
+    );
+  }
+}
+</style>

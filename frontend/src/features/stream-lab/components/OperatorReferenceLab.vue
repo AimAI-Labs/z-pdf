@@ -47,14 +47,16 @@ function handleTry(item: ReferenceItem) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-5 sm:gap-6">
-    <!-- 无笨重外框的 Apple Store 搜索栏与筛选芯片 -->
-    <div class="flex flex-col gap-3.5">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="relative min-w-[260px] flex-1 max-w-2xl">
+  <div class="flex min-h-0 flex-1 flex-col gap-3">
+    <!-- 顶部合并搜索栏与筛选芯片 -->
+    <div
+      class="flex shrink-0 flex-col gap-2 rounded-lg border border-foreground/[0.08] bg-card px-3.5 py-2.5"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="relative min-w-[240px] flex-1 max-w-xl">
           <label for="reference-search-input" class="sr-only">搜索 PDF 操作符或字典键</label>
           <Search
-            class="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground"
+            class="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
           />
           <input
@@ -62,20 +64,20 @@ function handleTry(item: ReferenceItem) {
             v-model="query"
             type="search"
             placeholder="搜索操作符（如 cm / TJ / W）或字典键（如 /ByteRange /Annots）或中文说明…"
-            class="h-11 w-full rounded-full border border-foreground/[0.1] bg-card pr-5 pl-11 text-[15px] text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            class="h-9 w-full rounded-full border border-foreground/[0.1] bg-background pr-4 pl-9 text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
           />
         </div>
-        <span class="text-[13px] tabular-nums text-muted-foreground">
+        <span class="text-[12px] tabular-nums text-muted-foreground">
           共 {{ filteredItems.length }} 项
         </span>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="速查分类筛选">
+      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="速查分类筛选">
         <button
           v-for="cat in categories"
           :key="cat.id"
           type="button"
-          class="rounded-full border px-3.5 py-1.5 text-[13px] transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
+          class="rounded-full border px-2.5 py-1 text-[12px] transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
           :class="
             activeCategory === cat.id
               ? 'border-primary bg-primary/[0.06] font-semibold text-primary ring-1 ring-primary'
@@ -89,50 +91,52 @@ function handleTry(item: ReferenceItem) {
       </div>
     </div>
 
-    <!-- 速查卡片网格（Apple Store Utility Grid） -->
-    <div
-      v-if="filteredItems.length === 0"
-      class="rounded-lg border border-dashed border-input bg-card px-4 py-12 text-center text-[14px] text-muted-foreground"
-    >
-      未找到匹配“{{ query }}”的操作符或字典键。
-    </div>
-
-    <div v-else class="grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
-      <article
-        v-for="item in filteredItems"
-        :key="item.id"
-        class="flex flex-col justify-between gap-4 rounded-lg border border-foreground/[0.08] bg-card p-5 transition-colors duration-150 hover:border-foreground/[0.18]"
+    <!-- 速查卡片网格（Apple Store Utility Grid，内部可滚） -->
+    <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+      <div
+        v-if="filteredItems.length === 0"
+        class="rounded-lg border border-dashed border-input bg-card px-4 py-12 text-center text-[13px] text-muted-foreground"
       >
-        <div class="space-y-2.5">
-          <div class="flex items-baseline justify-between gap-2">
-            <code class="font-mono text-[16px] font-semibold text-foreground">
-              {{ item.token }}
-            </code>
-            <span class="text-[12px] text-muted-foreground">{{ item.categoryLabel }}</span>
+        未找到匹配“{{ query }}”的操作符或字典键。
+      </div>
+
+      <div v-else class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <article
+          v-for="item in filteredItems"
+          :key="item.id"
+          class="flex flex-col justify-between gap-2.5 rounded-lg border border-foreground/[0.08] bg-card p-3.5 transition-colors duration-150 hover:border-foreground/[0.18]"
+        >
+          <div class="space-y-2">
+            <div class="flex items-baseline justify-between gap-2">
+              <code class="font-mono text-[14px] font-semibold text-foreground">
+                {{ item.token }}
+              </code>
+              <span class="text-[11px] text-muted-foreground">{{ item.categoryLabel }}</span>
+            </div>
+
+            <div
+              class="inline-block rounded-xs bg-primary/[0.06] px-2 py-0.5 font-mono text-[11px] text-primary"
+            >
+              {{ item.syntax }}
+            </div>
+
+            <p class="text-[12px] leading-relaxed text-apple-ink-80">
+              {{ item.description }}
+            </p>
           </div>
 
-          <div
-            class="inline-block rounded-xs bg-primary/[0.06] px-2.5 py-1 font-mono text-[12px] text-primary"
-          >
-            {{ item.syntax }}
+          <div v-if="item.demoSnippet" class="border-t border-foreground/[0.06] pt-2">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 text-[12px] font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              @click="handleTry(item)"
+            >
+              在沙盒中试一试
+              <ArrowRight class="size-3" aria-hidden="true" />
+            </button>
           </div>
-
-          <p class="text-[14px] leading-[1.47] text-apple-ink-80">
-            {{ item.description }}
-          </p>
-        </div>
-
-        <div v-if="item.demoSnippet" class="border-t border-foreground/[0.06] pt-3">
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 text-[13px] font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            @click="handleTry(item)"
-          >
-            在沙盒中试一试
-            <ArrowRight class="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      </article>
+        </article>
+      </div>
     </div>
   </div>
 </template>

@@ -236,13 +236,13 @@ function nodeBoxClasses(node: CosGraphNode, selected: boolean): string {
 </script>
 
 <template>
-  <div class="space-y-3 pb-5">
+  <div class="flex min-h-0 flex-1 flex-col gap-2">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-baseline gap-2">
-        <h2 class="font-display text-[15px] font-semibold tracking-[-0.015em] text-foreground">
+        <h2 class="font-display text-[14px] font-semibold tracking-[-0.015em] text-foreground">
           COS 对象引用拓扑图
         </h2>
-        <span class="text-[12px] text-muted-foreground">
+        <span class="text-[11px] text-muted-foreground">
           {{ doc.mode === "incremental" ? "展示 Rev 2 增量覆盖 3 0 obj · " : "" }}可拖拽节点调整布局
         </span>
       </div>
@@ -250,7 +250,7 @@ function nodeBoxClasses(node: CosGraphNode, selected: boolean): string {
       <button
         v-if="hasCustomLayout"
         type="button"
-        class="inline-flex items-center gap-1 text-[12px] font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        class="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         @click="resetLayout"
       >
         <RotateCcw class="size-3" aria-hidden="true" />
@@ -258,7 +258,9 @@ function nodeBoxClasses(node: CosGraphNode, selected: boolean): string {
       </button>
     </div>
 
-    <div class="overflow-x-auto rounded-md bg-background/70 p-2.5 dark:bg-[#141416]">
+    <div
+      class="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-background/70 p-2 dark:bg-[#141416]"
+    >
       <svg
         ref="svgRef"
         role="img"
@@ -268,7 +270,8 @@ function nodeBoxClasses(node: CosGraphNode, selected: boolean): string {
             : 'PDF 标准结构 COS 对象可拖拽拓扑图'
         "
         :viewBox="`0 0 ${VIEWBOX_W} ${VIEWBOX_H}`"
-        class="h-auto w-full min-w-[420px] select-none"
+        preserveAspectRatio="xMidYMid meet"
+        class="h-full max-h-full w-full select-none"
       >
         <defs>
           <marker

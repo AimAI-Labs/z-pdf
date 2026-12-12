@@ -209,16 +209,16 @@ watch([ready, decorationPayload], syncDecorations, { flush: "post" });
 
 <template>
   <section
-    class="flex min-h-[480px] flex-col overflow-hidden rounded-lg border border-foreground/[0.08] bg-card"
+    class="flex min-h-0 flex-col overflow-hidden rounded-lg border border-foreground/[0.08] bg-card max-lg:min-h-[400px]"
   >
     <div
-      class="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.06] px-4 py-3 sm:px-5"
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/[0.06] px-3.5 py-2"
     >
       <div class="min-w-0 space-y-0.5">
-        <h2 class="font-display text-[15px] font-semibold tracking-[-0.015em] text-foreground">
+        <h2 class="font-display text-[14px] font-semibold tracking-[-0.015em] text-foreground">
           最小合法 PDF 物理源码（真实字节偏移）
         </h2>
-        <p class="text-[12px] text-muted-foreground">
+        <p class="text-[11px] text-muted-foreground">
           点击高亮区块或蓝色引用（如 <code class="font-mono text-primary">3 0 R</code>）定位对象
         </p>
       </div>
@@ -240,14 +240,14 @@ watch([ready, decorationPayload], syncDecorations, { flush: "post" });
       </div>
     </div>
 
-    <p v-if="!ready && !failed" class="px-4 py-3 text-[12px] text-muted-foreground" role="status">
+    <p v-if="!ready && !failed" class="px-3.5 py-3 text-[12px] text-muted-foreground" role="status">
       正在初始化 Monaco 源码编辑器…
     </p>
     <pre
       v-if="failed"
-      class="max-h-[560px] flex-1 overflow-auto p-4 font-mono text-[12px] leading-[1.6] text-foreground"
+      class="min-h-0 flex-1 overflow-auto overscroll-contain p-3.5 font-mono text-[12px] leading-[1.6] text-foreground"
       >{{ fullText }}</pre>
-    <div v-else ref="host" class="h-[560px] min-h-[460px] w-full flex-1" />
+    <div v-else ref="host" class="min-h-0 w-full flex-1" />
   </section>
 </template>
 
