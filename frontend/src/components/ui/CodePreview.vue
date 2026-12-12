@@ -17,6 +17,8 @@ import { useTemplateRef } from "vue";
 import { Button } from "@/components/ui/button";
 import CodeViewer from "./CodeViewer.vue";
 
+const open = defineModel<boolean>("open", { default: false });
+
 defineProps<{
   text: string;
   title: string;
@@ -27,12 +29,36 @@ defineProps<{
   drawerOnly?: boolean;
 }>();
 
+const emit = defineEmits<{
+  "mouse-down": [event: editor.IEditorMouseEvent];
+}>();
+
 const drawerBody = useTemplateRef<HTMLDivElement>("drawerBody");
 </script>
 
 <template>
-  <DialogRoot>
-    <DialogTrigger as-child>
+  <DialogRoot v-model:open="open">
+    <div
+      v-if="$slots['header-left']"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-2"
+    >
+      <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+        <slot name="header-left" />
+      </div>
+      <DialogTrigger as-child>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          class="shrink-0"
+          :aria-label="`展开查看${title}`"
+        >
+          <PanelRightOpen class="size-3.5" />
+          展开查看
+        </Button>
+      </DialogTrigger>
+    </div>
+    <DialogTrigger v-else as-child>
       <Button
         type="button"
         size="xs"
@@ -97,6 +123,7 @@ const drawerBody = useTemplateRef<HTMLDivElement>("drawerBody");
         :line-numbers="lineNumbers"
         :decorations="decorations"
         :reveal-line="revealLine"
+        @mouse-down="emit('mouse-down', $event)"
       >
         <slot />
       </CodeViewer>

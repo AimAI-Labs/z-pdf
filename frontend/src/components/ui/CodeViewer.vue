@@ -14,6 +14,10 @@ const props = defineProps<{
   revealLine?: number;
 }>();
 
+const emit = defineEmits<{
+  "mouse-down": [event: editor.IEditorMouseEvent];
+}>();
+
 const host = useTemplateRef<HTMLDivElement>("host");
 
 function lineNumberOption(original?: readonly number[]) {
@@ -29,6 +33,7 @@ const { ready, failed, mount, setModel, updateOptions, setDecorations, find } = 
     renderLineHighlight: "none",
     lineNumbers: lineNumberOption(props.lineNumbers),
   }),
+  onMouseDown: (event) => emit("mouse-down", event),
 });
 
 onMounted(() => {

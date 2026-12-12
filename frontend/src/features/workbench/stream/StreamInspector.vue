@@ -56,6 +56,7 @@ const emit = defineEmits<{
   hover: [payload: (StreamHighlight & { eventIndex: number }) | undefined];
   "jump-page": [pageNumber: number];
   "update:keyword": [value: string];
+  "open-cos-ref": [objRef: string];
 }>();
 
 const eventList = useTemplateRef<HTMLOListElement>("eventList");
@@ -543,6 +544,7 @@ async function jumpToMatch(index: number) {
           :raw-error="rawError"
           :active="active && subTab === 'raw'"
           @retry="emit('retry-raw')"
+          @open-cos-ref="emit('open-cos-ref', $event)"
         />
       </TabsContent>
       <TabsContent value="cos" class="min-h-0 flex-1 flex-col data-[state=active]:flex">

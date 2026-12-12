@@ -1,14 +1,24 @@
 <script setup lang="ts">
-import { AlertTriangle, Copy, Download, RefreshCw } from "@lucide/vue";
-import { computed, ref } from "vue";
+import { AlertTriangle, Copy, Download, Network, RefreshCw, Search, X } from "@lucide/vue";
+import type { editor } from "monaco-editor";
+import { computed, ref, watch } from "vue";
 import CodePreview from "@/components/ui/CodePreview.vue";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useClipboardCopy } from "@/lib/clipboard";
 import { triggerTextDownload } from "@/lib/download";
 import { formatBytes } from "@/lib/format";
 import type { PdfRawStreamResult, StreamPage } from "../api";
+import {
+  buildCosRefDecorations,
+  findCosRefAtPosition,
+  parseRawStreamCosRefs,
+} from "./rawStreamCosRefs";
 import { formatRawStreamDisplay } from "./rawStreamFormatter";
+
+// 使用字面量避免运行时引用 Monaco enum（遵守 erasableSyntaxOnly 约束）
+const MOUSE_TARGET_CONTENT_TEXT = 6;
 
 const props = defineProps<{
   pageNumber: number;
@@ -22,12 +32,16 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   retry: [];
+  "open-cos-ref": [objRef: string];
 }>();
 
 type RawScope = "ALL" | "PAGE";
 const scope = ref<RawScope>("ALL");
 const showAnnotated = ref(false);
 const showFormatted = ref(false);
+const drawerOpen = ref(false);
+const cosListOpen = ref(false);
+const cosFilter = ref("");
 const { copy } = useClipboardCopy({ errorMessage: "复制失败，请手动选中复制。" });
 
 const fullDocumentText = computed(() => {
@@ -78,6 +92,43 @@ const displayedTitle = computed(() =>
     ? `整份 PDF 原始结构与 Content Stream（${modeLabel.value}）`
     : `第 ${props.pageNumber} 页原始 Content Stream（${modeLabel.value}）`,
 );
+
+const parsedCos = computed(() =>
+  parseRawStreamCosRefs(displayedText.value, rawSource.value.contentStreamOnly),
+);
+const cosDecorations = computed(() => buildCosRefDecorations(parsedCos.value.decorationSpans));
+const filteredCosObjects = computed(() => {
+  const kw = cosFilter.value.trim().toLowerCase();
+  if (!kw) return parsedCos.value.objects;
+  return parsedCos.value.objects.filter((item) => {
+    if (item.objRef.toLowerCase().includes(kw)) return true;
+    if (String(item.objNum).includes(kw)) return true;
+    return item.label ? item.label.toLowerCase().includes(kw) : false;
+  });
+});
+
+watch(cosListOpen, (open) => {
+  if (!open) {
+    cosFilter.value = "";
+  }
+});
+
+function jumpToCosObject(objRef: string) {
+  cosListOpen.value = false;
+  drawerOpen.value = false;
+  emit("open-cos-ref", objRef);
+}
+
+function handleEditorMouseDown(event: editor.IEditorMouseEvent) {
+  if (!event.event.leftButton) return;
+  if ((event.target.type as number) !== MOUSE_TARGET_CONTENT_TEXT) return;
+  const pos = event.target.position;
+  if (!pos) return;
+  const hit = findCosRefAtPosition(parsedCos.value, pos.lineNumber, pos.column);
+  if (hit) {
+    jumpToCosObject(hit.objRef);
+  }
+}
 
 function downloadRawText() {
   if (!displayedText.value) return;
@@ -158,7 +209,90 @@ function downloadRawText() {
     </div>
 
     <div v-if="displayedText" class="flex min-h-0 flex-1 flex-col gap-2">
-      <CodePreview v-if="active" :text="displayedText" :title="displayedTitle" language="plaintext">
+      <CodePreview
+        v-if="active"
+        v-model:open="drawerOpen"
+        :text="displayedText"
+        :title="displayedTitle"
+        language="plaintext"
+        :decorations="cosDecorations"
+        @mouse-down="handleEditorMouseDown"
+      >
+        <template v-if="parsedCos.objects.length > 0" #header-left>
+          <Popover v-model:open="cosListOpen">
+            <PopoverTrigger as-child>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                :aria-label="`查看当前源码中的 ${parsedCos.objects.length} 个 COS 对象并跳转`"
+              >
+                <Network class="size-3" />
+                COS 对象 ({{ parsedCos.objects.length }})
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" class="z-[60] w-72 p-2.5">
+              <div class="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+                <span class="font-semibold text-foreground">
+                  已解析 COS 对象 ({{ parsedCos.objects.length }})
+                </span>
+                <span class="text-[10px] text-muted-foreground">点击跳 COS 树</span>
+              </div>
+              <label v-if="parsedCos.objects.length > 8" class="relative mb-1.5 block">
+                <Search
+                  class="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground"
+                />
+                <input
+                  v-model="cosFilter"
+                  type="text"
+                  placeholder="筛选对象号或键名…"
+                  class="h-7 w-full rounded-sm border border-input bg-card pl-7 font-mono text-[11px] text-foreground focus:border-ring focus:outline-none"
+                  :class="cosFilter ? 'pr-6' : 'pr-2'"
+                />
+                <button
+                  v-if="cosFilter"
+                  type="button"
+                  class="absolute right-1 top-1/2 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label="清空对象筛选"
+                  @click="cosFilter = ''"
+                >
+                  <X class="size-3" />
+                </button>
+              </label>
+              <p
+                v-if="filteredCosObjects.length === 0"
+                class="py-3 text-center text-[11px] text-muted-foreground"
+              >
+                没有匹配的 COS 对象。
+              </p>
+              <div
+                v-else
+                class="max-h-64 space-y-0.5 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
+              >
+                <button
+                  v-for="item in filteredCosObjects"
+                  :key="item.objRef"
+                  type="button"
+                  class="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11px] transition-colors hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring"
+                  @click="jumpToCosObject(item.objRef)"
+                >
+                  <span class="flex min-w-0 items-center gap-1.5">
+                    <span class="shrink-0 font-mono font-semibold text-primary">
+                      {{ item.objRef }}
+                    </span>
+                    <span v-if="item.label" class="min-w-0 truncate text-muted-foreground">
+                      {{ item.label }}
+                    </span>
+                  </span>
+                  <span class="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                    {{ item.count > 1 ? `×${item.count}` : `L${item.firstLine}` }}
+                  </span>
+                </button>
+              </div>
+            </PopoverContent>
+          </Popover>
+          <span class="text-[11px] text-muted-foreground">点击蓝色引用跳 COS 树</span>
+        </template>
         <label
           class="inline-flex cursor-pointer items-center gap-1.5 select-none text-[11px] text-muted-foreground hover:text-foreground"
           title="切换是否在 PDF 结构与指令旁显示中文注释"
@@ -205,3 +339,19 @@ function downloadRawText() {
     </p>
   </template>
 </template>
+
+<style>
+.monaco-editor .zpdf-cos-ref-token {
+  color: #0066cc !important;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgb(0 102 204 / 45%);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.dark .monaco-editor .zpdf-cos-ref-token {
+  color: #2997ff !important;
+  text-decoration-color: rgb(41 151 255 / 50%);
+}
+</style>

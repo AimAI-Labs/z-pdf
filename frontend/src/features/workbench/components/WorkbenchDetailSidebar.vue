@@ -448,6 +448,7 @@ defineExpose({ focusField });
             @select="emit('stream-select', $event)"
             @hover="emit('stream-hover', $event)"
             @jump-page="emit('update:page', $event)"
+            @open-cos-ref="emit('open-cos-ref', $event)"
           >
             <template #cos>
               <CosTreeTab
