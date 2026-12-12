@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
@@ -258,19 +259,17 @@ public class PdfCacheStore {
         }
         Instant now = Instant.now();
         List<RecentCandidate> candidates = new ArrayList<>();
-        try (var stream = Files.list(root)) {
-            for (Path entry : stream.toList()) {
-                if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
+        try (var entries = Files.newDirectoryStream(root, "*.pdf")) {
+            for (Path entry : entries) {
                 String key = extractKey(entry.getFileName().toString());
                 if (key == null) {
                     continue;
                 }
                 try {
-                    long size = Files.size(entry);
-                    Instant lastModified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant();
-                    if (size <= 0 || isExpired(lastModified, now)) {
+                    var attributes = Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                    long size = attributes.size();
+                    Instant lastModified = attributes.lastModifiedTime().toInstant();
+                    if (!attributes.isRegularFile() || size <= 0 || isExpired(lastModified, now)) {
                         continue;
                     }
                     Optional<CachedMetadata> metaOpt = readMetadata(key);
