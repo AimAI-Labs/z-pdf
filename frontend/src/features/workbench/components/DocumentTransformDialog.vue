@@ -54,6 +54,7 @@ watch(
     stripAnnotations.value = false;
     confirmSignatureInvalidation.value = false;
   },
+  { immediate: true },
 );
 
 const canSubmit = computed(() => {

@@ -20,6 +20,7 @@ import { useWorkbenchActions } from "./composables/useWorkbenchActions";
 import { toast } from "@/components/ui/toast";
 import { triggerPdfDownload } from "@/lib/download";
 import { useFileDrop } from "@/lib/fileDrop";
+import { loadPdfModule } from "@/lib/pdfjs";
 import {
   api,
   editPdf,
@@ -37,8 +38,6 @@ import {
   type PdfTransformOptions,
   type SignaturePlacement,
 } from "./api";
-import DocumentTransformDialog from "./components/DocumentTransformDialog.vue";
-import PageSurgeryDialogs from "./components/PageSurgeryDialogs.vue";
 import WorkbenchEmptyState from "./components/WorkbenchEmptyState.vue";
 import WorkbenchLoadingSkeleton from "./components/WorkbenchLoadingSkeleton.vue";
 import WorkbenchTopBar from "./components/WorkbenchTopBar.vue";
@@ -52,10 +51,16 @@ import { useXfaWorkspace } from "./composables/useXfaWorkspace";
 import { isSealRect } from "./stream/sealRects";
 
 const Base64Drawer = defineAsyncComponent(() => import("@/features/base64/Base64Drawer.vue"));
-const PdfPreview = defineAsyncComponent(() => import("./preview/PdfPreview.vue"));
-const WorkbenchDetailSidebar = defineAsyncComponent(
-  () => import("./components/WorkbenchDetailSidebar.vue"),
+const DocumentTransformDialog = defineAsyncComponent(
+  () => import("./components/DocumentTransformDialog.vue"),
 );
+const PageSurgeryDialogs = defineAsyncComponent(
+  () => import("./components/PageSurgeryDialogs.vue"),
+);
+const loadPreview = () => import("./preview/PdfPreview.vue");
+const loadSidebar = () => import("./components/WorkbenchDetailSidebar.vue");
+const PdfPreview = defineAsyncComponent(loadPreview);
+const WorkbenchDetailSidebar = defineAsyncComponent(loadSidebar);
 
 const route = useRoute();
 const router = useRouter();
@@ -73,12 +78,16 @@ const tab = ref("fields");
 const streamSubTab = ref("events");
 const diagnosticsSubTab = ref("preflight");
 const base64Open = ref(false);
-// 首次打开才加载，之后由 Reka 管理关闭动画和焦点恢复。
-const base64Requested = ref(false);
 const textEditOpen = ref(false);
 const transformDialogOpen = ref(false);
 const cropDialogOpen = ref(false);
 const mergeDialogOpen = ref(false);
+// 首次打开才加载，之后保持挂载，让 Reka 完成关闭动画和焦点恢复。
+const base64Requested = computed<boolean>((opened) => opened || base64Open.value);
+const transformRequested = computed<boolean>((opened) => opened || transformDialogOpen.value);
+const pageDialogsRequested = computed<boolean>(
+  (opened) => opened || cropDialogOpen.value || mergeDialogOpen.value,
+);
 const cropSelectedPages = ref<number[]>([]);
 const recentOpen = ref(false);
 const signaturePlacement = shallowRef<SignaturePlacement>();
@@ -108,7 +117,6 @@ const {
 } = useResizableSidebar();
 
 function setBase64Open(open: boolean) {
-  if (open) base64Requested.value = true;
   base64Open.value = open;
   if (!open && route.query.tool === "base64") {
     const nextQuery = { ...route.query };
@@ -371,6 +379,12 @@ const displayedStreamHover = computed(() =>
   streamSync.streamSyncEnabled.value ? streamSync.hoveredStreamItem.value : undefined,
 );
 
+// 利用文件选择和拖入时的等待时间下载模块。文档和 Worker 仍由预览组件按快照创建。
+function preloadReader() {
+  if (displayedSnapshot.value || base64Open.value) return;
+  void Promise.allSettled([loadPdfModule(), loadPreview(), loadSidebar()]);
+}
+
 function triggerFilePick() {
   if (busy.value || inspecting.value) return;
   recentOpen.value = false;
@@ -380,6 +394,7 @@ function triggerFilePick() {
 function handleOpenRecent(sha256: string) {
   recentOpen.value = false;
   openRecentPdf(sha256);
+  preloadReader();
 }
 
 function handleDeleteRecent(sha256: string) {
@@ -450,6 +465,10 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
   onError: (message) => {
     toast.error(message);
   },
+});
+
+watch(dragging, (active) => {
+  if (active) preloadReader();
 });
 
 function recordChange(name: string, value: FieldValue) {
@@ -779,6 +798,7 @@ onBeforeUnmount(() => {
       type="file"
       accept="application/pdf,.pdf"
       class="sr-only"
+      @click="preloadReader"
       @change="onFileSelected"
     />
 
@@ -1053,6 +1073,7 @@ onBeforeUnmount(() => {
     />
 
     <DocumentTransformDialog
+      v-if="transformRequested"
       v-model:open="transformDialogOpen"
       :inspected="inspected"
       :busy="busy || inspecting"
@@ -1060,6 +1081,7 @@ onBeforeUnmount(() => {
     />
 
     <PageSurgeryDialogs
+      v-if="pageDialogsRequested"
       :snapshot-key="displayedSnapshot?.key"
       v-model:crop-open="cropDialogOpen"
       v-model:merge-open="mergeDialogOpen"

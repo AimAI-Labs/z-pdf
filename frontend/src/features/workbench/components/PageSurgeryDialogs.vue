@@ -63,6 +63,7 @@ watch(
     left.value = 0;
     cropScope.value = props.selectedPages.length > 0 ? "selected" : "all";
   },
+  { immediate: true },
 );
 
 const hasCropMargin = computed(
