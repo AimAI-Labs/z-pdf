@@ -76,13 +76,17 @@ function forgetRecentPdf(sha256: string): void {
   recentPdfs.value = recentPdfs.value.filter((recent) => recent.sha256 !== sha256);
 }
 
+export interface ResetEditingOptions {
+  preserveTextEdit?: boolean;
+}
+
 export interface UseWorkbenchSnapshotOptions {
   page: Ref<number>;
   tab: Ref<string>;
   layersPanelActive: Ref<boolean>;
   cacheEnabled?: Ref<boolean>;
   lifetimeSignal: AbortSignal;
-  onResetEditingState: () => void;
+  onResetEditingState: (options?: ResetEditingOptions) => void;
   onCloseBase64: () => void;
   askDiscard: (title: string, description: string, accept: () => void) => void;
 }
@@ -157,9 +161,9 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     }
   }
 
-  function resetEditingState(): void {
+  function resetEditingState(resetOptions?: ResetEditingOptions): void {
     resetLayersState();
-    options.onResetEditingState();
+    options.onResetEditingState(resetOptions);
   }
 
   function showOriginal(snapshot: PdfSnapshot): void {
@@ -478,6 +482,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     result: BinaryPdfResult,
     kind: Extract<SnapshotKind, "EDITED" | "SIGNED" | "MOCK_STAMPED">,
     isCurrent: () => boolean,
+    resetOptions?: ResetEditingOptions,
   ): Promise<PdfSnapshot | undefined> {
     const reinspected = await inspectPdf(
       result.bytes,
@@ -498,7 +503,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     };
     currentSnapshot.value = nextSnapshot;
     rememberParsedPdf(nextSnapshot, reinspected);
-    resetEditingState();
+    resetEditingState(resetOptions);
     return nextSnapshot;
   }
 

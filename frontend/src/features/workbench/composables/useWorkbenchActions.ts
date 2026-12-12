@@ -9,7 +9,11 @@ import {
   type SigningRequest,
 } from "../api";
 import { VERIFICATION_LABELS } from "../signing/verificationLabels";
-import type { PdfSnapshot, useWorkbenchSnapshot } from "./useWorkbenchSnapshot";
+import type {
+  PdfSnapshot,
+  ResetEditingOptions,
+  useWorkbenchSnapshot,
+} from "./useWorkbenchSnapshot";
 
 const stampModeLabel: Record<string, string> = {
   UNSIGNED_FIELD: "已有未签名域",
@@ -42,6 +46,7 @@ export function useWorkbenchActions(session: Workflow, signal: AbortSignal, page
     send: () => Promise<T>,
     success: (result: T, updated: PdfSnapshot) => void,
     onError?: (failure: unknown) => void,
+    resetOptions?: ResetEditingOptions,
   ) {
     if (
       signal.aborted ||
@@ -61,7 +66,7 @@ export function useWorkbenchActions(session: Workflow, signal: AbortSignal, page
     try {
       result = await send();
       if (!isCurrent()) return;
-      const updated = await session.commitBinaryResult(result, kind, isCurrent);
+      const updated = await session.commitBinaryResult(result, kind, isCurrent, resetOptions);
       if (updated) success(result, updated);
     } catch (failure) {
       if (!isCurrent()) return;

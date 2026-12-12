@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, ref, useTemplateRef } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import type { Viewport } from "@/lib/pdfjs";
 import { clientPointToPdf, rectangleStyle } from "../preview/pdfCoords";
 import { PREVIEW_OVERLAY_KEY } from "../preview/previewContext";
@@ -38,6 +38,7 @@ let justDragged = false;
 const visibleBlocks = computed(() => {
   const view = props.viewport;
   if (!view || props.renderError) return [];
+  const scaleFactor = view.scale * (view.userUnit || 1);
   return props.blocks.map((block) => {
     const draft = editing.draftOf(block);
     const offsetX = draft.dx;
@@ -49,11 +50,19 @@ const visibleBlocks = computed(() => {
       y2: block.bbox.y2 + offsetY,
     };
     const style = rectangleStyle(view, [rect.x1, rect.y1, rect.x2, rect.y2], 4);
+    const originStyle = rectangleStyle(
+      view,
+      [block.bbox.x1, block.bbox.y1, block.bbox.x2, block.bbox.y2],
+      4,
+    );
     const topPx = Number.parseFloat(style.top);
+    const scaledFontSize = Math.max(8, draft.fontSize * scaleFactor);
     return {
       block,
       draft,
       style,
+      originStyle,
+      scaledFontSize,
       tagBelow: Number.isFinite(topPx) && topPx < 22,
       moved: offsetX !== 0 || offsetY !== 0,
       dragging: drag.value?.block.key === block.key && drag.value?.moved === true,
@@ -62,6 +71,23 @@ const visibleBlocks = computed(() => {
     };
   });
 });
+
+const movedOrigins = computed(() =>
+  visibleBlocks.value.filter((item) => item.moved && !item.draft.removed),
+);
+
+watch(
+  () => editing.locateRequest.value,
+  async (request) => {
+    if (!request) return;
+    if (!props.blocks.some((block) => block.key === request.key)) return;
+    await nextTick();
+    const element = container.value?.querySelector<HTMLElement>(
+      `[data-edit-key="${CSS.escape(request.key)}"]`,
+    );
+    element?.scrollIntoView({ block: "center", inline: "nearest" });
+  },
+);
 
 function bounds() {
   // 编辑层自身与页面等尺寸（inset: 0），直接取自身包围盒，避免依赖外部传入的画布节点。
@@ -83,6 +109,7 @@ function handlePointerDown(event: PointerEvent, block: TextBlock) {
   if (!point) return;
   const draft = editing.draftOf(block);
   editing.select(block.key);
+  editing.beginDrag();
   drag.value = {
     block,
     startPdf: { x: point.x, y: point.y },
@@ -103,16 +130,23 @@ function stopListening() {
   window.removeEventListener("pointercancel", handlePointerUp);
 }
 
-onBeforeUnmount(stopListening);
+onBeforeUnmount(() => {
+  stopListening();
+  editing.endDrag();
+});
 
 function handlePointerMove(event: PointerEvent) {
   const state = drag.value;
   if (!state || state.pointerId !== event.pointerId) return;
   const point = pointOf(event, true);
   if (!point) return;
-  const dx = point.x - state.startPdf.x;
-  const dy = point.y - state.startPdf.y;
+  let dx = point.x - state.startPdf.x;
+  let dy = point.y - state.startPdf.y;
   if (!state.moved && Math.abs(dx) < 1.2 && Math.abs(dy) < 1.2) return;
+  if (event.shiftKey) {
+    if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+    else dx = 0;
+  }
   state.moved = true;
   editing.moveTo(state.block, state.originDx + dx, state.originDy + dy);
 }
@@ -121,6 +155,7 @@ function handlePointerUp(event: PointerEvent) {
   const state = drag.value;
   if (!state || state.pointerId !== event.pointerId) return;
   stopListening();
+  editing.endDrag();
   if (state.moved) {
     justDragged = true;
     window.setTimeout(() => {
@@ -162,18 +197,7 @@ function handleContainerKeydown(event: KeyboardEvent) {
   if (event.key === "Enter" && editingKey.value) {
     event.preventDefault();
     commitEditing();
-    return;
   }
-  if (event.key !== "Delete" && event.key !== "Backspace") return;
-  const key = editing.selectedKey.value;
-  if (!key || editingKey.value) return;
-  const target = event.target as HTMLElement | null;
-  if (target?.closest("input, textarea, [contenteditable]")) return;
-  const block = editing.blockOf(key);
-  if (!block) return;
-  event.preventDefault();
-  event.stopPropagation();
-  editing.removeBlock(block);
 }
 </script>
 
@@ -182,14 +206,24 @@ function handleContainerKeydown(event: KeyboardEvent) {
     v-if="editing.enabled.value && pageReady && !renderError && !overlay.picking.value"
     ref="container"
     class="text-edit-layer"
+    :class="{ 'show-all-boxes': editing.showAllBoxes.value }"
     tabindex="-1"
     role="group"
     aria-label="页面文本编辑"
     @keydown="handleContainerKeydown"
   >
     <div
+      v-for="item in movedOrigins"
+      :key="`origin:${item.block.key}`"
+      class="text-edit-origin-mask"
+      :style="item.originStyle"
+      aria-hidden="true"
+    />
+
+    <div
       v-for="item in visibleBlocks"
       :key="item.block.key"
+      :data-edit-key="item.block.key"
       class="text-edit-block"
       :class="{
         selected: item.selected,
@@ -207,27 +241,33 @@ function handleContainerKeydown(event: KeyboardEvent) {
       @dblclick.stop="startEditing(item.block)"
       @keydown.enter.prevent.stop="startEditing(item.block)"
     >
-      <input
+      <div
         v-if="editingKey === item.block.key"
-        v-model="editValue"
-        class="text-edit-input"
-        type="text"
-        :maxlength="MAX_TEXT_EDIT_LENGTH"
-        spellcheck="false"
-        :style="{ fontSize: `${Math.max(10, item.block.fontSize)}px` }"
+        class="text-edit-input-wrap"
+        :style="{ fontSize: `${item.scaledFontSize}px` }"
         @pointerdown.stop
         @dblclick.stop
-        @keydown.stop
-        @keydown.enter.prevent.stop="commitEditing"
-        @keydown.esc.prevent.stop="cancelEditing"
-        @blur="commitEditing"
-      />
+      >
+        <span class="text-edit-input-sizer" aria-hidden="true">{{ editValue || " " }}</span>
+        <input
+          v-model="editValue"
+          class="text-edit-input"
+          type="text"
+          :maxlength="MAX_TEXT_EDIT_LENGTH"
+          spellcheck="false"
+          @keydown.stop
+          @keydown.enter.prevent.stop="commitEditing"
+          @keydown.esc.prevent.stop="cancelEditing"
+          @blur="commitEditing"
+        />
+      </div>
       <span v-else-if="item.draft.removed" class="text-edit-tag" :class="{ below: item.tagBelow }"
         >将删除</span
       >
       <span
         v-else-if="item.draft.text !== item.block.text || item.moved"
         class="text-edit-preview"
+        :style="{ fontSize: `${item.scaledFontSize}px` }"
         >{{ item.draft.text }}</span
       >
     </div>
@@ -244,16 +284,26 @@ function handleContainerKeydown(event: KeyboardEvent) {
   user-select: none;
   -webkit-user-select: none;
 }
+.text-edit-origin-mask {
+  position: absolute;
+  border: 1px dashed color-mix(in oklab, var(--foreground) 26%, transparent);
+  border-radius: 2px;
+  background: rgb(255 255 255 / 88%);
+  pointer-events: none;
+}
 .text-edit-block {
   position: absolute;
-  /* 编辑态默认给出弱提示框，让用户知道哪些文本可点。 */
-  border: 1px dashed color-mix(in oklab, var(--primary) 30%, transparent);
-  background: color-mix(in oklab, var(--primary) 5%, transparent);
+  border: 1px dashed transparent;
+  background: transparent;
   border-radius: 2px;
   cursor: pointer;
   transition:
     background-color 120ms ease-out,
     border-color 120ms ease-out;
+}
+.text-edit-layer.show-all-boxes .text-edit-block {
+  border-color: color-mix(in oklab, var(--primary) 30%, transparent);
+  background: color-mix(in oklab, var(--primary) 5%, transparent);
 }
 .text-edit-block:hover {
   border-color: color-mix(in oklab, var(--primary) 70%, transparent);
@@ -271,28 +321,45 @@ function handleContainerKeydown(event: KeyboardEvent) {
 .text-edit-block.dragging {
   cursor: grabbing;
 }
+.text-edit-block.removed {
+  border-color: var(--color-red-600, #dc2626);
+  border-style: solid;
+  background: rgb(255 255 255 / 80%);
+  text-decoration: line-through;
+}
 .text-edit-block.error {
   border-color: var(--color-red-600, #dc2626);
   border-style: solid;
   background: color-mix(in oklab, var(--color-red-500, #ef4444) 16%, transparent);
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-red-500, #ef4444) 28%, transparent);
 }
-.text-edit-block.removed {
-  border-color: var(--color-red-600, #dc2626);
-  border-style: solid;
-  background: color-mix(in oklab, var(--color-red-500, #ef4444) 12%, transparent);
-  text-decoration: line-through;
+.text-edit-input-wrap {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  z-index: 2;
+  display: inline-grid;
+  min-width: calc(100% + 4px);
+  max-width: min(44rem, 90vw);
+  line-height: 1.2;
+}
+.text-edit-input-sizer {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  white-space: pre;
+  padding: 1px 6px;
 }
 .text-edit-input {
-  position: absolute;
-  inset: -2px auto auto -2px;
-  width: max(100%, 8rem);
-  padding: 0 4px;
+  grid-area: 1 / 1;
+  width: 100%;
+  min-width: 0;
+  padding: 1px 6px;
   border: 1px solid var(--primary);
   border-radius: 2px;
-  background: var(--background);
-  color: var(--foreground);
-  line-height: 1.25;
+  background: #ffffff;
+  color: #111827;
+  font: inherit;
+  line-height: inherit;
   box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
   outline: none;
 }
@@ -301,14 +368,12 @@ function handleContainerKeydown(event: KeyboardEvent) {
   inset: 0;
   display: flex;
   align-items: center;
-  padding: 0 4px;
-  overflow: hidden;
+  padding: 0 2px;
+  overflow: visible;
   white-space: pre;
-  font-size: 0.75rem;
-  line-height: 1.2;
-  color: var(--color-amber-700, #b45309);
-  background: var(--background);
-  text-overflow: ellipsis;
+  line-height: 1.1;
+  color: #111827;
+  background: rgb(255 255 255 / 92%);
   pointer-events: none;
 }
 .text-edit-tag {

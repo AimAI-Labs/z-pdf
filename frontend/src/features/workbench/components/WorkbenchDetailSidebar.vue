@@ -192,7 +192,7 @@ const emit = defineEmits<{
   "layers-reset-ocg": [];
   "layers-retry-ocg": [];
   // 文本编辑
-  "text-edit-apply": [];
+  "text-edit-apply": [downloadAfter: boolean];
   "text-edit-clear": [];
   "close-text-edit": [];
   // 诊断与审计
@@ -213,6 +213,10 @@ const layersTabTitle = computed(() => {
   const ocgPart = count > 0 ? ` · ${count} 个 OCG 图层` : "";
   return `${layers.historyTruncated ? "仅显示最近" : "共"} ${layers.revisionCount} 个修订层 · 总计 ${formatBytes(layers.totalBytes)}${ocgPart}`;
 });
+
+const currentPageRotation = computed(
+  () => props.documentSnapshot.inspected?.pages?.[props.page - 1]?.rotation ?? 0,
+);
 
 function focusField(index: number): void {
   fieldEditor.value?.focusField(index);
@@ -265,11 +269,12 @@ defineExpose({ focusField });
             :editing="textEditing"
             :page="page"
             :page-count="documentSnapshot.inspected.pageCount"
+            :page-rotation="currentPageRotation"
             :busy="busy"
             :inspecting="inspecting"
             :write-enabled="health?.features.writeEnabled === true"
             :has-signature="documentSnapshot.inspected.hasSignature === true"
-            @apply="emit('text-edit-apply')"
+            @apply="emit('text-edit-apply', $event)"
             @clear="emit('text-edit-clear')"
             @goto-page="emit('update:page', $event)"
           />

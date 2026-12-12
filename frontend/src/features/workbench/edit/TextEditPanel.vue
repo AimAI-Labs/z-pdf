@@ -1,15 +1,27 @@
 <script setup lang="ts">
-import { Eraser, FileDown, MousePointerClick, Move } from "@lucide/vue";
-import { computed } from "vue";
+import {
+  Check,
+  Download,
+  Eraser,
+  MousePointerClick,
+  Move,
+  Redo2,
+  RotateCcw,
+  Trash2,
+  Undo2,
+} from "@lucide/vue";
+import { computed, onBeforeUnmount, onMounted } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import type { TextEditing } from "./useTextEditing";
+import { MAX_TEXT_EDIT_LENGTH, type TextEditing } from "./useTextEditing";
 
 const props = defineProps<{
   editing: TextEditing;
   page: number;
   pageCount: number;
+  pageRotation?: number;
   busy: boolean;
   inspecting: boolean;
   writeEnabled: boolean;
@@ -17,12 +29,13 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  apply: [];
+  apply: [downloadAfter: boolean];
   clear: [];
   "goto-page": [page: number];
 }>();
 
 const currentBlocks = computed(() => props.editing.blocks.get(props.page - 1)?.length ?? 0);
+const selectedDraft = computed(() => props.editing.selectedDraft.value);
 
 const changes = computed(() =>
   [...props.editing.drafts.values()].map((draft) => ({
@@ -39,7 +52,7 @@ const changes = computed(() =>
 
 const submitBlockedReason = computed(() => {
   if (props.hasSignature) return "已签名的 PDF 无法改写文本（签名会失效）。";
-  if (!props.writeEnabled) return "当前部署未开启写入能力，无法导出编辑后的 PDF。";
+  if (!props.writeEnabled) return "当前部署未开启写入能力，无法应用编辑后的 PDF。";
   return "";
 });
 
@@ -52,14 +65,110 @@ const pageEmptyNotice = computed(() => {
 function revert(key: string) {
   props.editing.restoreByKey(key);
 }
+
+function focusChange(key: string, targetPage: number) {
+  emit("goto-page", targetPage);
+  props.editing.focusBlock(key);
+}
+
+function handleSelectedTextInput(event: Event) {
+  const draft = selectedDraft.value;
+  if (!draft) return;
+  const target = event.target as HTMLTextAreaElement;
+  props.editing.updateTextByKey(draft.blockKey, target.value);
+}
+
+function handleOffsetInput(axis: "dx" | "dy", event: Event) {
+  const draft = selectedDraft.value;
+  if (!draft) return;
+  const value = Number.parseFloat((event.target as HTMLInputElement).value);
+  if (!Number.isFinite(value)) return;
+  props.editing.moveToByKey(
+    draft.blockKey,
+    axis === "dx" ? value : draft.dx,
+    axis === "dy" ? value : draft.dy,
+  );
+}
+
+function mapScreenDeltaToPdf(sx: number, sy: number, rotation: number): [number, number] {
+  const normalized = ((rotation % 360) + 360) % 360;
+  if (normalized === 90) return [-sy, sx];
+  if (normalized === 180) return [-sx, -sy];
+  if (normalized === 270) return [sy, -sx];
+  return [sx, sy];
+}
+
+function handleWindowKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.defaultPrevented || props.busy || props.inspecting) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("input, textarea, select, [contenteditable]")) return;
+  if (
+    typeof document !== "undefined" &&
+    document.querySelector('[role="alertdialog"], [role="dialog"]')
+  ) {
+    return;
+  }
+
+  const mod = event.metaKey || event.ctrlKey;
+  if (mod && !event.altKey) {
+    const key = event.key.toLowerCase();
+    if (key === "z") {
+      event.preventDefault();
+      if (event.shiftKey) props.editing.redo();
+      else props.editing.undo();
+      return;
+    }
+    if (key === "y" && !event.shiftKey) {
+      event.preventDefault();
+      props.editing.redo();
+      return;
+    }
+  }
+  if (mod) return;
+
+  const draft = selectedDraft.value;
+  if (!draft) return;
+
+  if (event.key === "Escape") {
+    props.editing.select(null);
+    return;
+  }
+
+  if (event.key === "Delete" || event.key === "Backspace") {
+    event.preventDefault();
+    props.editing.removeByKey(draft.blockKey);
+    return;
+  }
+
+  const step = event.shiftKey ? 5 : event.altKey ? 0.2 : 1;
+  let sx = 0;
+  let sy = 0;
+  if (event.key === "ArrowLeft") sx = -step;
+  else if (event.key === "ArrowRight") sx = step;
+  else if (event.key === "ArrowUp") sy = step;
+  else if (event.key === "ArrowDown") sy = -step;
+  else return;
+
+  event.preventDefault();
+  const [dx, dy] = mapScreenDeltaToPdf(sx, sy, props.pageRotation ?? 0);
+  props.editing.moveByByKey(draft.blockKey, dx, dy);
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", handleWindowKeydown);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleWindowKeydown);
+});
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col gap-3.5">
+  <div class="flex h-full min-h-0 flex-col gap-3">
     <InfoNotice
       tone="info"
       title="页面文本编辑"
-      description="双击页面文字改字，拖动改变位置，选中后按 Delete 删除。应用后生成新 PDF。增量历史或矩形覆盖下可能保留原文，请勿用于敏感信息脱敏。"
+      description="双击页面文字改字，拖动移位（按住 Shift 锁轴），选中后可用方向键微调或 Delete 删除。增量历史或覆盖模式下可能保留原文，请勿用于敏感信息脱敏。"
     />
 
     <div class="flex flex-wrap items-center gap-2">
@@ -70,29 +179,77 @@ function revert(key: string) {
       <StatusBadge v-if="pageCount > 1" tone="neutral">共 {{ pageCount }} 页</StatusBadge>
     </div>
 
-    <div
-      class="flex shrink-0 flex-wrap items-center gap-2 border-y border-foreground/[0.06] py-2.5"
-    >
-      <Button
-        type="button"
-        variant="default"
-        size="sm"
-        :disabled="busy || inspecting || !editing.dirty.value || Boolean(submitBlockedReason)"
-        @click="emit('apply')"
-      >
-        <FileDown class="size-3.5" />
-        {{ busy ? "正在生成…" : "应用并导出新 PDF" }}
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        :disabled="busy || !editing.dirty.value"
-        @click="emit('clear')"
-      >
-        <Eraser class="size-3.5" />
-        清除改动
-      </Button>
+    <div class="flex shrink-0 flex-col gap-2 border-y border-foreground/[0.06] py-2.5">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Button
+          type="button"
+          variant="default"
+          size="sm"
+          :disabled="busy || inspecting || !editing.dirty.value || Boolean(submitBlockedReason)"
+          @click="emit('apply', false)"
+        >
+          <Check class="size-3.5" />
+          {{ busy ? "正在应用…" : "应用改动" }}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="busy || inspecting || !editing.dirty.value || Boolean(submitBlockedReason)"
+          @click="emit('apply', true)"
+        >
+          <Download class="size-3.5" />
+          应用并下载
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          :disabled="busy || !editing.dirty.value"
+          @click="emit('clear')"
+        >
+          <Eraser class="size-3.5" />
+          清除
+        </Button>
+      </div>
+
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            class="size-7 rounded-sm"
+            :disabled="busy || inspecting || !editing.canUndo.value"
+            title="撤销 (Ctrl+Z)"
+            aria-label="撤销"
+            @click="editing.undo()"
+          >
+            <Undo2 class="size-3.5" />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            class="size-7 rounded-sm"
+            :disabled="busy || inspecting || !editing.canRedo.value"
+            title="重做 (Ctrl+Shift+Z)"
+            aria-label="重做"
+            @click="editing.redo()"
+          >
+            <Redo2 class="size-3.5" />
+          </Button>
+        </div>
+
+        <label class="flex cursor-pointer items-center gap-2 text-[11px] text-muted-foreground">
+          <span>显示全部文本框</span>
+          <Switch
+            :model-value="editing.showAllBoxes.value"
+            aria-label="显示全部文本框"
+            @update:model-value="editing.showAllBoxes.value = $event"
+          />
+        </label>
+      </div>
     </div>
 
     <p v-if="submitBlockedReason" class="text-[12px] leading-relaxed text-muted-foreground">
@@ -101,10 +258,9 @@ function revert(key: string) {
     <p v-else-if="pageEmptyNotice" class="text-[12px] leading-relaxed text-muted-foreground">
       {{ pageEmptyNotice }}
     </p>
-
-    <div v-else class="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+    <div v-else class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
       <MousePointerClick class="size-3.5 shrink-0" />
-      <span>双击改字 · 拖动移位 · Delete 删除</span>
+      <span>双击改字 · 拖动移位 · 方向键微调 · Delete 删除</span>
     </div>
 
     <p
@@ -115,27 +271,112 @@ function revert(key: string) {
       {{ editing.lastWarning.value }}
     </p>
 
+    <div
+      v-if="selectedDraft"
+      class="shrink-0 rounded-md border border-primary/30 bg-primary/[0.04] p-2.5"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-medium text-foreground">
+          选中第 {{ selectedDraft.pageIndex + 1 }} 页文本
+          <span v-if="selectedDraft.removed" class="ml-1 text-red-600">（已标记删除）</span>
+        </span>
+        <div class="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            :disabled="busy || inspecting || selectedDraft.removed"
+            title="删除该段文本"
+            @click="editing.removeByKey(selectedDraft.blockKey)"
+          >
+            <Trash2 class="size-3" />
+            删除
+          </Button>
+          <Button
+            v-if="
+              selectedDraft.removed ||
+              selectedDraft.text !== selectedDraft.original ||
+              selectedDraft.dx !== 0 ||
+              selectedDraft.dy !== 0
+            "
+            type="button"
+            variant="ghost"
+            size="xs"
+            :disabled="busy || inspecting"
+            @click="revert(selectedDraft.blockKey)"
+          >
+            <RotateCcw class="size-3" />
+            还原
+          </Button>
+        </div>
+      </div>
+
+      <textarea
+        :value="selectedDraft.removed ? '' : selectedDraft.text"
+        rows="2"
+        :maxlength="MAX_TEXT_EDIT_LENGTH"
+        :disabled="busy || inspecting"
+        placeholder="输入替换内容（清空即删除此段）"
+        class="mt-2 w-full resize-none rounded border border-foreground/15 bg-background px-2 py-1.5 text-[12px] leading-snug text-foreground outline-none focus:border-primary"
+        @input="handleSelectedTextInput"
+      />
+
+      <div class="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
+        <label class="flex items-center gap-1">
+          <span>ΔX</span>
+          <input
+            type="number"
+            step="0.5"
+            :value="Math.round(selectedDraft.dx * 10) / 10"
+            :disabled="busy || inspecting || selectedDraft.removed"
+            class="w-16 rounded border border-foreground/15 bg-background px-1.5 py-0.5 text-[11px] text-foreground outline-none focus:border-primary"
+            @input="handleOffsetInput('dx', $event)"
+          />
+        </label>
+        <label class="flex items-center gap-1">
+          <span>ΔY</span>
+          <input
+            type="number"
+            step="0.5"
+            :value="Math.round(selectedDraft.dy * 10) / 10"
+            :disabled="busy || inspecting || selectedDraft.removed"
+            class="w-16 rounded border border-foreground/15 bg-background px-1.5 py-0.5 text-[11px] text-foreground outline-none focus:border-primary"
+            @input="handleOffsetInput('dy', $event)"
+          />
+        </label>
+        <span class="text-[10px]">pt</span>
+        <Button
+          v-if="selectedDraft.dx !== 0 || selectedDraft.dy !== 0"
+          type="button"
+          variant="ghost"
+          size="xs"
+          class="ml-auto h-5 px-1.5 text-[10px]"
+          :disabled="busy || inspecting"
+          @click="editing.moveToByKey(selectedDraft.blockKey, 0, 0)"
+        >
+          归位
+        </Button>
+      </div>
+    </div>
+
     <ol v-if="changes.length" class="flex min-h-0 flex-1 flex-col gap-2 overflow-auto pr-1 pb-1">
       <li
         v-for="change in changes"
         :key="change.key"
-        class="rounded-md border px-3 py-2"
+        class="cursor-pointer rounded-md border px-3 py-2 transition-colors"
         :class="
           editing.errorKey.value === change.key
             ? 'border-red-500/70 bg-red-500/[0.06]'
-            : 'border-foreground/[0.08] bg-background/60'
+            : editing.selectedKey.value === change.key
+              ? 'border-primary/60 bg-primary/[0.06]'
+              : 'border-foreground/[0.08] bg-background/60 hover:border-foreground/20'
         "
+        @click="focusChange(change.key, change.page)"
       >
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-              <button
-                type="button"
-                class="underline-offset-2 hover:underline"
-                @click="emit('goto-page', change.page)"
-              >
-                第 {{ change.page }} 页
-              </button>
+              <span>第 {{ change.page }} 页</span>
               <span v-if="change.removed" class="text-red-600">已删除</span>
               <span v-else-if="change.moved" class="flex items-center gap-1 text-amber-700">
                 <Move class="size-3" />
@@ -161,7 +402,7 @@ function revert(key: string) {
             variant="ghost"
             size="sm"
             :disabled="busy || inspecting"
-            @click="revert(change.key)"
+            @click.stop="revert(change.key)"
             >撤销</Button
           >
         </div>

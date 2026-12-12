@@ -18,6 +18,7 @@ import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
 import { useWorkbenchActions } from "./composables/useWorkbenchActions";
 import { toast } from "@/components/ui/toast";
+import { triggerPdfDownload } from "@/lib/download";
 import { useFileDrop } from "@/lib/fileDrop";
 import {
   api,
@@ -46,7 +47,7 @@ import { usePdfDiagnostics } from "./composables/usePdfDiagnostics";
 import { useResizableSidebar } from "./composables/useResizableSidebar";
 import { useStreamSync } from "./composables/useStreamSync";
 import { useTextEditing } from "./edit/useTextEditing";
-import { useWorkbenchSnapshot } from "./composables/useWorkbenchSnapshot";
+import { useWorkbenchSnapshot, type ResetEditingOptions } from "./composables/useWorkbenchSnapshot";
 import { useXfaWorkspace } from "./composables/useXfaWorkspace";
 import { isSealRect } from "./stream/sealRects";
 
@@ -152,7 +153,7 @@ function toggleTextEdit() {
   setTextEditOpen(!textEditOpen.value);
 }
 
-let resetEditingStateImpl: () => void = () => undefined;
+let resetEditingStateImpl: (options?: ResetEditingOptions) => void = () => undefined;
 let askDiscardImpl: (
   title: string,
   description: string,
@@ -190,7 +191,7 @@ const {
   layersPanelActive: computed(() => tab.value === "layers" && !base64Open.value),
   cacheEnabled: computed(() => health.value?.features.cacheEnabled !== false),
   lifetimeSignal: lifetime.signal,
-  onResetEditingState: () => resetEditingStateImpl(),
+  onResetEditingState: (options) => resetEditingStateImpl(options),
   onCloseBase64: () => setBase64Open(false),
   askDiscard: (title, description, accept) => askDiscardImpl(title, description, accept),
 });
@@ -302,16 +303,18 @@ function guardWrite(proceed: () => void) {
   );
 }
 
-resetEditingStateImpl = () => {
+resetEditingStateImpl = (options?: ResetEditingOptions) => {
   draft.value.clear();
   fieldErrors.value.clear();
   signaturePlacement.value = undefined;
   active.value = null;
-  textEditOpen.value = false;
+  if (!options?.preserveTextEdit) {
+    textEditOpen.value = false;
+  }
   transformDialogOpen.value = false;
   cropDialogOpen.value = false;
   mergeDialogOpen.value = false;
-  textEditing.reset();
+  textEditing.reset(false);
   streamSync.resetStreamState();
   diagnostics.resetDiagnosticsState();
   xfaWorkspace.resetXfaState();
@@ -527,7 +530,7 @@ async function applyEdits() {
   );
 }
 
-async function applyTextEdits() {
+async function applyTextEdits(downloadAfter = false) {
   const snapshot = writeSnapshot.value;
   if (!snapshot?.inspected || !textEditing.dirty.value) return;
   const entries = textEditing.payloadEntries();
@@ -544,11 +547,15 @@ async function applyTextEdits() {
         snapshot.cacheKey,
       ),
     (result, updated) => {
+      if (downloadAfter) {
+        triggerPdfDownload(result.bytes, result.filename);
+      }
       const notes = [`已改写 ${result.erased} 段原文`];
       if (result.covered > 0) notes.push(`${result.covered} 段回退为矩形覆盖`);
       if (result.fontFallback) notes.push("部分文字使用了替代字体");
       const hitSuffix = result.cacheHit || updated.cacheHit ? "（已读取服务端缓存）" : "";
-      toast.success(`${notes.join(" · ")}，新 PDF 已生成，可直接下载${hitSuffix}。`);
+      const actionSuffix = downloadAfter ? "新 PDF 已下载" : "新 PDF 已载入预览，可继续微调";
+      toast.success(`${notes.join(" · ")}，${actionSuffix}${hitSuffix}。`);
     },
     (failure) => {
       if (
@@ -564,6 +571,7 @@ async function applyTextEdits() {
         }
       }
     },
+    { preserveTextEdit: !downloadAfter },
   );
 }
 
@@ -988,8 +996,8 @@ onBeforeUnmount(() => {
             displayedSnapshot?.inspected && streamSync.loadRawStream(displayedSnapshot)
           "
           @stream-raw-retry="streamSync.retryRawStream"
-          @text-edit-apply="applyTextEdits"
-          @text-edit-clear="textEditing.reset"
+          @text-edit-apply="applyTextEdits($event)"
+          @text-edit-clear="textEditing.reset(true)"
           @close-text-edit="setTextEditOpen(false)"
           @stream-select="streamSync.handleSelectStreamEvent"
           @stream-hover="streamSync.handleHoverStreamEvent"
