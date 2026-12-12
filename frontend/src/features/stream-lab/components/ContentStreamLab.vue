@@ -11,7 +11,6 @@ import {
   SkipForward,
 } from "@lucide/vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { CONTENT_STREAM_PRESETS } from "../data/presets";
@@ -141,7 +140,7 @@ function buildClipWrapperProps(clipIds: string[]) {
 function categoryBadgeText(cat: string): string {
   switch (cat) {
     case "graphics-state":
-      return "状态栈/矩阵";
+      return "状态栈 / 矩阵";
     case "color":
       return "色彩";
     case "path-build":
@@ -166,37 +165,41 @@ const yGridLines = [60, 120, 180, 240];
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-5 sm:gap-6">
     <!-- 顶部预设切换 + 步进播放器 -->
     <section
-      class="flex flex-col gap-3 rounded-lg border border-foreground/[0.08] bg-card px-4 py-3"
+      class="flex flex-col gap-3.5 rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="内置内容流案例">
-          <Button
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <!-- Apple configurator-option-chip 胶囊 -->
+        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="内置内容流案例">
+          <button
             v-for="preset in CONTENT_STREAM_PRESETS"
             :key="preset.id"
             type="button"
-            size="sm"
-            :variant="selectedPresetId === preset.id ? 'default' : 'outline'"
+            class="rounded-full border px-3.5 py-1.5 text-[13px] transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
+            :class="
+              selectedPresetId === preset.id
+                ? 'border-primary bg-primary/[0.06] font-semibold text-primary ring-1 ring-primary'
+                : 'border-foreground/[0.12] bg-card text-foreground hover:border-foreground/25'
+            "
             :aria-pressed="selectedPresetId === preset.id"
             @click="selectPreset(preset.id)"
           >
             {{ preset.name }}
-          </Button>
-          <Button
+          </button>
+          <button
             type="button"
-            size="sm"
-            variant="ghost"
+            class="inline-flex items-center gap-1 px-2 py-1 text-[13px] text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             title="还原当前案例源码"
             @click="resetCurrentPreset"
           >
-            <RotateCcw class="size-3.5" />
+            <RotateCcw class="size-3.5" aria-hidden="true" />
             恢复默认
-          </Button>
+          </button>
         </div>
 
-        <!-- 播放控制器 -->
+        <!-- 播放控制器（唯一实心蓝主按钮） -->
         <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="指令单步调试控制">
           <Button
             type="button"
@@ -261,73 +264,85 @@ const yGridLines = [60, 120, 180, 240];
             <SkipForward class="size-3.5" />
             全部执行
           </Button>
-          <span class="ml-1 text-[12px] font-semibold tabular-nums text-foreground">
+          <span class="ml-1.5 text-[12px] font-semibold tabular-nums text-foreground">
             {{ stepCursor }} / {{ totalSteps }}
           </span>
         </div>
       </div>
 
       <div
-        class="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground"
+        class="flex flex-wrap items-baseline justify-between gap-2 border-t border-foreground/[0.06] pt-3 text-[13px] text-muted-foreground"
       >
-        <span v-if="customSnippetBanner" class="font-medium text-primary">
+        <span v-if="customSnippetBanner" class="font-semibold text-primary">
           {{ customSnippetBanner }}
         </span>
         <span v-else-if="activePreset">
           {{ activePreset.tagline }}
         </span>
-        <div v-if="activePreset" class="flex flex-wrap gap-1.5">
-          <StatusBadge v-for="tag in activePreset.highlights" :key="tag">{{ tag }}</StatusBadge>
-        </div>
+        <span v-if="activePreset" class="text-[12px] text-apple-ink-48">
+          {{ activePreset.highlights.join(" · ") }}
+        </span>
       </div>
     </section>
 
     <!-- 三栏主调试区 -->
     <div
-      class="grid gap-4 lg:grid-cols-[minmax(300px,360px)_minmax(340px,1fr)_minmax(250px,295px)]"
+      class="grid gap-5 lg:grid-cols-[minmax(300px,350px)_minmax(360px,1fr)_minmax(260px,300px)]"
     >
       <!-- 左栏：指令列表 / 源码编辑器 -->
       <section
-        class="flex min-h-[460px] flex-col overflow-hidden rounded-lg border border-foreground/[0.08] bg-card"
+        class="flex min-h-[480px] flex-col overflow-hidden rounded-lg border border-foreground/[0.08] bg-card"
       >
         <div
-          class="flex items-center justify-between gap-2 border-b border-foreground/[0.08] px-3 py-2"
+          class="flex items-center justify-between gap-2 border-b border-foreground/[0.06] px-4 py-3"
         >
-          <div class="inline-flex items-center gap-1" role="group" aria-label="指令面板模式">
-            <Button
+          <div
+            class="inline-flex items-center rounded-full bg-muted p-0.5"
+            role="group"
+            aria-label="指令面板模式"
+          >
+            <button
               type="button"
-              size="xs"
-              :variant="leftMode === 'step' ? 'default' : 'outline'"
+              class="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-ring"
+              :class="
+                leftMode === 'step'
+                  ? 'bg-card font-semibold text-foreground ring-1 ring-foreground/[0.06]'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
               @click="leftMode = 'step'"
             >
-              <ListOrdered class="size-3.5" />
+              <ListOrdered class="size-3.5" aria-hidden="true" />
               单步指令 ({{ totalSteps }})
-            </Button>
-            <Button
+            </button>
+            <button
               type="button"
-              size="xs"
-              :variant="leftMode === 'edit' ? 'default' : 'outline'"
+              class="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-ring"
+              :class="
+                leftMode === 'edit'
+                  ? 'bg-card font-semibold text-foreground ring-1 ring-foreground/[0.06]'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
               @click="leftMode = 'edit'"
             >
-              <Code2 class="size-3.5" />
+              <Code2 class="size-3.5" aria-hidden="true" />
               编辑源码
-            </Button>
+            </button>
           </div>
-          <span class="text-[11px] text-muted-foreground">后缀语法（参数在前）</span>
+          <span class="text-[11px] text-muted-foreground">后缀语法</span>
         </div>
 
-        <div v-if="leftMode === 'step'" class="max-h-[540px] flex-1 overflow-y-auto p-2">
+        <div v-if="leftMode === 'step'" class="max-h-[560px] flex-1 overflow-y-auto p-2.5">
           <ol class="space-y-1">
             <li v-for="ins in currentEvaluation.instructions" :key="ins.index">
               <button
                 type="button"
-                class="flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring"
+                class="flex w-full items-start gap-2.5 rounded-sm border-l-2 px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring"
                 :class="[
                   ins.index === stepCursor - 1
-                    ? 'border border-primary/40 bg-primary/12 text-foreground'
+                    ? 'border-l-primary bg-primary/[0.08] text-foreground'
                     : ins.index < stepCursor
-                      ? 'bg-muted/45 text-foreground hover:bg-muted'
-                      : 'text-muted-foreground opacity-55 hover:bg-muted/50 hover:opacity-85',
+                      ? 'border-l-transparent bg-background/60 text-foreground hover:bg-muted/70'
+                      : 'border-l-transparent text-muted-foreground opacity-55 hover:bg-muted/40 hover:opacity-85',
                 ]"
                 @click="
                   stopPlayback();
@@ -340,7 +355,7 @@ const yGridLines = [60, 120, 180, 240];
                 <div class="min-w-0 flex-1" :style="{ paddingLeft: `${ins.depthBefore * 10}px` }">
                   <div class="flex flex-wrap items-center gap-1.5 font-mono text-[12px]">
                     <span class="break-all">{{ ins.operands.map((o) => o.raw).join(" ") }}</span>
-                    <span class="rounded-xs bg-primary/15 px-1 font-semibold text-primary">
+                    <span class="rounded-xs bg-primary/12 px-1.5 font-semibold text-primary">
                       {{ ins.operator }}
                     </span>
                   </div>
@@ -353,15 +368,15 @@ const yGridLines = [60, 120, 180, 240];
           </ol>
         </div>
 
-        <div v-else class="flex flex-1 flex-col gap-2 p-3">
-          <label for="stream-lab-editor" class="text-[12px] font-medium text-foreground">
-            直接修改下方指令并切回“单步指令”或观察右侧画布实时更新：
+        <div v-else class="flex flex-1 flex-col gap-3 p-4">
+          <label for="stream-lab-editor" class="text-[12px] text-muted-foreground">
+            直接修改下方指令并观察右侧白纸实时渲染：
           </label>
           <textarea
             id="stream-lab-editor"
             v-model="codeText"
             spellcheck="false"
-            class="min-h-[380px] w-full flex-1 resize-y rounded-md border border-input bg-secondary/50 p-3 font-mono text-[12px] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            class="min-h-[380px] w-full flex-1 resize-y rounded-md bg-[#1d1d1f] p-3.5 font-mono text-[12px] leading-relaxed text-[#f5f5f7] focus-visible:outline-2 focus-visible:outline-ring dark:bg-[#141416] dark:ring-1 dark:ring-white/[0.08]"
             @input="
               stopPlayback();
               stepCursor = evaluateContentStream(codeText).instructions.length;
@@ -380,12 +395,12 @@ const yGridLines = [60, 120, 180, 240];
         </div>
       </section>
 
-      <!-- 中栏：SVG PDF 纸面画布 -->
+      <!-- 中栏：SVG PDF 纸面展台 -->
       <section
-        class="flex flex-col justify-between gap-3 rounded-lg border border-foreground/[0.08] bg-card p-4"
+        class="flex flex-col justify-between gap-4 rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-3 text-[12px]">
+          <div class="flex flex-wrap items-center gap-4 text-[12px]">
             <label class="inline-flex cursor-pointer items-center gap-1.5">
               <Switch v-model="showGrid" aria-label="显示 pt 坐标网格" />
               <span>网格</span>
@@ -396,21 +411,23 @@ const yGridLines = [60, 120, 180, 240];
             </label>
             <label class="inline-flex cursor-pointer items-center gap-1.5">
               <Switch v-model="showPendingPath" aria-label="显示构建中但尚未落墨的路径" />
-              <span>待绘制路径预览</span>
+              <span>待绘制路径</span>
             </label>
           </div>
           <span class="text-[12px] tabular-nums text-muted-foreground">
-            画布 360 × 260 pt
+            360 × 260 pt
             <template v-if="hoverCoords">
-              · 光标 ({{ hoverCoords.x }}, {{ hoverCoords.y }}) pt
+              · 光标 ({{ hoverCoords.x }}, {{ hoverCoords.y }})
             </template>
           </span>
         </div>
 
-        <!-- 模拟白纸 PDF 页（亮暗主题下始终维持纯白纸面与单一投影） -->
-        <div class="flex flex-1 items-center justify-center rounded-md bg-muted/65 p-4 sm:p-6">
+        <!-- 模拟白纸画廊展台（Product Pedestal） -->
+        <div
+          class="flex flex-1 items-center justify-center rounded-md bg-background p-5 sm:p-8 dark:bg-[#141416]"
+        >
           <div
-            class="apple-product-shadow w-full max-w-[540px] overflow-hidden rounded-[2px] bg-white"
+            class="apple-product-shadow w-full max-w-[560px] overflow-hidden rounded-[2px] bg-white"
           >
             <svg
               role="img"
@@ -530,32 +547,36 @@ const yGridLines = [60, 120, 180, 240];
           </div>
         </div>
 
-        <p class="text-[11px] leading-relaxed text-muted-foreground">
-          提示：在 PDF 中
-          <code class="font-mono">m / l / re / c</code> 只负责在内存中“勾勒路径轮廓”，只有遇到
-          <code class="font-mono">S / f / f* / B</code>
-          时才会真正落墨成图；勾选“待绘制路径预览”可直观看到未落墨的蓝色虚线路径。
+        <p class="text-[12px] leading-relaxed text-muted-foreground">
+          在 PDF 中
+          <code class="font-mono text-foreground">m / l / re / c</code> 只在内存中构建路径轮廓，遇到
+          <code class="font-mono text-foreground">S / f / f* / B</code> 才落墨成图。
         </p>
       </section>
 
-      <!-- 右栏：实时图形状态监视器 -->
-      <aside class="flex flex-col gap-3 rounded-lg border border-foreground/[0.08] bg-card p-4">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-[14px] font-semibold text-foreground">图形状态监视器</h2>
-          <StatusBadge v-if="activeInstruction">
-            {{ categoryBadgeText(activeInstruction.category) }}
-          </StatusBadge>
-        </div>
-
-        <div
-          aria-live="polite"
-          class="rounded-md border border-primary/20 bg-primary/[0.06] px-3 py-2 text-[12px] leading-relaxed text-foreground"
-        >
-          {{ currentEvaluation.lastNote }}
+      <!-- 右栏：统一卡片内部发丝分隔，消除套娃 -->
+      <aside
+        class="flex flex-col divide-y divide-foreground/[0.06] rounded-lg border border-foreground/[0.08] bg-card p-5"
+      >
+        <div class="space-y-2.5 pb-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-display text-[15px] font-semibold tracking-[-0.015em] text-foreground">
+              图形状态监视器
+            </h2>
+            <span v-if="activeInstruction" class="text-[11px] font-semibold text-primary">
+              {{ categoryBadgeText(activeInstruction.category) }}
+            </span>
+          </div>
+          <p
+            aria-live="polite"
+            class="border-l-2 border-l-primary pl-3 text-[12px] leading-relaxed text-apple-ink-80"
+          >
+            {{ currentEvaluation.lastNote }}
+          </p>
         </div>
 
         <!-- 栈深度指示 -->
-        <div class="space-y-1.5 rounded-md border border-foreground/[0.08] bg-background/60 p-2.5">
+        <div class="space-y-2 py-4">
           <div class="flex items-center justify-between text-[12px]">
             <span class="font-semibold text-foreground">图形状态栈（q / Q）</span>
             <span class="tabular-nums text-muted-foreground">
@@ -564,18 +585,18 @@ const yGridLines = [60, 120, 180, 240];
           </div>
           <div
             v-if="currentEvaluation.stateStack.length === 0"
-            class="text-[11px] text-muted-foreground"
+            class="text-[12px] text-muted-foreground"
           >
-            栈空（当前处于根图形状态）
+            栈空（处于根图形状态）
           </div>
-          <div v-else class="flex flex-col-reverse gap-1">
+          <div v-else class="flex flex-col-reverse gap-1.5">
             <div
               v-for="(saved, idx) in currentEvaluation.stateStack"
               :key="idx"
-              class="flex items-center justify-between rounded-xs border border-foreground/[0.08] bg-card px-2 py-1 text-[11px]"
+              class="flex items-center justify-between rounded-sm bg-background/70 px-2.5 py-1.5 text-[11px]"
             >
-              <span class="font-medium">压栈层 #{{ idx + 1 }}</span>
-              <span class="font-mono text-muted-foreground">
+              <span class="font-semibold text-foreground">压栈层 #{{ idx + 1 }}</span>
+              <span class="font-mono tabular-nums text-muted-foreground">
                 线宽 {{ fmtNum(saved.lineWidth) }} · 裁剪 {{ saved.clipPaths.length }}
               </span>
             </div>
@@ -583,29 +604,35 @@ const yGridLines = [60, 120, 180, 240];
         </div>
 
         <!-- CTM 3x3 -->
-        <div class="space-y-1.5 rounded-md border border-foreground/[0.08] bg-background/60 p-2.5">
+        <div class="space-y-2 py-4">
           <div class="text-[12px] font-semibold text-foreground">当前变换矩阵 CTM</div>
           <div class="grid grid-cols-3 gap-1 text-center font-mono text-[11px] tabular-nums">
-            <div class="rounded-xs bg-card py-1">{{ fmtNum(currentEvaluation.state.ctm[0]) }}</div>
-            <div class="rounded-xs bg-card py-1">{{ fmtNum(currentEvaluation.state.ctm[1]) }}</div>
-            <div class="rounded-xs bg-muted/60 py-1 text-muted-foreground">0</div>
-            <div class="rounded-xs bg-card py-1">{{ fmtNum(currentEvaluation.state.ctm[2]) }}</div>
-            <div class="rounded-xs bg-card py-1">{{ fmtNum(currentEvaluation.state.ctm[3]) }}</div>
-            <div class="rounded-xs bg-muted/60 py-1 text-muted-foreground">0</div>
-            <div class="rounded-xs bg-card py-1 font-semibold text-primary">
+            <div class="rounded-xs bg-background/80 py-1">
+              {{ fmtNum(currentEvaluation.state.ctm[0]) }}
+            </div>
+            <div class="rounded-xs bg-background/80 py-1">
+              {{ fmtNum(currentEvaluation.state.ctm[1]) }}
+            </div>
+            <div class="rounded-xs bg-muted/50 py-1 text-muted-foreground">0</div>
+            <div class="rounded-xs bg-background/80 py-1">
+              {{ fmtNum(currentEvaluation.state.ctm[2]) }}
+            </div>
+            <div class="rounded-xs bg-background/80 py-1">
+              {{ fmtNum(currentEvaluation.state.ctm[3]) }}
+            </div>
+            <div class="rounded-xs bg-muted/50 py-1 text-muted-foreground">0</div>
+            <div class="rounded-xs bg-background/80 py-1 font-semibold text-primary">
               {{ fmtNum(currentEvaluation.state.ctm[4]) }}
             </div>
-            <div class="rounded-xs bg-card py-1 font-semibold text-primary">
+            <div class="rounded-xs bg-background/80 py-1 font-semibold text-primary">
               {{ fmtNum(currentEvaluation.state.ctm[5]) }}
             </div>
-            <div class="rounded-xs bg-muted/60 py-1 text-muted-foreground">1</div>
+            <div class="rounded-xs bg-muted/50 py-1 text-muted-foreground">1</div>
           </div>
         </div>
 
         <!-- 色彩与画笔属性 -->
-        <dl
-          class="space-y-2 rounded-md border border-foreground/[0.08] bg-background/60 p-2.5 text-[12px]"
-        >
+        <dl class="space-y-2.5 pt-4 text-[12px]">
           <div class="flex items-center justify-between gap-2">
             <dt class="text-muted-foreground">填充色</dt>
             <dd class="flex items-center gap-1.5 font-mono text-[11px]">

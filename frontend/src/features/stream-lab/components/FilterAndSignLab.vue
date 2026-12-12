@@ -10,7 +10,6 @@ import {
   Trash2,
 } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
-import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import {
   type ByteRangeDemoMode,
@@ -108,46 +107,63 @@ function bytePercent(part: number, total: number): string {
 </script>
 
 <template>
-  <div class="flex flex-col gap-5">
+  <div class="flex flex-col gap-6">
     <!-- 实验一：/Filter 过滤与编码管线 -->
     <section
-      class="flex flex-col gap-4 rounded-lg border border-foreground/[0.08] bg-card p-4 sm:p-5"
+      class="flex flex-col gap-5 rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-[16px] font-semibold text-foreground">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="space-y-1">
+          <h2 class="font-display text-[20px] font-semibold tracking-[-0.018em] text-foreground">
             实验一：流过滤与编码管线（<code class="font-mono text-primary">/Filter</code> &amp;
             <code class="font-mono text-primary">/Length</code>）
           </h2>
-          <p class="mt-0.5 text-[12px] text-muted-foreground">
+          <p class="text-[14px] leading-[1.47] text-muted-foreground">
             PDF 内容流在磁盘上并非总是明文：写入时按选定顺序编码，PDF 解析器读取时再按
-            <code class="font-mono">/Filter</code> 数组<strong>逆序解码</strong>。
+            <code class="font-mono text-foreground">/Filter</code> 数组<strong
+              class="font-semibold text-foreground"
+              >逆序解码</strong
+            >。
           </p>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <Button
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
             type="button"
-            size="xs"
-            variant="outline"
+            class="rounded-full border px-3 py-1 text-[12px] transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
+            :class="
+              plainText === SAMPLE_PLAIN_STREAM
+                ? 'border-primary bg-primary/[0.06] font-semibold text-primary ring-1 ring-primary'
+                : 'border-foreground/[0.12] bg-card text-foreground hover:border-foreground/25'
+            "
             @click="plainText = SAMPLE_PLAIN_STREAM"
           >
             标准绘图流样本
-          </Button>
-          <Button type="button" size="xs" variant="outline" @click="plainText = REPEATING_STREAM">
-            高重复度线条样本（观察高压缩率）
-          </Button>
+          </button>
+          <button
+            type="button"
+            class="rounded-full border px-3 py-1 text-[12px] transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
+            :class="
+              plainText === REPEATING_STREAM
+                ? 'border-primary bg-primary/[0.06] font-semibold text-primary ring-1 ring-primary'
+                : 'border-foreground/[0.12] bg-card text-foreground hover:border-foreground/25'
+            "
+            @click="plainText = REPEATING_STREAM"
+          >
+            高重复线条样本（看高压缩率）
+          </button>
         </div>
       </div>
 
-      <div class="grid gap-4 lg:grid-cols-[minmax(300px,1fr)_minmax(340px,1.2fr)]">
+      <div class="grid gap-5 lg:grid-cols-[minmax(300px,1fr)_minmax(340px,1.2fr)]">
         <!-- 左：输入流与过滤器队列 -->
-        <div class="flex flex-col gap-3">
+        <div class="flex flex-col gap-4">
           <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-[12px]">
+            <div class="flex items-center justify-between text-[13px]">
               <label for="filter-plain-input" class="font-semibold text-foreground">
                 1. 原始未压缩 Content Stream 明文
               </label>
-              <span v-if="pipelineResult" class="tabular-nums text-muted-foreground">
+              <span v-if="pipelineResult" class="text-[12px] tabular-nums text-muted-foreground">
                 原始 {{ pipelineResult.rawBytes }} B
               </span>
             </div>
@@ -156,35 +172,35 @@ function bytePercent(part: number, total: number): string {
               v-model="plainText"
               spellcheck="false"
               rows="7"
-              class="w-full resize-y rounded-md border border-input bg-secondary/50 p-3 font-mono text-[12px] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              class="w-full resize-y rounded-md border border-input bg-background/70 p-3.5 font-mono text-[12px] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             />
           </div>
 
-          <div class="space-y-2 rounded-md border border-foreground/[0.08] bg-background/60 p-3">
+          <div class="space-y-2.5 border-t border-foreground/[0.06] pt-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-[12px] font-semibold text-foreground"
-                >2. 编码管线阶段（从上到下依次编码）</span
-              >
-              <span class="text-[11px] text-muted-foreground"> 可串联多个过滤器 </span>
+              <span class="text-[13px] font-semibold text-foreground">
+                2. 编码管线阶段（从上到下依次编码）
+              </span>
+              <span class="text-[11px] text-muted-foreground">支持多级串联</span>
             </div>
 
             <div
               v-if="activeFilters.length === 0"
-              class="rounded-sm border border-dashed border-input px-3 py-3 text-center text-[12px] text-muted-foreground"
+              class="rounded-md border border-dashed border-input px-3 py-3 text-center text-[12px] text-muted-foreground"
             >
               当前未使用过滤器（以原始明文写入 stream）。可从下方点击添加。
             </div>
 
-            <ol v-else class="space-y-1.5">
+            <ol v-else class="divide-y divide-foreground/[0.06] rounded-md bg-background/60 px-3">
               <li
                 v-for="(fName, idx) in activeFilters"
                 :key="fName"
-                class="flex items-center justify-between gap-2 rounded-sm border border-foreground/[0.08] bg-card px-2.5 py-1.5 text-[12px]"
+                class="flex items-center justify-between gap-2 py-2 text-[12px]"
               >
                 <div class="min-w-0">
-                  <span class="mr-1.5 font-mono text-[11px] text-muted-foreground"
-                    >#{{ idx + 1 }}</span
-                  >
+                  <span class="mr-2 font-mono text-[11px] tabular-nums text-muted-foreground">
+                    #{{ idx + 1 }}
+                  </span>
                   <span class="font-mono font-semibold text-primary">/{{ fName }}</span>
                 </div>
                 <div class="flex shrink-0 items-center gap-1">
@@ -192,7 +208,7 @@ function bytePercent(part: number, total: number): string {
                     type="button"
                     size="icon"
                     variant="ghost"
-                    class="size-6"
+                    class="size-7"
                     :disabled="idx === 0"
                     aria-label="上移过滤器"
                     @click="moveFilter(idx, -1)"
@@ -203,7 +219,7 @@ function bytePercent(part: number, total: number): string {
                     type="button"
                     size="icon"
                     variant="ghost"
-                    class="size-6"
+                    class="size-7"
                     :disabled="idx === activeFilters.length - 1"
                     aria-label="下移过滤器"
                     @click="moveFilter(idx, 1)"
@@ -214,7 +230,7 @@ function bytePercent(part: number, total: number): string {
                     type="button"
                     size="icon"
                     variant="ghost"
-                    class="size-6 text-destructive"
+                    class="size-7 text-destructive"
                     aria-label="移除过滤器"
                     @click="removeFilter(idx)"
                   >
@@ -225,35 +241,42 @@ function bytePercent(part: number, total: number): string {
             </ol>
 
             <div v-if="availableToAdd.length > 0" class="flex flex-wrap gap-1.5 pt-1">
-              <Button
+              <button
                 v-for="item in availableToAdd"
                 :key="item.id"
                 type="button"
-                size="xs"
-                variant="outline"
+                class="inline-flex items-center gap-1 rounded-full border border-foreground/[0.12] bg-card px-3 py-1 text-[12px] text-foreground transition-all duration-150 hover:border-primary/40 hover:text-primary active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring motion-reduce:active:scale-100"
                 @click="addFilter(item.id)"
               >
-                <Plus class="size-3" />
+                <Plus class="size-3" aria-hidden="true" />
                 {{ item.id }}
-              </Button>
+              </button>
             </div>
           </div>
         </div>
 
-        <!-- 右：逐级体积变化与最终生成的 PDF Stream 对象 -->
-        <div v-if="pipelineResult" class="flex flex-col gap-3">
-          <div
-            class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-foreground/[0.08] bg-background/60 px-3 py-2 text-[12px]"
-          >
+        <!-- 右：逐级体积变化与 Near-Black COS Stream 对象 -->
+        <div v-if="pipelineResult" class="flex flex-col gap-4">
+          <div class="flex flex-wrap items-baseline justify-between gap-2 text-[13px]">
             <span>
-              最终流长度：<strong class="font-mono tabular-nums text-foreground"
-                >{{ pipelineResult.finalBytes }} B</strong
-              >
-              （原始 {{ pipelineResult.rawBytes }} B）
+              最终流长度：
+              <strong class="font-mono font-semibold tabular-nums text-foreground">
+                {{ pipelineResult.finalBytes }} B
+              </strong>
+              <span class="ml-1 text-[12px] text-muted-foreground">
+                （原始 {{ pipelineResult.rawBytes }} B）
+              </span>
             </span>
-            <StatusBadge :tone="pipelineResult.totalRatioPercent <= 100 ? 'ok' : 'warn'">
+            <span
+              class="text-[12px] font-semibold tabular-nums"
+              :class="
+                pipelineResult.totalRatioPercent <= 100
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-amber-700 dark:text-amber-300'
+              "
+            >
               体积占比 {{ pipelineResult.totalRatioPercent }}%
-            </StatusBadge>
+            </span>
           </div>
 
           <div
@@ -263,12 +286,15 @@ function bytePercent(part: number, total: number): string {
             {{ pipelineResult.unsupportedMessage }}
           </div>
 
-          <!-- 逐级阶段明细 -->
-          <div v-if="pipelineResult.stages.length > 0" class="space-y-2">
+          <!-- 逐级阶段流（去掉边框套娃） -->
+          <div
+            v-if="pipelineResult.stages.length > 0"
+            class="divide-y divide-foreground/[0.06] rounded-md bg-background/60 px-3.5"
+          >
             <div
               v-for="(stage, idx) in pipelineResult.stages"
               :key="stage.filter"
-              class="space-y-1.5 rounded-md border border-foreground/[0.08] bg-background/60 p-2.5 text-[12px]"
+              class="space-y-1.5 py-3 text-[12px]"
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="font-semibold text-foreground">
@@ -280,27 +306,27 @@ function bytePercent(part: number, total: number): string {
                   {{ stage.inputBytes }} B → {{ stage.outputBytes }} B ({{ stage.ratioPercent }}%)
                 </span>
               </div>
-              <p class="text-[11px] text-muted-foreground">{{ stage.note }}</p>
-              <div
-                class="rounded-xs bg-secondary/70 px-2 py-1 font-mono text-[11px] break-all text-foreground/85"
-              >
+              <p class="text-[12px] text-muted-foreground">{{ stage.note }}</p>
+              <div class="font-mono text-[11px] break-all text-apple-ink-80">
                 HEX: {{ stage.hexPreview }}
               </div>
             </div>
           </div>
 
-          <!-- 最终 PDF 对象语法输出 -->
-          <div class="space-y-1.5 rounded-md border border-foreground/[0.08] bg-secondary/50 p-3">
+          <!-- 最终 PDF 对象语法输出（Near-Black Code Tile） -->
+          <div
+            class="space-y-2 rounded-lg bg-[#1d1d1f] p-4 text-[#f5f5f7] dark:bg-[#141416] dark:ring-1 dark:ring-white/[0.08]"
+          >
             <div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-              <span class="font-semibold text-foreground">最终写入 PDF 的 COS Stream 对象</span>
+              <span class="font-semibold text-white">最终写入 PDF 的 COS Stream 对象</span>
               <span
                 v-if="pipelineResult.decodeOrderFilters.length > 1"
-                class="text-[11px] text-primary"
+                class="text-[11px] text-[#2997ff]"
               >
-                注意：/Filter 数组是解码顺序（编码顺序的逆序）！
+                注意：/Filter 数组是解码顺序（编码顺序的逆序）
               </span>
             </div>
-            <pre class="overflow-x-auto font-mono text-[12px] leading-relaxed text-foreground">{{
+            <pre class="overflow-x-auto font-mono text-[12px] leading-relaxed text-[#d2d2d7]">{{
               pipelineResult.pdfStreamSnippet
             }}</pre>
           </div>
@@ -310,55 +336,72 @@ function bytePercent(part: number, total: number): string {
 
     <!-- 实验二：数字签章 /ByteRange 挖洞与篡改验证 -->
     <section
-      class="flex flex-col gap-4 rounded-lg border border-foreground/[0.08] bg-card p-4 sm:p-5"
+      class="flex flex-col gap-5 rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
     >
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 class="text-[16px] font-semibold text-foreground">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="space-y-1">
+          <h2 class="font-display text-[20px] font-semibold tracking-[-0.018em] text-foreground">
             实验二：数字签章
             <code class="font-mono text-primary">/ByteRange</code> 挖洞哈希与篡改检出
           </h2>
-          <p class="mt-0.5 text-[12px] text-muted-foreground">
+          <p class="text-[14px] leading-[1.47] text-muted-foreground">
             签名字典本身的
-            <code class="font-mono">/Contents &lt;...&gt;</code>
+            <code class="font-mono text-foreground">/Contents &lt;...&gt;</code>
             必须被排除在哈希计算外，否则“自己算自己的哈希”永远无法自洽。
           </p>
         </div>
+
+        <!-- 3 场景 Apple Segmented Control -->
         <div
-          class="flex flex-wrap items-center gap-1.5"
+          class="inline-flex flex-wrap items-center rounded-full bg-muted p-1"
           role="group"
           aria-label="ByteRange 验签演练场景"
         >
-          <Button
+          <button
             type="button"
-            size="sm"
-            :variant="signMode === 'valid' ? 'default' : 'outline'"
+            class="rounded-full px-3 py-1 text-[12px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-ring"
+            :class="
+              signMode === 'valid'
+                ? 'bg-card font-semibold text-foreground ring-1 ring-foreground/[0.06]'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            :aria-pressed="signMode === 'valid'"
             @click="switchSignMode('valid')"
           >
-            1. 正常已签章文档
-          </Button>
-          <Button
+            1. 正常已签章
+          </button>
+          <button
             type="button"
-            size="sm"
-            :variant="signMode === 'tampered' ? 'default' : 'outline'"
+            class="rounded-full px-3 py-1 text-[12px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-ring"
+            :class="
+              signMode === 'tampered'
+                ? 'bg-card font-semibold text-foreground ring-1 ring-foreground/[0.06]'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            :aria-pressed="signMode === 'tampered'"
             @click="switchSignMode('tampered')"
           >
             2. 篡改 Range 1 正文
-          </Button>
-          <Button
+          </button>
+          <button
             type="button"
-            size="sm"
-            :variant="signMode === 'incremental' ? 'default' : 'outline'"
+            class="rounded-full px-3 py-1 text-[12px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-ring"
+            :class="
+              signMode === 'incremental'
+                ? 'bg-card font-semibold text-foreground ring-1 ring-foreground/[0.06]'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            :aria-pressed="signMode === 'incremental'"
             @click="switchSignMode('incremental')"
           >
             3. 末尾合法增量更新
-          </Button>
+          </button>
         </div>
       </div>
 
       <template v-if="byteRangeResult">
-        <!-- 4 段字节带直观图 -->
-        <div class="space-y-2 rounded-md border border-foreground/[0.08] bg-background/60 p-3">
+        <!-- 4 段字节带（体现挖洞镂空与增量延伸） -->
+        <div class="space-y-2.5 rounded-md bg-background/60 p-4">
           <div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <span class="font-mono font-semibold text-primary">
               /ByteRange [{{ byteRangeResult.byteRange.join(" ") }}]
@@ -369,70 +412,82 @@ function bytePercent(part: number, total: number): string {
           </div>
 
           <div
-            class="flex min-h-11 w-full overflow-hidden rounded-md border border-foreground/[0.08] text-[11px] font-medium"
+            class="flex min-h-12 w-full gap-1 overflow-hidden rounded-md p-0.5 text-[11px] font-semibold"
           >
             <div
-              class="flex flex-col items-center justify-center bg-emerald-600/85 px-2 py-1 text-white"
+              class="flex flex-col items-center justify-center rounded-l-[5px] px-2 py-1 transition-colors"
+              :class="
+                byteRangeResult.hashMatched
+                  ? 'bg-[#1d1d1f] text-white dark:bg-[#e5e5ea] dark:text-[#1d1d1f]'
+                  : 'bg-destructive text-destructive-foreground'
+              "
               :style="{
                 width: bytePercent(byteRangeResult.range1Bytes, byteRangeResult.totalBytes),
               }"
             >
               <span class="truncate">Range 1 (已哈希)</span>
-              <span class="tabular-nums opacity-90">{{ byteRangeResult.range1Bytes }} B</span>
+              <span class="tabular-nums font-normal opacity-80"
+                >{{ byteRangeResult.range1Bytes }} B</span
+              >
             </div>
             <div
-              class="flex flex-col items-center justify-center bg-amber-500/85 px-2 py-1 text-white"
+              class="sig-hole-stripe flex flex-col items-center justify-center border border-dashed border-foreground/30 px-2 py-1 text-foreground"
               :style="{
                 width: bytePercent(byteRangeResult.sigHoleBytes, byteRangeResult.totalBytes),
               }"
             >
               <span class="truncate">签名洞 /Contents</span>
-              <span class="tabular-nums opacity-90"
+              <span class="tabular-nums font-normal text-muted-foreground"
                 >{{ byteRangeResult.sigHoleBytes }} B (跳过)</span
               >
             </div>
             <div
-              class="flex flex-col items-center justify-center bg-emerald-600/85 px-2 py-1 text-white"
+              class="flex flex-col items-center justify-center bg-[#1d1d1f] px-2 py-1 text-white dark:bg-[#e5e5ea] dark:text-[#1d1d1f]"
+              :class="byteRangeResult.appendedBytes > 0 ? '' : 'rounded-r-[5px]'"
               :style="{
                 width: bytePercent(byteRangeResult.range2Bytes, byteRangeResult.totalBytes),
               }"
             >
               <span class="truncate">Range 2 (已哈希)</span>
-              <span class="tabular-nums opacity-90">{{ byteRangeResult.range2Bytes }} B</span>
+              <span class="tabular-nums font-normal opacity-80"
+                >{{ byteRangeResult.range2Bytes }} B</span
+              >
             </div>
             <div
               v-if="byteRangeResult.appendedBytes > 0"
-              class="flex flex-col items-center justify-center bg-sky-600/85 px-2 py-1 text-white"
+              class="flex flex-col items-center justify-center rounded-r-[5px] border-t-2 border-t-primary bg-primary/[0.12] px-2 py-1 text-primary dark:bg-primary/[0.2] dark:text-[#409cff]"
               :style="{
                 width: bytePercent(byteRangeResult.appendedBytes, byteRangeResult.totalBytes),
               }"
             >
               <span class="truncate">Rev 2 增量</span>
-              <span class="tabular-nums opacity-90">{{ byteRangeResult.appendedBytes }} B</span>
+              <span class="tabular-nums font-normal opacity-85"
+                >{{ byteRangeResult.appendedBytes }} B</span
+              >
             </div>
           </div>
         </div>
 
-        <div class="grid gap-4 lg:grid-cols-2">
-          <!-- 可亲手修改的 Range 1 关键字段 + 字节拼接预览 -->
-          <div class="space-y-3 rounded-md border border-foreground/[0.08] bg-background/60 p-3">
-            <div class="space-y-1">
+        <div class="grid gap-5 lg:grid-cols-2">
+          <!-- 左：可修改文本 + Near-Black 字节示意图 -->
+          <div class="flex flex-col gap-3">
+            <div class="space-y-1.5">
               <label
                 for="signed-clause-input"
                 class="block text-[12px] font-semibold text-foreground"
               >
-                试着手动修改 Range 1 中的核心条款字符串（实时重算 SHA-256）：
+                手动修改 Range 1 核心条款（实时重算 SHA-256）：
               </label>
               <div class="flex gap-2">
                 <input
                   id="signed-clause-input"
                   v-model="signedClause"
                   type="text"
-                  class="h-8 flex-1 rounded-sm border border-input bg-card px-2.5 font-mono text-[12px] text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                  class="h-9 flex-1 rounded-sm border border-input bg-card px-3 font-mono text-[12px] text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                 />
                 <Button
                   type="button"
-                  size="xs"
+                  size="sm"
                   variant="outline"
                   @click="signedClause = DEFAULT_SIGNED_CLAUSE"
                 >
@@ -441,22 +496,22 @@ function bytePercent(part: number, total: number): string {
               </div>
             </div>
 
-            <div class="space-y-1 text-[11px]">
-              <div class="font-medium text-muted-foreground">当前文件片段示意图：</div>
+            <div
+              class="flex-1 space-y-1.5 rounded-lg bg-[#1d1d1f] p-4 text-[#f5f5f7] dark:bg-[#141416] dark:ring-1 dark:ring-white/[0.08]"
+            >
+              <div class="text-[11px] text-[#cccccc]">当前文件字节拼接示意图</div>
               <pre
-                class="max-h-44 overflow-auto rounded-sm bg-secondary/70 p-2.5 font-mono text-[11px] leading-relaxed text-foreground"
-              ><span class="text-emerald-700 dark:text-emerald-300">{{ byteRangeResult.range1Text }}</span><span class="bg-amber-500/20 text-amber-900 dark:text-amber-200">{{ byteRangeResult.sigHoleText }}</span><span class="text-emerald-700 dark:text-emerald-300">{{ byteRangeResult.range2Text }}</span><span v-if="byteRangeResult.appendedText" class="text-sky-700 dark:text-sky-300">{{ byteRangeResult.appendedText }}</span></pre>
+                class="max-h-48 overflow-auto font-mono text-[11px] leading-relaxed"
+              ><span class="text-[#d2d2d7]">{{ byteRangeResult.range1Text }}</span><span class="rounded-xs bg-white/15 px-1 text-[#ffd60a]">{{ byteRangeResult.sigHoleText }}</span><span class="text-[#d2d2d7]">{{ byteRangeResult.range2Text }}</span><span v-if="byteRangeResult.appendedText" class="text-[#2997ff]">{{ byteRangeResult.appendedText }}</span></pre>
             </div>
           </div>
 
-          <!-- 实时 SHA-256 哈希与结构复检结论 -->
-          <div
-            class="flex flex-col justify-between gap-3 rounded-md border border-foreground/[0.08] bg-background/60 p-3"
-          >
-            <div class="space-y-2.5">
+          <!-- 右：SHA-256 哈希对比与结论 -->
+          <div class="flex flex-col justify-between gap-4 rounded-md bg-background/60 p-4 sm:p-5">
+            <div class="space-y-3.5">
               <div
                 aria-live="polite"
-                class="flex items-start gap-2.5 rounded-md border px-3 py-2.5"
+                class="flex items-start gap-2.5 rounded-md border px-3.5 py-3"
                 :class="
                   !byteRangeResult.hashMatched
                     ? 'border-destructive/35 bg-destructive/10 text-destructive'
@@ -477,16 +532,16 @@ function bytePercent(part: number, total: number): string {
                 </div>
               </div>
 
-              <div class="space-y-2 font-mono text-[11px]">
-                <div class="rounded-sm border border-foreground/[0.08] bg-card p-2">
-                  <div class="mb-0.5 font-sans text-[11px] text-muted-foreground">
+              <div class="divide-y divide-foreground/[0.06] font-mono text-[11px]">
+                <div class="py-2.5">
+                  <div class="mb-1 font-sans text-[11px] text-muted-foreground">
                     签名时封存在 CMS 里的基准 SHA-256
                   </div>
                   <div class="break-all text-foreground">{{ byteRangeResult.expectedHash }}</div>
                 </div>
-                <div class="rounded-sm border border-foreground/[0.08] bg-card p-2">
+                <div class="py-2.5">
                   <div
-                    class="mb-0.5 flex items-center justify-between font-sans text-[11px] text-muted-foreground"
+                    class="mb-1 flex items-center justify-between font-sans text-[11px] text-muted-foreground"
                   >
                     <span>验签时重算 SHA-256 (Range 1 + Range 2)</span>
                     <span
@@ -515,15 +570,25 @@ function bytePercent(part: number, total: number): string {
               </div>
             </div>
 
-            <div class="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
-              <StatusBadge :tone="byteRangeResult.hashMatched ? 'ok' : 'warn'">
-                字节哈希：{{ byteRangeResult.hashMatched ? "MATCHED" : "MISMATCH" }}
-              </StatusBadge>
-              <StatusBadge :tone="byteRangeResult.coversWholeFile ? 'ok' : 'warn'">
-                全文件覆盖：{{
-                  byteRangeResult.coversWholeFile ? "是 (至 EOF)" : "否 (存在追加修订)"
-                }}
-              </StatusBadge>
+            <div
+              class="flex flex-wrap items-center gap-4 border-t border-foreground/[0.06] pt-3 text-[12px] text-muted-foreground"
+            >
+              <span>
+                字节哈希：<strong
+                  class="font-semibold"
+                  :class="
+                    byteRangeResult.hashMatched
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : 'text-destructive'
+                  "
+                  >{{ byteRangeResult.hashMatched ? "MATCHED" : "MISMATCH" }}</strong
+                >
+              </span>
+              <span>
+                全文件覆盖：<strong class="font-semibold text-foreground">{{
+                  byteRangeResult.coversWholeFile ? "是（至 EOF）" : "否（存在追加修订）"
+                }}</strong>
+              </span>
             </div>
           </div>
         </div>
@@ -531,3 +596,15 @@ function bytePercent(part: number, total: number): string {
     </section>
   </div>
 </template>
+
+<style scoped>
+.sig-hole-stripe {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgb(128 128 135 / 8%) 0,
+    rgb(128 128 135 / 8%) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
+</style>

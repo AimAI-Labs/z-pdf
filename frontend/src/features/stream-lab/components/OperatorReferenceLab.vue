@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { Play, Search } from "@lucide/vue";
+import { ArrowRight, Search } from "@lucide/vue";
 import { computed, ref } from "vue";
-import StatusBadge from "@/components/ui/StatusBadge.vue";
-import { Button } from "@/components/ui/button";
 import { ALL_REFERENCE_ITEMS, type ReferenceCategory, type ReferenceItem } from "../data/presets";
 
 const emit = defineEmits<{
@@ -49,14 +47,14 @@ function handleTry(item: ReferenceItem) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
-    <!-- 搜索与分类筛选栏 -->
-    <section class="flex flex-col gap-3 rounded-lg border border-foreground/[0.08] bg-card p-4">
+  <div class="flex flex-col gap-5 sm:gap-6">
+    <!-- 无笨重外框的 Apple Store 搜索栏与筛选芯片 -->
+    <div class="flex flex-col gap-3.5">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="relative min-w-[240px] flex-1">
+        <div class="relative min-w-[260px] flex-1 max-w-2xl">
           <label for="reference-search-input" class="sr-only">搜索 PDF 操作符或字典键</label>
           <Search
-            class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            class="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
           />
           <input
@@ -64,67 +62,75 @@ function handleTry(item: ReferenceItem) {
             v-model="query"
             type="search"
             placeholder="搜索操作符（如 cm / TJ / W）或字典键（如 /ByteRange /Annots）或中文说明…"
-            class="h-9 w-full rounded-full border border-input bg-background pr-4 pl-9 text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            class="h-11 w-full rounded-full border border-foreground/[0.1] bg-card pr-5 pl-11 text-[15px] text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
           />
         </div>
-        <StatusBadge class="tabular-nums">共 {{ filteredItems.length }} 项</StatusBadge>
+        <span class="text-[13px] tabular-nums text-muted-foreground">
+          共 {{ filteredItems.length }} 项
+        </span>
       </div>
 
-      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="速查分类筛选">
-        <Button
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="速查分类筛选">
+        <button
           v-for="cat in categories"
           :key="cat.id"
           type="button"
-          size="xs"
-          :variant="activeCategory === cat.id ? 'default' : 'outline'"
+          class="rounded-full border px-3.5 py-1.5 text-[13px] transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
+          :class="
+            activeCategory === cat.id
+              ? 'border-primary bg-primary/[0.06] font-semibold text-primary ring-1 ring-primary'
+              : 'border-foreground/[0.12] bg-card text-foreground hover:border-foreground/25'
+          "
           :aria-pressed="activeCategory === cat.id"
           @click="activeCategory = cat.id"
         >
           {{ cat.label }}
-        </Button>
+        </button>
       </div>
-    </section>
+    </div>
 
-    <!-- 速查卡片网格 -->
+    <!-- 速查卡片网格（Apple Store Utility Grid） -->
     <div
       v-if="filteredItems.length === 0"
-      class="rounded-lg border border-dashed border-input bg-card px-4 py-10 text-center text-[13px] text-muted-foreground"
+      class="rounded-lg border border-dashed border-input bg-card px-4 py-12 text-center text-[14px] text-muted-foreground"
     >
       未找到匹配“{{ query }}”的操作符或字典键。
     </div>
 
-    <div v-else class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div v-else class="grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
       <article
         v-for="item in filteredItems"
         :key="item.id"
-        class="flex flex-col justify-between gap-3 rounded-lg border border-foreground/[0.08] bg-card p-4"
+        class="flex flex-col justify-between gap-4 rounded-lg border border-foreground/[0.08] bg-card p-5 transition-colors duration-150 hover:border-foreground/[0.18]"
       >
-        <div class="space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <code
-              class="rounded-xs bg-primary/12 px-2 py-0.5 font-mono text-[13px] font-semibold text-primary"
-            >
+        <div class="space-y-2.5">
+          <div class="flex items-baseline justify-between gap-2">
+            <code class="font-mono text-[16px] font-semibold text-foreground">
               {{ item.token }}
             </code>
-            <span class="text-[11px] text-muted-foreground">{{ item.categoryLabel }}</span>
+            <span class="text-[12px] text-muted-foreground">{{ item.categoryLabel }}</span>
           </div>
 
           <div
-            class="rounded-xs bg-secondary/70 px-2 py-1 font-mono text-[11px] text-foreground/85"
+            class="inline-block rounded-xs bg-primary/[0.06] px-2.5 py-1 font-mono text-[12px] text-primary"
           >
             {{ item.syntax }}
           </div>
 
-          <p class="text-[13px] leading-relaxed text-foreground/90">
+          <p class="text-[14px] leading-[1.47] text-apple-ink-80">
             {{ item.description }}
           </p>
         </div>
 
-        <div v-if="item.demoSnippet" class="pt-1">
-          <Button type="button" size="xs" variant="secondary-pill" @click="handleTry(item)">
-            <Play class="size-3" />
+        <div v-if="item.demoSnippet" class="border-t border-foreground/[0.06] pt-3">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 text-[13px] font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            @click="handleTry(item)"
+          >
             在沙盒中试一试
-          </Button>
+            <ArrowRight class="size-3.5" aria-hidden="true" />
+          </button>
         </div>
       </article>
     </div>

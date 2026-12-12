@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeftRight, RotateCcw } from "@lucide/vue";
 import { computed, ref } from "vue";
-import StatusBadge from "@/components/ui/StatusBadge.vue";
-import { Button } from "@/components/ui/button";
 import {
   applyMatrixToPoint,
   fmtNum,
@@ -16,6 +14,7 @@ import {
 } from "../engine/contentStreamInterpreter";
 
 type CombineOrder = "T_THEN_R" | "R_THEN_T";
+type PresetId = "reset" | "stamp" | "mirror-x" | "screen-y-flip" | "skew" | "";
 
 const tx = ref(120);
 const ty = ref(80);
@@ -24,6 +23,7 @@ const sx = ref(1);
 const sy = ref(1);
 const skewDeg = ref(0);
 const combineOrder = ref<CombineOrder>("T_THEN_R");
+const activePreset = ref<PresetId>("stamp");
 
 const hoveredMatrixCell = ref<number | null>(null);
 const cursorSvg = ref<{ x: number; y: number } | null>(null);
@@ -101,7 +101,8 @@ function handleSvgMove(event: PointerEvent) {
   };
 }
 
-function applyPreset(name: "reset" | "stamp" | "mirror-x" | "screen-y-flip" | "skew") {
+function applyPreset(name: Exclude<PresetId, "">) {
+  activePreset.value = name;
   if (name === "reset") {
     tx.value = 120;
     ty.value = 80;
@@ -146,6 +147,14 @@ function applyPreset(name: "reset" | "stamp" | "mirror-x" | "screen-y-flip" | "s
   }
 }
 
+const presets: ReadonlyArray<{ id: Exclude<PresetId, "">; label: string }> = [
+  { id: "reset", label: "标准归位" },
+  { id: "stamp", label: "18° 倾斜盖章" },
+  { id: "mirror-x", label: "水平镜像 (sx = -1)" },
+  { id: "screen-y-flip", label: "倒立镜像 (sy = -1)" },
+  { id: "skew", label: "斜切仿射" },
+];
+
 const matrixHints: readonly string[] = [
   "a：X 轴水平缩放 / cosθ",
   "b：X 轴垂直倾斜 / sinθ",
@@ -160,62 +169,82 @@ const matrixHints: readonly string[] = [
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
-    <!-- 顶部快捷场景与组合顺序开关 -->
+  <div class="flex flex-col gap-5 sm:gap-6">
+    <!-- 顶部快捷场景胶囊 + 矩阵顺序 Segmented Control -->
     <section
-      class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-foreground/[0.08] bg-card px-4 py-3"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
     >
-      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="CTM 矩阵预设场景">
-        <Button type="button" size="sm" variant="outline" @click="applyPreset('reset')">
-          <RotateCcw class="size-3.5" />
-          标准归位
-        </Button>
-        <Button type="button" size="sm" variant="outline" @click="applyPreset('stamp')">
-          18° 倾斜盖章
-        </Button>
-        <Button type="button" size="sm" variant="outline" @click="applyPreset('mirror-x')">
-          水平镜像 (sx = -1)
-        </Button>
-        <Button type="button" size="sm" variant="outline" @click="applyPreset('screen-y-flip')">
-          倒立镜像 (sy = -1)
-        </Button>
-        <Button type="button" size="sm" variant="outline" @click="applyPreset('skew')">
-          斜切仿射
-        </Button>
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="CTM 矩阵预设场景">
+        <button
+          v-for="preset in presets"
+          :key="preset.id"
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
+          :class="
+            activePreset === preset.id
+              ? 'border-primary bg-primary/[0.06] font-semibold text-primary ring-1 ring-primary'
+              : 'border-foreground/[0.12] bg-card text-foreground hover:border-foreground/25'
+          "
+          :aria-pressed="activePreset === preset.id"
+          @click="applyPreset(preset.id)"
+        >
+          <RotateCcw v-if="preset.id === 'reset'" class="size-3.5" aria-hidden="true" />
+          {{ preset.label }}
+        </button>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2.5">
         <span class="text-[12px] text-muted-foreground">矩阵相乘顺序</span>
-        <Button
-          type="button"
-          size="sm"
-          :variant="combineOrder === 'T_THEN_R' ? 'default' : 'outline'"
-          @click="combineOrder = 'T_THEN_R'"
+        <div
+          class="inline-flex items-center rounded-full bg-muted p-1"
+          role="group"
+          aria-label="矩阵组合顺序"
         >
-          先平移 → 再旋转 (原地旋转)
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          :variant="combineOrder === 'R_THEN_T' ? 'default' : 'outline'"
-          @click="combineOrder = 'R_THEN_T'"
-        >
-          <ArrowLeftRight class="size-3.5" />
-          先旋转 → 再平移 (公转绕原点)
-        </Button>
+          <button
+            type="button"
+            class="rounded-full px-3 py-1 text-[12px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-ring"
+            :class="
+              combineOrder === 'T_THEN_R'
+                ? 'bg-card font-semibold text-foreground ring-1 ring-foreground/[0.06]'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            :aria-pressed="combineOrder === 'T_THEN_R'"
+            @click="combineOrder = 'T_THEN_R'"
+          >
+            先平移 → 再旋转 (原地)
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-ring"
+            :class="
+              combineOrder === 'R_THEN_T'
+                ? 'bg-card font-semibold text-foreground ring-1 ring-foreground/[0.06]'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            :aria-pressed="combineOrder === 'R_THEN_T'"
+            @click="combineOrder = 'R_THEN_T'"
+          >
+            <ArrowLeftRight class="size-3" aria-hidden="true" />
+            先旋转 → 再平移 (公转)
+          </button>
+        </div>
       </div>
     </section>
 
-    <div class="grid gap-4 lg:grid-cols-[minmax(310px,370px)_1fr]">
+    <div class="grid gap-5 lg:grid-cols-[minmax(310px,375px)_1fr]">
       <!-- 左侧滑块控制与 3x3 矩阵解析 -->
-      <section class="flex flex-col gap-4 rounded-lg border border-foreground/[0.08] bg-card p-4">
-        <h2 class="text-[14px] font-semibold text-foreground">调整 CTM 变换参数</h2>
+      <section
+        class="flex flex-col gap-5 rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
+      >
+        <h2 class="font-display text-[17px] font-semibold tracking-[-0.018em] text-foreground">
+          调整 CTM 变换参数
+        </h2>
 
-        <div class="space-y-3 text-[12px]">
-          <div class="space-y-1">
+        <div class="space-y-4 text-[13px]">
+          <div class="space-y-1.5">
             <div class="flex justify-between">
-              <label for="ctm-tx" class="font-medium text-foreground">水平平移 tx (e)</label>
-              <span class="font-mono tabular-nums text-primary">{{ tx }} pt</span>
+              <label for="ctm-tx" class="text-foreground">水平平移 tx (e)</label>
+              <span class="font-mono font-semibold tabular-nums text-primary">{{ tx }} pt</span>
             </div>
             <input
               id="ctm-tx"
@@ -224,14 +253,15 @@ const matrixHints: readonly string[] = [
               min="-40"
               max="260"
               step="1"
-              class="w-full accent-primary"
+              class="apple-slider w-full"
+              @input="activePreset = ''"
             />
           </div>
 
-          <div class="space-y-1">
+          <div class="space-y-1.5">
             <div class="flex justify-between">
-              <label for="ctm-ty" class="font-medium text-foreground">垂直平移 ty (f)</label>
-              <span class="font-mono tabular-nums text-primary">{{ ty }} pt</span>
+              <label for="ctm-ty" class="text-foreground">垂直平移 ty (f)</label>
+              <span class="font-mono font-semibold tabular-nums text-primary">{{ ty }} pt</span>
             </div>
             <input
               id="ctm-ty"
@@ -240,14 +270,15 @@ const matrixHints: readonly string[] = [
               min="-40"
               max="220"
               step="1"
-              class="w-full accent-primary"
+              class="apple-slider w-full"
+              @input="activePreset = ''"
             />
           </div>
 
-          <div class="space-y-1">
+          <div class="space-y-1.5">
             <div class="flex justify-between">
-              <label for="ctm-angle" class="font-medium text-foreground">逆时针旋转角 θ</label>
-              <span class="font-mono tabular-nums text-primary">{{ angleDeg }}°</span>
+              <label for="ctm-angle" class="text-foreground">逆时针旋转角 θ</label>
+              <span class="font-mono font-semibold tabular-nums text-primary">{{ angleDeg }}°</span>
             </div>
             <input
               id="ctm-angle"
@@ -256,15 +287,18 @@ const matrixHints: readonly string[] = [
               min="-180"
               max="180"
               step="1"
-              class="w-full accent-primary"
+              class="apple-slider w-full"
+              @input="activePreset = ''"
             />
           </div>
 
-          <div class="grid grid-cols-2 gap-3">
-            <div class="space-y-1">
+          <div class="grid grid-cols-2 gap-4">
+            <div class="space-y-1.5">
               <div class="flex justify-between">
-                <label for="ctm-sx" class="font-medium text-foreground">水平缩放 sx</label>
-                <span class="font-mono tabular-nums text-primary">{{ sx.toFixed(2) }}</span>
+                <label for="ctm-sx" class="text-foreground">水平缩放 sx</label>
+                <span class="font-mono font-semibold tabular-nums text-primary">{{
+                  sx.toFixed(2)
+                }}</span>
               </div>
               <input
                 id="ctm-sx"
@@ -273,13 +307,16 @@ const matrixHints: readonly string[] = [
                 min="-1.5"
                 max="2"
                 step="0.05"
-                class="w-full accent-primary"
+                class="apple-slider w-full"
+                @input="activePreset = ''"
               />
             </div>
-            <div class="space-y-1">
+            <div class="space-y-1.5">
               <div class="flex justify-between">
-                <label for="ctm-sy" class="font-medium text-foreground">垂直缩放 sy</label>
-                <span class="font-mono tabular-nums text-primary">{{ sy.toFixed(2) }}</span>
+                <label for="ctm-sy" class="text-foreground">垂直缩放 sy</label>
+                <span class="font-mono font-semibold tabular-nums text-primary">{{
+                  sy.toFixed(2)
+                }}</span>
               </div>
               <input
                 id="ctm-sy"
@@ -288,15 +325,16 @@ const matrixHints: readonly string[] = [
                 min="-1.5"
                 max="2"
                 step="0.05"
-                class="w-full accent-primary"
+                class="apple-slider w-full"
+                @input="activePreset = ''"
               />
             </div>
           </div>
 
-          <div class="space-y-1">
+          <div class="space-y-1.5">
             <div class="flex justify-between">
-              <label for="ctm-skew" class="font-medium text-foreground">X 轴斜切角 skew</label>
-              <span class="font-mono tabular-nums text-primary">{{ skewDeg }}°</span>
+              <label for="ctm-skew" class="text-foreground">X 轴斜切角 skew</label>
+              <span class="font-mono font-semibold tabular-nums text-primary">{{ skewDeg }}°</span>
             </div>
             <input
               id="ctm-skew"
@@ -305,21 +343,24 @@ const matrixHints: readonly string[] = [
               min="-45"
               max="45"
               step="1"
-              class="w-full accent-primary"
+              class="apple-slider w-full"
+              @input="activePreset = ''"
             />
           </div>
         </div>
 
-        <!-- 实时生成的 cm 指令 -->
-        <div class="space-y-1.5 rounded-md border border-foreground/[0.08] bg-secondary/50 p-3">
-          <div class="text-[11px] font-semibold text-muted-foreground">等价 PDF 内容流指令</div>
-          <code class="block break-all font-mono text-[12px] font-semibold text-primary">
+        <!-- 实时生成的 cm 指令（Near-Black Code Tile） -->
+        <div
+          class="space-y-1.5 rounded-md bg-[#1d1d1f] p-3.5 text-[#f5f5f7] dark:bg-[#141416] dark:ring-1 dark:ring-white/[0.08]"
+        >
+          <div class="text-[11px] text-[#cccccc]">等价 PDF 内容流指令</div>
+          <code class="block break-all font-mono text-[12px] font-semibold text-[#2997ff]">
             {{ cmCommandText }}
           </code>
         </div>
 
         <!-- 3x3 矩阵交互读数 -->
-        <div class="space-y-2 rounded-md border border-foreground/[0.08] bg-background/60 p-3">
+        <div class="space-y-2 border-t border-foreground/[0.06] pt-4">
           <div class="flex items-center justify-between text-[12px]">
             <span class="font-semibold text-foreground">3×3 齐次仿射矩阵</span>
             <span class="text-[11px] text-muted-foreground">悬停格子看参数含义</span>
@@ -341,8 +382,8 @@ const matrixHints: readonly string[] = [
               class="cursor-default rounded-xs border px-2 py-1.5 transition-colors"
               :class="
                 hoveredMatrixCell === idx
-                  ? 'border-primary bg-primary/12 text-primary'
-                  : 'border-foreground/[0.08] bg-card text-foreground'
+                  ? 'border-primary bg-primary/[0.08] font-semibold text-primary'
+                  : 'border-foreground/[0.08] bg-background/70 text-foreground'
               "
               @mouseenter="hoveredMatrixCell = idx"
               @mouseleave="hoveredMatrixCell = null"
@@ -350,7 +391,7 @@ const matrixHints: readonly string[] = [
               {{ val }}
             </div>
           </div>
-          <p class="min-h-5 text-[11px] text-muted-foreground">
+          <p class="min-h-5 text-[12px] text-muted-foreground">
             {{
               hoveredMatrixCell !== null
                 ? matrixHints[hoveredMatrixCell]
@@ -360,21 +401,36 @@ const matrixHints: readonly string[] = [
         </div>
       </section>
 
-      <!-- 右侧白纸可视化画布 + 三坐标系实时换算 -->
+      <!-- 右侧白纸展台 + 三坐标系实时换算 -->
       <section
-        class="flex flex-col justify-between gap-3 rounded-lg border border-foreground/[0.08] bg-card p-4"
+        class="flex flex-col justify-between gap-4 rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-[14px] font-semibold text-foreground">
+          <h2 class="font-display text-[17px] font-semibold tracking-[-0.018em] text-foreground">
             全局页面空间 vs 变换后局部坐标系
           </h2>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <StatusBadge>灰虚框：原始 (0, 0) 位置</StatusBadge>
-            <StatusBadge tone="ok">红 X' / 蓝 Y'：当前 CTM 轴</StatusBadge>
+          <div class="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
+            <span class="inline-flex items-center gap-1.5">
+              <span
+                class="size-2.5 rounded-xs border border-dashed border-[#7a7a7a]"
+                aria-hidden="true"
+              />
+              原始 (0, 0) 位置
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="h-0.5 w-3 bg-[#d70015]" aria-hidden="true" />
+              局部 X' 轴
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="h-0.5 w-3 bg-[#0066cc]" aria-hidden="true" />
+              局部 Y' 轴
+            </span>
           </div>
         </div>
 
-        <div class="flex flex-1 items-center justify-center rounded-md bg-muted/65 p-4 sm:p-6">
+        <div
+          class="flex flex-1 items-center justify-center rounded-md bg-background p-5 sm:p-8 dark:bg-[#141416]"
+        >
           <div
             class="apple-product-shadow w-full max-w-[580px] overflow-hidden rounded-[2px] bg-white"
           >
@@ -491,13 +547,13 @@ const matrixHints: readonly string[] = [
           </div>
         </div>
 
-        <!-- 三坐标实时换算条 -->
+        <!-- 三坐标实时换算条（无冗余外框，发丝分割） -->
         <div
-          class="grid gap-2 rounded-md border border-foreground/[0.08] bg-background/70 px-3 py-2.5 text-[12px] sm:grid-cols-3"
+          class="grid divide-y divide-foreground/[0.08] rounded-md bg-background/70 text-[12px] sm:grid-cols-3 sm:divide-x sm:divide-y-0"
         >
-          <div>
+          <div class="px-3.5 py-2.5">
             <div class="text-[11px] text-muted-foreground">屏幕画布坐标 (左上原点)</div>
-            <div class="font-mono font-medium tabular-nums text-foreground">
+            <div class="mt-0.5 font-mono font-semibold tabular-nums text-foreground">
               {{
                 cursorReadout
                   ? `(${cursorReadout.cssX}, ${cursorReadout.cssY}) px`
@@ -505,15 +561,15 @@ const matrixHints: readonly string[] = [
               }}
             </div>
           </div>
-          <div>
+          <div class="px-3.5 py-2.5">
             <div class="text-[11px] text-muted-foreground">PDF 全局用户空间 (左下原点)</div>
-            <div class="font-mono font-medium tabular-nums text-primary">
+            <div class="mt-0.5 font-mono font-semibold tabular-nums text-primary">
               {{ cursorReadout ? `(${cursorReadout.pdfX}, ${cursorReadout.pdfY}) pt` : "—" }}
             </div>
           </div>
-          <div>
+          <div class="px-3.5 py-2.5">
             <div class="text-[11px] text-muted-foreground">CTM 局部空间坐标 (逆矩阵换算)</div>
-            <div class="font-mono font-medium tabular-nums text-foreground">
+            <div class="mt-0.5 font-mono font-semibold tabular-nums text-foreground">
               <template v-if="!inverseCtm">矩阵不可逆 (det = 0)</template>
               <template v-else-if="cursorReadout?.localPt">
                 ({{ Math.round(cursorReadout.localPt.x * 10) / 10 }},
@@ -527,3 +583,59 @@ const matrixHints: readonly string[] = [
     </div>
   </div>
 </template>
+
+<style scoped>
+.apple-slider {
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--input);
+  cursor: pointer;
+}
+
+.apple-slider:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+}
+
+.apple-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--card);
+  border: 1.5px solid var(--primary);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
+  transition: transform 140ms ease-out;
+}
+
+.apple-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+.apple-slider::-webkit-slider-thumb:active {
+  transform: scale(0.96);
+}
+
+.apple-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--card);
+  border: 1.5px solid var(--primary);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
+  transition: transform 140ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apple-slider::-webkit-slider-thumb,
+  .apple-slider::-moz-range-thumb {
+    transition: none;
+  }
+
+  .apple-slider::-webkit-slider-thumb:hover,
+  .apple-slider::-webkit-slider-thumb:active {
+    transform: none;
+  }
+}
+</style>

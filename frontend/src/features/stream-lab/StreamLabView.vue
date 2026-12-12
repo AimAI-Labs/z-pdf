@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, Binary, BookOpen, Compass, FileCode2, LayoutGrid, Layers } from "@lucide/vue";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import AppTopBar from "@/components/shared/AppTopBar.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
@@ -22,6 +22,29 @@ const VALID_TABS: readonly LabTabId[] = [
   "reference",
 ];
 
+const TAB_META: Record<LabTabId, { title: string; subtitle: string }> = {
+  structure: {
+    title: "文件结构与增量修订",
+    subtitle: "观察解析器如何从 %%EOF 倒序寻址，并通过 /Prev 指针串联不可篡改的修订链。",
+  },
+  "content-stream": {
+    title: "内容流单步沙盒",
+    subtitle: "逐条执行 PDF 逆波兰矢量绘图指令，实时透视图形状态栈、路径缓冲与 CTM 变换。",
+  },
+  transform: {
+    title: "坐标系与 CTM 变换矩阵",
+    subtitle: "对比左下角原点空间、cm 仿射矩阵左乘顺序与三坐标系间的实时双向换算。",
+  },
+  "filters-sign": {
+    title: "过滤压缩与数字签章",
+    subtitle: "串联真实流编解码管线，并亲自验证 /ByteRange 挖洞哈希与文档篡改检出。",
+  },
+  reference: {
+    title: "操作符与 COS 字典速查",
+    subtitle: "检索常用内容流操作符与字典键语义，点击即可一键载入沙盒实时运行。",
+  },
+};
+
 function normalizeTab(raw: unknown): LabTabId {
   if (typeof raw === "string" && (VALID_TABS as readonly string[]).includes(raw)) {
     return raw as LabTabId;
@@ -33,6 +56,8 @@ const route = useRoute();
 const router = useRouter();
 const activeTab = ref<LabTabId>(normalizeTab(route.query.tab));
 const incomingSnippet = ref<{ title: string; code: string; token: number } | undefined>();
+
+const currentMeta = computed(() => TAB_META[activeTab.value]);
 
 watch(
   () => route.query.tab,
@@ -69,10 +94,12 @@ function handleTrySnippet(payload: { title: string; code: string }) {
             <ArrowLeft aria-hidden="true" />
           </RouterLink>
         </Button>
-        <div class="flex min-w-0 items-center gap-2">
-          <h1 class="truncate text-[16px] font-semibold tracking-[-0.018em] text-foreground">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <span
+            class="truncate font-display text-[16px] font-semibold tracking-[-0.018em] text-foreground"
+          >
             PDF 流交互实验室
-          </h1>
+          </span>
           <StatusBadge class="hidden shrink-0 sm:inline-flex" tone="ok">
             纯前端离线引擎
           </StatusBadge>
@@ -89,50 +116,61 @@ function handleTrySnippet(payload: { title: string; code: string }) {
       </template>
     </AppTopBar>
 
-    <main class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
-      <div class="mx-auto flex w-full max-w-[1440px] flex-col gap-4">
-        <div
-          class="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-foreground/[0.08] bg-card px-4 py-3"
-        >
-          <p class="text-[13px] text-muted-foreground">
-            通过可单步回放、可实时改写的互动沙盒，直观理解 PDF
-            物理字节切片、增量更新、内容流指令机、CTM 矩阵、流压缩过滤与数字签章
-            <code class="font-mono text-foreground">/ByteRange</code> 原理。
-          </p>
-          <span class="shrink-0 text-[12px] text-muted-foreground">
-            所有演算均在当前浏览器内存完成，不读写服务端或本地持久化存储
-          </span>
-        </div>
-
-        <Tabs
-          :model-value="activeTab"
-          activation-mode="manual"
-          :unmount-on-hide="false"
-          class="flex flex-col gap-4"
-          @update:model-value="handleTabChange"
-        >
-          <TabsList aria-label="PDF 流知识实验模块" class="w-full overflow-x-auto">
-            <TabsTrigger value="structure" class="px-2.5 text-[13px]">
+    <Tabs
+      :model-value="activeTab"
+      activation-mode="manual"
+      :unmount-on-hide="false"
+      class="flex min-h-0 flex-1 flex-col overflow-y-auto max-[960px]:overflow-visible"
+      @update:model-value="handleTabChange"
+    >
+      <!-- 吸顶磨砂副导航（Apple sub-nav-frosted） -->
+      <div
+        class="apple-frosted sticky top-0 z-20 shrink-0 border-b border-foreground/[0.08] px-4 py-2 sm:px-6"
+      >
+        <div class="mx-auto w-full max-w-[1440px] overflow-x-auto">
+          <TabsList aria-label="PDF 流知识实验模块" class="w-full min-w-[660px]">
+            <TabsTrigger value="structure" class="px-3 text-[13px]">
               <Layers class="size-3.5 shrink-0" aria-hidden="true" />
               文件结构与增量修订
             </TabsTrigger>
-            <TabsTrigger value="content-stream" class="px-2.5 text-[13px]">
+            <TabsTrigger value="content-stream" class="px-3 text-[13px]">
               <FileCode2 class="size-3.5 shrink-0" aria-hidden="true" />
               内容流单步沙盒
             </TabsTrigger>
-            <TabsTrigger value="transform" class="px-2.5 text-[13px]">
+            <TabsTrigger value="transform" class="px-3 text-[13px]">
               <Compass class="size-3.5 shrink-0" aria-hidden="true" />
               坐标系与 CTM 矩阵
             </TabsTrigger>
-            <TabsTrigger value="filters-sign" class="px-2.5 text-[13px]">
+            <TabsTrigger value="filters-sign" class="px-3 text-[13px]">
               <Binary class="size-3.5 shrink-0" aria-hidden="true" />
               过滤压缩与签章 ByteRange
             </TabsTrigger>
-            <TabsTrigger value="reference" class="px-2.5 text-[13px]">
+            <TabsTrigger value="reference" class="px-3 text-[13px]">
               <BookOpen class="size-3.5 shrink-0" aria-hidden="true" />
               操作符与字典速查
             </TabsTrigger>
           </TabsList>
+        </div>
+      </div>
+
+      <main class="flex-1 px-4 pt-6 pb-10 sm:px-6 sm:pt-7 sm:pb-12">
+        <div class="mx-auto flex w-full max-w-[1440px] flex-col gap-5 sm:gap-6">
+          <!-- 无框 Editorial 模块标题头 -->
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div class="space-y-1.5">
+              <h1
+                class="font-display text-[26px] leading-[1.12] font-semibold tracking-[-0.022em] text-foreground sm:text-[32px]"
+              >
+                {{ currentMeta.title }}
+              </h1>
+              <p class="max-w-3xl text-[14px] leading-[1.47] text-muted-foreground sm:text-[15px]">
+                {{ currentMeta.subtitle }}
+              </p>
+            </div>
+            <span class="shrink-0 text-[12px] text-apple-ink-48">
+              纯浏览器内存演算 · 不读写服务端或本地存储
+            </span>
+          </div>
 
           <TabsContent value="structure">
             <StructureLab />
@@ -149,8 +187,8 @@ function handleTrySnippet(payload: { title: string; code: string }) {
           <TabsContent value="reference">
             <OperatorReferenceLab @try-snippet="handleTrySnippet" />
           </TabsContent>
-        </Tabs>
-      </div>
-    </main>
+        </div>
+      </main>
+    </Tabs>
   </div>
 </template>

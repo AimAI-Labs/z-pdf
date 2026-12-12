@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight, GitBranch, Pause, Play, RotateCcw } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
-import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { DICT_KEY_COMMENTS } from "@/features/workbench/pdfStreamSyntax";
 import {
   buildPdfStructureDocument,
+  type CosGraphNode,
   type PdfPhysicalSegment,
   type PdfSourceLine,
   type StructureMode,
@@ -101,14 +101,20 @@ function resetTrace() {
   goTrace(0);
 }
 
-function segmentBarColor(seg: PdfPhysicalSegment): string {
-  if (seg.kind === "header") return "bg-slate-500/75 text-white";
-  if (seg.kind === "xref") return "bg-amber-500/80 text-white";
-  if (seg.kind === "trailer" || seg.kind === "eof") return "bg-emerald-600/80 text-white";
-  if (seg.kind === "stream-object") return "bg-sky-600/80 text-white";
-  return seg.revision === 2
-    ? "bg-primary text-primary-foreground"
-    : "bg-foreground/75 text-background";
+function segmentBarClasses(seg: PdfPhysicalSegment, selected: boolean): string {
+  if (selected) {
+    return "bg-primary text-primary-foreground font-semibold opacity-100";
+  }
+  if (seg.revision === 2) {
+    return "border-t-2 border-t-primary bg-primary/[0.12] text-primary hover:bg-primary/[0.18] dark:bg-primary/[0.2] dark:text-[#409cff]";
+  }
+  if (seg.kind === "xref" || seg.kind === "trailer" || seg.kind === "eof") {
+    return "bg-[#1d1d1f]/85 text-white hover:bg-[#1d1d1f] dark:bg-[#e5e5ea]/85 dark:text-[#1d1d1f]";
+  }
+  if (seg.kind === "stream-object") {
+    return "bg-[#dcdce3] text-[#1d1d1f] hover:bg-[#d2d2db] dark:bg-[#3a3a3e] dark:text-[#f5f5f7]";
+  }
+  return "bg-[#ececf0] text-[#1d1d1f] hover:bg-[#e2e2e8] dark:bg-[#2c2c2e] dark:text-[#f5f5f7]";
 }
 
 function splitLineTokens(line: PdfSourceLine): Array<{ text: string; targetSegmentId?: string }> {
@@ -137,18 +143,15 @@ function splitLineTokens(line: PdfSourceLine): Array<{ text: string; targetSegme
   return tokens;
 }
 
-function nodeBoxClasses(role: string, selected: boolean): string {
+function nodeBoxClasses(node: CosGraphNode, selected: boolean): string {
   if (selected) {
-    return "fill-primary/14 stroke-primary stroke-[2]";
+    return "fill-primary/10 stroke-primary stroke-[2]";
   }
-  if (role === "superseded") {
-    return "fill-muted/70 stroke-muted-foreground/40 stroke-1";
+  if (node.role === "superseded") {
+    return "fill-muted/70 stroke-muted-foreground/35 stroke-1";
   }
-  if (role === "sig" || role === "annot") {
-    return "fill-amber-500/10 stroke-amber-600/50 stroke-[1.25]";
-  }
-  if (role === "entry") {
-    return "fill-emerald-500/10 stroke-emerald-600/50 stroke-[1.25]";
+  if (node.revision === 2) {
+    return "fill-card stroke-foreground/45 stroke-[1.5]";
   }
   return "fill-card stroke-foreground/25 stroke-[1.25]";
 }
@@ -159,176 +162,207 @@ function findNode(id: string) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
-    <!-- 控制栏与模式切换 -->
+  <div class="flex flex-col gap-5 sm:gap-6">
+    <!-- 控制与倒序演练卡片 -->
     <section
-      class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-foreground/[0.08] bg-card px-4 py-3"
+      class="flex flex-col gap-4 rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
     >
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="text-[12px] font-semibold text-foreground">文件形态</span>
-        <div class="inline-flex items-center gap-1" role="group" aria-label="选择 PDF 物理结构模式">
-          <Button
-            type="button"
-            size="sm"
-            :variant="mode === 'single' ? 'default' : 'outline'"
-            :aria-pressed="mode === 'single'"
-            @click="mode = 'single'"
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <div
+            class="inline-flex items-center rounded-full bg-muted p-1"
+            role="group"
+            aria-label="选择 PDF 物理结构模式"
           >
-            标准单版本 PDF
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            :variant="mode === 'incremental' ? 'default' : 'outline'"
-            :aria-pressed="mode === 'incremental'"
-            @click="mode = 'incremental'"
-          >
-            <GitBranch class="size-3.5" />
-            含签章增量修订（Rev 1 → Rev 2）
-          </Button>
+            <button
+              type="button"
+              class="rounded-full px-3.5 py-1.5 text-[13px] transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
+              :class="
+                mode === 'single'
+                  ? 'bg-card font-semibold text-foreground ring-1 ring-foreground/[0.06]'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              :aria-pressed="mode === 'single'"
+              @click="mode = 'single'"
+            >
+              标准单版本 PDF
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:active:scale-100"
+              :class="
+                mode === 'incremental'
+                  ? 'bg-card font-semibold text-foreground ring-1 ring-foreground/[0.06]'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              :aria-pressed="mode === 'incremental'"
+              @click="mode = 'incremental'"
+            >
+              <GitBranch class="size-3.5" aria-hidden="true" />
+              含签章增量修订（Rev 1 → Rev 2）
+            </button>
+          </div>
+          <span class="text-[12px] tabular-nums text-muted-foreground">
+            文件总长 {{ doc.totalBytes.toLocaleString() }} 字节
+          </span>
         </div>
-        <StatusBadge class="tabular-nums">总计 {{ doc.totalBytes }} 字节</StatusBadge>
+
+        <div
+          class="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="解析器倒序寻址演练"
+        >
+          <span class="mr-1 text-[12px] text-muted-foreground">读取顺序</span>
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            aria-label="重置倒序寻址到第一步"
+            title="重置"
+            @click="resetTrace"
+          >
+            <RotateCcw />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            :disabled="activeTraceIndex <= 0"
+            aria-label="上一步"
+            title="上一步"
+            @click="goTrace(activeTraceIndex - 1)"
+          >
+            <ChevronLeft />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            :variant="playing ? 'secondary' : 'default'"
+            @click="togglePlayback"
+          >
+            <Pause v-if="playing" class="size-3.5" />
+            <Play v-else class="size-3.5" />
+            {{ playing ? "暂停" : "自动演练" }}
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            :disabled="activeTraceIndex >= doc.traceSteps.length - 1"
+            aria-label="下一步"
+            title="下一步"
+            @click="goTrace(activeTraceIndex + 1)"
+          >
+            <ChevronRight />
+          </Button>
+          <span class="ml-1.5 text-[12px] font-semibold tabular-nums text-foreground">
+            {{ activeTraceIndex + 1 }} / {{ doc.traceSteps.length }}
+          </span>
+        </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="解析器倒序寻址演练">
-        <span class="mr-1 text-[12px] text-muted-foreground">解析器读取顺序</span>
-        <Button
-          type="button"
-          size="icon"
-          variant="outline"
-          aria-label="重置倒序寻址到第一步"
-          title="重置"
-          @click="resetTrace"
-        >
-          <RotateCcw />
-        </Button>
-        <Button
-          type="button"
-          size="icon"
-          variant="outline"
-          :disabled="activeTraceIndex <= 0"
-          aria-label="上一步"
-          title="上一步"
-          @click="goTrace(activeTraceIndex - 1)"
-        >
-          <ChevronLeft />
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          :variant="playing ? 'secondary' : 'default'"
-          @click="togglePlayback"
-        >
-          <Pause v-if="playing" class="size-3.5" />
-          <Play v-else class="size-3.5" />
-          {{ playing ? "暂停" : "自动演练" }}
-        </Button>
-        <Button
-          type="button"
-          size="icon"
-          variant="outline"
-          :disabled="activeTraceIndex >= doc.traceSteps.length - 1"
-          aria-label="下一步"
-          title="下一步"
-          @click="goTrace(activeTraceIndex + 1)"
-        >
-          <ChevronRight />
-        </Button>
-        <span class="ml-1 text-[12px] font-medium tabular-nums text-foreground">
-          {{ activeTraceIndex + 1 }} / {{ doc.traceSteps.length }}
-        </span>
+      <!-- 合并在控制卡内的发丝分隔解说条 -->
+      <div
+        v-if="activeTrace"
+        aria-live="polite"
+        class="flex flex-wrap items-center justify-between gap-3 border-t border-foreground/[0.06] pt-3.5 text-[13px]"
+      >
+        <div class="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2.5">
+          <span class="shrink-0 font-semibold text-primary">{{ activeTrace.title }}</span>
+          <span class="text-apple-ink-80">{{ activeTrace.description }}</span>
+        </div>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <button
+            v-for="(step, idx) in doc.traceSteps"
+            :key="step.id"
+            type="button"
+            class="size-2.5 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            :class="
+              idx === activeTraceIndex ? 'bg-primary' : 'bg-foreground/20 hover:bg-foreground/40'
+            "
+            :aria-label="step.title"
+            :aria-current="idx === activeTraceIndex ? 'step' : undefined"
+            @click="
+              stopPlayback();
+              goTrace(idx);
+            "
+          />
+        </div>
       </div>
     </section>
 
-    <!-- 解析步骤说明条 -->
-    <div
-      v-if="activeTrace"
-      aria-live="polite"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/[0.06] px-4 py-2.5 text-[13px]"
-    >
-      <div class="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-        <span class="shrink-0 font-semibold text-primary">{{ activeTrace.title }}</span>
-        <span class="text-foreground/90">{{ activeTrace.description }}</span>
-      </div>
-      <div class="flex shrink-0 items-center gap-1">
-        <button
-          v-for="(step, idx) in doc.traceSteps"
-          :key="step.id"
-          type="button"
-          class="size-2.5 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          :class="
-            idx === activeTraceIndex ? 'bg-primary' : 'bg-foreground/20 hover:bg-foreground/40'
-          "
-          :aria-label="step.title"
-          :aria-current="idx === activeTraceIndex ? 'step' : undefined"
-          @click="
-            stopPlayback();
-            goTrace(idx);
-          "
-        />
-      </div>
-    </div>
-
     <!-- 物理字节切片比例条 -->
     <section
-      class="space-y-2 rounded-lg border border-foreground/[0.08] bg-card p-4"
+      class="space-y-3 rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
       aria-label="PDF 物理字节切片分布"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-        <span class="font-semibold text-foreground">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="font-display text-[15px] font-semibold tracking-[-0.015em] text-foreground">
           物理字节布局（Header → Body 对象 → xref → trailer → startxref → %%EOF）
         </span>
-        <span class="text-muted-foreground">
-          点击任意字节切片，联动定位左侧真实偏移源码与右侧 COS 对象拓扑
-        </span>
+        <div class="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="size-2 rounded-full bg-[#dcdce3] dark:bg-[#3a3a3e]" aria-hidden="true" />
+            Rev 1 对象
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span
+              class="size-2 rounded-full bg-[#1d1d1f]/85 dark:bg-[#e5e5ea]/85"
+              aria-hidden="true"
+            />
+            索引尾 (xref / EOF)
+          </span>
+          <span v-if="mode === 'incremental'" class="inline-flex items-center gap-1.5">
+            <span class="size-2 rounded-full bg-primary/35" aria-hidden="true" />
+            Rev 2 增量追加
+          </span>
+          <span class="inline-flex items-center gap-1.5 text-primary">
+            <span class="size-2 rounded-full bg-primary" aria-hidden="true" />
+            当前聚焦
+          </span>
+        </div>
       </div>
-      <div
-        class="flex min-h-10 w-full overflow-x-auto rounded-md border border-foreground/[0.08] p-1"
-      >
+
+      <div class="flex min-h-11 w-full gap-1 overflow-x-auto rounded-md bg-background/70 p-1.5">
         <button
           v-for="seg in doc.segments"
           :key="seg.id"
           type="button"
-          class="group relative flex min-w-[44px] flex-col items-center justify-center rounded-[5px] px-1.5 py-1 text-center text-[11px] leading-tight transition-opacity focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+          class="group relative flex min-w-[48px] flex-col items-center justify-center rounded-[6px] px-2 py-1.5 text-center text-[11px] leading-tight transition-all duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring motion-reduce:active:scale-100"
           :style="{ flexGrow: Math.max(seg.byteLength, 32), flexBasis: '0px' }"
-          :class="[
-            segmentBarColor(seg),
-            selectedSegmentId === seg.id
-              ? 'ring-2 ring-primary ring-offset-1 ring-offset-card opacity-100'
-              : 'opacity-80 hover:opacity-100',
-          ]"
+          :class="segmentBarClasses(seg, selectedSegmentId === seg.id)"
           :aria-pressed="selectedSegmentId === seg.id"
           @click="
             stopPlayback();
             void selectSegment(seg.id);
           "
         >
-          <span class="w-full truncate font-medium">{{ seg.shortLabel }}</span>
-          <span class="tabular-nums opacity-85">{{ seg.byteLength }}B</span>
+          <span class="w-full truncate font-semibold">{{ seg.shortLabel }}</span>
+          <span class="mt-0.5 tabular-nums opacity-80">{{ seg.byteLength }}B</span>
         </button>
       </div>
     </section>
 
-    <!-- 左右主工作区：真实偏移源码 vs COS 引用拓扑与字典剖析 -->
-    <div class="grid gap-4 lg:grid-cols-[minmax(360px,1.15fr)_minmax(320px,1fr)]">
-      <!-- 左侧源码区 -->
+    <!-- 左右主工作区：Near-Black PDF 源码 vs COS 拓扑与结构剖析 -->
+    <div class="grid gap-5 lg:grid-cols-[minmax(360px,1.15fr)_minmax(340px,1fr)]">
+      <!-- 左侧源码区（Apple Near-Black Tile） -->
       <section
-        class="flex min-h-[420px] flex-col overflow-hidden rounded-lg border border-foreground/[0.08] bg-card"
+        class="flex min-h-[460px] flex-col overflow-hidden rounded-lg bg-[#1d1d1f] text-[#f5f5f7] dark:bg-[#141416] dark:ring-1 dark:ring-white/[0.08]"
       >
         <div
-          class="flex items-center justify-between gap-2 border-b border-foreground/[0.08] px-4 py-2.5"
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3.5"
         >
-          <h2 class="text-[14px] font-semibold text-foreground">
-            最小合法 PDF 物理源码（含精确字节偏移）
+          <h2 class="font-display text-[15px] font-semibold tracking-[-0.015em] text-white">
+            最小合法 PDF 物理源码（真实字节偏移）
           </h2>
-          <span class="text-[11px] text-muted-foreground">
-            点击蓝色间接引用（如 <code class="font-mono">3 0 R</code>）直接跳转
+          <span class="text-[12px] text-[#cccccc]">
+            点击 <code class="font-mono text-[#2997ff]">3 0 R</code> 跳转目标对象
           </span>
         </div>
 
         <div
           ref="sourceContainer"
-          class="max-h-[540px] flex-1 overflow-auto bg-secondary/40 p-2 font-mono text-[12px] leading-[1.6]"
+          class="max-h-[580px] flex-1 overflow-auto p-3 font-mono text-[12px] leading-[1.65]"
         >
           <div
             v-for="line in doc.lines"
@@ -336,11 +370,11 @@ function findNode(id: string) {
             :data-line-number="line.lineNumber"
             role="button"
             tabindex="0"
-            class="flex items-baseline gap-2.5 rounded-xs px-2 py-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-ring"
+            class="flex items-baseline gap-3 rounded-xs border-l-2 px-2.5 py-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-[#2997ff]"
             :class="
               line.segmentId === selectedSegmentId
-                ? 'bg-primary/12 text-foreground'
-                : 'text-foreground/85 hover:bg-muted/70'
+                ? 'border-l-[#2997ff] bg-[#2997ff]/16 text-white'
+                : 'border-l-transparent text-[#d2d2d7] hover:bg-white/[0.05]'
             "
             @click="
               stopPlayback();
@@ -352,7 +386,7 @@ function findNode(id: string) {
             "
           >
             <span
-              class="w-16 shrink-0 select-none text-right text-[11px] tabular-nums text-muted-foreground"
+              class="w-16 shrink-0 select-none text-right text-[11px] tabular-nums text-white/40"
               title="十进制文件字节偏移"
             >
               +{{ String(line.byteOffset).padStart(4, "0") }}
@@ -362,7 +396,7 @@ function findNode(id: string) {
                 <button
                   v-if="part.targetSegmentId"
                   type="button"
-                  class="mx-0.5 inline-flex items-center rounded-xs bg-primary/15 px-1 font-semibold text-primary underline decoration-primary/40 underline-offset-2 hover:bg-primary/25 focus-visible:outline-2 focus-visible:outline-ring"
+                  class="mx-0.5 inline-flex items-center rounded-xs bg-[#2997ff]/15 px-1.5 font-semibold text-[#2997ff] underline decoration-[#2997ff]/40 underline-offset-2 hover:bg-[#2997ff]/25 focus-visible:outline-2 focus-visible:outline-[#2997ff]"
                   @click.stop="
                     stopPlayback();
                     void selectSegment(part.targetSegmentId);
@@ -377,19 +411,21 @@ function findNode(id: string) {
         </div>
       </section>
 
-      <!-- 右侧：COS 对象引用拓扑 + 当前选中段剖析 -->
-      <div class="flex flex-col gap-4">
-        <section class="rounded-lg border border-foreground/[0.08] bg-card p-4">
-          <div class="mb-2 flex items-center justify-between gap-2">
-            <h2 class="text-[14px] font-semibold text-foreground">COS 对象引用拓扑图</h2>
-            <span class="text-[11px] text-muted-foreground">
+      <!-- 右侧合并卡片：COS 引用拓扑 + 当前区块详单 -->
+      <section
+        class="flex flex-col divide-y divide-foreground/[0.06] rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
+      >
+        <div class="space-y-3 pb-5">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-display text-[15px] font-semibold tracking-[-0.015em] text-foreground">
+              COS 对象引用拓扑图
+            </h2>
+            <span class="text-[12px] text-muted-foreground">
               {{ mode === "incremental" ? "展示 Rev 2 增量覆盖 3 0 obj" : "标准间接引用树" }}
             </span>
           </div>
 
-          <div
-            class="overflow-x-auto rounded-md border border-foreground/[0.06] bg-background/60 p-2"
-          >
+          <div class="overflow-x-auto rounded-md bg-background/70 p-2.5 dark:bg-[#141416]">
             <svg
               role="img"
               :aria-label="
@@ -410,7 +446,7 @@ function findNode(id: string) {
                   markerHeight="6"
                   orient="auto-start-reverse"
                 >
-                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" class="fill-muted-foreground/70" />
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" class="fill-muted-foreground/65" />
                 </marker>
               </defs>
 
@@ -422,8 +458,8 @@ function findNode(id: string) {
                     :y1="findNode(edge.from)!.y + 22"
                     :x2="findNode(edge.to)!.x + 62"
                     :y2="findNode(edge.to)!.y + 22"
-                    class="stroke-muted-foreground/55"
-                    stroke-width="1.4"
+                    class="stroke-muted-foreground/45"
+                    stroke-width="1.35"
                     :stroke-dasharray="edge.dashed ? '4 3' : undefined"
                     marker-end="url(#cos-arrow)"
                   />
@@ -431,7 +467,7 @@ function findNode(id: string) {
                     :x="(findNode(edge.from)!.x + findNode(edge.to)!.x) / 2 + 62"
                     :y="(findNode(edge.from)!.y + findNode(edge.to)!.y) / 2 + 17"
                     text-anchor="middle"
-                    class="fill-muted-foreground text-[10px] font-medium"
+                    class="fill-muted-foreground text-[10px] font-normal"
                   >
                     {{ edge.label }}
                   </text>
@@ -461,13 +497,15 @@ function findNode(id: string) {
                   width="124"
                   height="44"
                   rx="8"
-                  :class="nodeBoxClasses(node.role, node.segmentId === selectedSegmentId)"
+                  :stroke-dasharray="node.role === 'superseded' ? '4 3' : undefined"
+                  :class="nodeBoxClasses(node, node.segmentId === selectedSegmentId)"
                 />
                 <text
                   :x="node.x + 62"
                   :y="node.y + 18"
                   text-anchor="middle"
-                  class="fill-foreground text-[11px] font-semibold"
+                  class="text-[11px] font-semibold"
+                  :class="node.segmentId === selectedSegmentId ? 'fill-primary' : 'fill-foreground'"
                 >
                   {{ node.label }}
                 </text>
@@ -482,26 +520,21 @@ function findNode(id: string) {
               </g>
             </svg>
           </div>
-        </section>
+        </div>
 
         <!-- 当前选中区段详单 -->
-        <section
-          v-if="selectedSegment"
-          class="space-y-3 rounded-lg border border-foreground/[0.08] bg-card p-4"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-[15px] font-semibold text-foreground">{{ selectedSegment.label }}</h3>
-            <div class="flex items-center gap-1.5">
-              <StatusBadge :tone="selectedSegment.revision === 2 ? 'ok' : 'neutral'">
-                Rev {{ selectedSegment.revision }}
-              </StatusBadge>
-              <StatusBadge class="tabular-nums">
-                偏移 {{ selectedSegment.byteOffset }} B · 长度 {{ selectedSegment.byteLength }} B
-              </StatusBadge>
-            </div>
+        <div v-if="selectedSegment" class="space-y-3 pt-5">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 class="font-display text-[17px] font-semibold tracking-[-0.015em] text-foreground">
+              {{ selectedSegment.label }}
+            </h3>
+            <span class="text-[12px] tabular-nums text-muted-foreground">
+              Rev {{ selectedSegment.revision }} · 偏移 {{ selectedSegment.byteOffset }} B · 长度
+              {{ selectedSegment.byteLength }} B
+            </span>
           </div>
 
-          <p class="text-[13px] leading-relaxed text-muted-foreground">
+          <p class="text-[14px] leading-[1.47] text-apple-ink-80">
             {{ selectedSegment.summary }}
           </p>
 
@@ -523,17 +556,15 @@ function findNode(id: string) {
             </Button>
           </div>
 
-          <div v-if="selectedSegment.dictKeys.length > 0" class="space-y-1.5">
+          <div v-if="selectedSegment.dictKeys.length > 0" class="space-y-2 pt-1">
             <div class="text-[12px] font-semibold text-foreground">关键字典键语义</div>
-            <ul class="space-y-1">
+            <ul class="divide-y divide-foreground/[0.06]">
               <li
                 v-for="key in selectedSegment.dictKeys"
                 :key="key"
-                class="flex items-baseline gap-2 text-[12px]"
+                class="flex items-baseline gap-2.5 py-1.5 text-[12px]"
               >
-                <code
-                  class="shrink-0 rounded-xs bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary"
-                >
+                <code class="w-24 shrink-0 font-mono text-[12px] font-semibold text-primary">
                   {{ key }}
                 </code>
                 <span class="text-muted-foreground">
@@ -542,8 +573,8 @@ function findNode(id: string) {
               </li>
             </ul>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   </div>
 </template>
