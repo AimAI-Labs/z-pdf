@@ -175,7 +175,13 @@ public class PdfPreflightService {
                     first.pageNumber(), null, first.objRef()));
         }
 
-        if (layers.revisionCount() > 1 && layers.totalBytes() > 0) {
+        if (layers.historyTruncated()) {
+            items.add(new CheckItem(
+                    "revisions-incomplete", "SIZE", "WARN", "仅分析了最新连续修订",
+                    "已读取 " + layers.revisionCount() + " 层，更早的修订超出分析上限或无法连续解析。",
+                    "仅比较可连续读取的相邻修订，不能据此推断完整历史。",
+                    null, null, null));
+        } else if (layers.revisionCount() > 1 && layers.totalBytes() > 0) {
             var last = layers.revisions().getLast();
             long firstBytes = layers.revisions().getFirst().cumulativeBytes();
             if (layers.revisions().size() >= 3 && (layers.totalBytes() - firstBytes) * 2 > layers.totalBytes()) {

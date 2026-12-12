@@ -352,6 +352,7 @@ public class PdfWorkbenchService {
                     analysis.pageCount(),
                     analysis.totalBytes(),
                     analysis.revisionCount(),
+                    analysis.historyTruncated(),
                     analysis.revisions(),
                     analysis.ocgLayers(),
                     lease.fromCache());
@@ -770,7 +771,7 @@ public class PdfWorkbenchService {
     }
 
     public record LayersView(String sha256, int pageCount, long totalBytes, int revisionCount,
-            List<PdfLayerAnalyzer.RevisionLayer> revisions, List<PdfLayerAnalyzer.OcgLayer> ocgLayers,
+            boolean historyTruncated, List<PdfLayerAnalyzer.RevisionLayer> revisions, List<PdfLayerAnalyzer.OcgLayer> ocgLayers,
             boolean cacheHit) {
     }
 

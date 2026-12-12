@@ -62,7 +62,7 @@ watch(
       selectedRevision.value = props.activeRevision;
       return;
     }
-    selectedRevision.value = revisions[0]?.revision ?? null;
+    selectedRevision.value = revisions.at(-1)?.revision ?? null;
   },
   { immediate: true },
 );
@@ -255,6 +255,7 @@ watch(selectedRevision, () => {
 });
 
 const KIND_BADGE_TONE: Record<RevisionLayerKind, "ok" | "warn" | undefined> = {
+  BASELINE: "warn",
   ORIGINAL: undefined,
   SIGNATURE: "ok",
   DSS_LTV: "ok",
@@ -313,7 +314,7 @@ function formatDateTime(value: string | null) {
         <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
           <h3
             class="text-[12px] font-semibold tracking-[-0.01em] text-foreground"
-            :title="`共 ${layers.revisionCount} 个修订层 · 总计 ${formatBytes(layers.totalBytes)}`"
+            :title="`已分析 ${layers.revisionCount} 个修订层 · 总计 ${formatBytes(layers.totalBytes)}`"
           >
             增量修订层（按保存/签章顺序）
           </h3>
@@ -330,6 +331,10 @@ function formatDateTime(value: string | null) {
           </Button>
         </div>
 
+        <p v-if="layers.historyTruncated" role="status" class="text-xs text-muted-foreground">
+          仅显示从文件末尾连续解析的
+          {{ layers.revisionCount }} 层，编号从可用历史起点开始。更早的修订已截断或无法读取。
+        </p>
         <div v-if="selectedLayer" class="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
           <div
             v-if="layers.revisions.length > 1"

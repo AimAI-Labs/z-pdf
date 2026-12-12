@@ -177,6 +177,7 @@ export interface PdfRawStreamResult {
 }
 
 export type RevisionLayerKind =
+  | "BASELINE"
   | "ORIGINAL"
   | "SIGNATURE"
   | "DSS_LTV"
@@ -229,6 +230,7 @@ export interface PdfLayersResult {
   pageCount: number;
   totalBytes: number;
   revisionCount: number;
+  historyTruncated: boolean;
   revisions: PdfRevisionLayer[];
   ocgLayers: PdfOcgLayer[];
   cacheHit?: boolean;

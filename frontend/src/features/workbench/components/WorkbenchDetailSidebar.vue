@@ -185,7 +185,7 @@ const layersTabTitle = computed(() => {
   if (!layers) return "PDF 分层与增量修订";
   const count = props.ocgLayers.length;
   const ocgPart = count > 0 ? ` · ${count} 个 OCG 图层` : "";
-  return `共 ${layers.revisionCount} 个修订层 · 总计 ${formatBytes(layers.totalBytes)}${ocgPart}`;
+  return `${layers.historyTruncated ? "仅显示最近" : "共"} ${layers.revisionCount} 个修订层 · 总计 ${formatBytes(layers.totalBytes)}${ocgPart}`;
 });
 
 function focusField(index: number): void {

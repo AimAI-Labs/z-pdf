@@ -123,7 +123,11 @@ export function buildDiagnosticMarkdown(input: DiagnosticReportInput): string {
   if (layers) {
     lines.push("## 4. 增量修订层拓扑");
     lines.push("");
-    lines.push(`- 修订层数：**${layers.revisionCount}**，总计 ${formatBytes(layers.totalBytes)}`);
+    if (layers.historyTruncated)
+      lines.push("> 仅列出最新连续修订，首层为可用历史起点，更早修订未分析。");
+    lines.push(
+      `- 已分析修订层数：**${layers.revisionCount}**，总计 ${formatBytes(layers.totalBytes)}`,
+    );
     lines.push("");
     lines.push("| 层序 | 类型 | 增量大小 | 累计大小 | 页数 | 交叉引用 | 变更对象数 |");
     lines.push("|---|---|---|---|---|---|---|");
@@ -247,7 +251,7 @@ export function buildDiagnosticHtml(input: DiagnosticReportInput): string {
 
   const layersHtml = layers
     ? `<section>
-        <h2>4. 增量修订层拓扑（共 ${layers.revisionCount} 层 · ${escapeHtml(formatBytes(layers.totalBytes))}）</h2>
+        <h2>4. 增量修订层拓扑（${layers.historyTruncated ? "历史已截断，仅显示最新" : "共"} ${layers.revisionCount} 层 · ${escapeHtml(formatBytes(layers.totalBytes))}）</h2>
         <table>
           <thead><tr><th>层序</th><th>类型</th><th>增量</th><th>累计</th><th>页数</th><th>变更对象</th></tr></thead>
           <tbody>

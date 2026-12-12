@@ -71,35 +71,26 @@ public class PdfLayerAnalyzer {
         byte[] rawBytes = prefixes.bytes();
         long totalBytes = rawBytes.length;
 
-        List<Long> eofOffsets = prefixes.eofOffsets();
-        if (eofOffsets.isEmpty() || eofOffsets.getLast() < totalBytes) {
-            List<Long> extended = new ArrayList<>(eofOffsets);
-            extended.add(totalBytes);
-            eofOffsets = extended;
-        }
-
+        var current = inspection.read(pdfPath, doc ->
+                new CurrentRevision(snapshotDocument(doc, totalBytes), extractOcgLayers(doc)));
         List<RevisionSnapshot> snapshots = new ArrayList<>();
-        for (long offset : eofOffsets) {
-            if (snapshots.size() >= MAX_REVISIONS) {
-                break;
-            }
-            RevisionSnapshot snapshot = prefixes.probe(offset, true, doc ->
-                    doc.getNumberOfPages() > 0 ? snapshotDocument(doc, offset) : null);
-            if (snapshot != null) {
-                snapshots.add(snapshot);
-            }
+        snapshots.add(current.snapshot());
+        List<Long> offsets = prefixes.eofOffsets();
+        int cursor = offsets.size() - 1;
+        // Follow the trailer chain. An EOF marker alone can also occur inside an embedded file.
+        while (snapshots.size() < MAX_REVISIONS) {
+            RevisionSnapshot next = snapshots.getFirst();
+            if (next.previousXref() < 0) break;
+            while (cursor >= 0 && offsets.get(cursor) > next.xref()) cursor--;
+            if (cursor < 0 || offsets.get(cursor) <= next.previousXref()) break;
+            long offset = offsets.get(cursor--);
+            RevisionSnapshot prior = prefixes.probe(offset, true, doc ->
+                    doc.getReader().getLastXref() == next.previousXref() && doc.getNumberOfPages() > 0
+                            ? snapshotDocument(doc, offset) : null);
+            if (prior == null) break;
+            snapshots.addFirst(prior);
         }
-
-        if (snapshots.isEmpty()) {
-            RevisionSnapshot fallback = inspectCurrentAsSingleRevision(pdfPath, totalBytes);
-            if (fallback != null) {
-                snapshots.add(fallback);
-            }
-        }
-
-        List<OcgLayer> ocgLayers = inspection.read(pdfPath, PdfLayerAnalyzer::extractOcgLayers);
-        int finalPageCount = snapshots.isEmpty() ? 0 : snapshots.getLast().pageCount();
-
+        boolean historyTruncated = snapshots.getFirst().previousXref() >= 0;
         List<RevisionLayer> layers = new ArrayList<>(snapshots.size());
         long prevEnd = 0L;
         RevisionSnapshot prev = null;
@@ -107,26 +98,24 @@ public class PdfLayerAnalyzer {
             RevisionSnapshot curr = snapshots.get(i);
             long byteStart = prevEnd;
             long byteEnd = curr.byteEnd();
-            long deltaBytes = Math.max(0L, byteEnd - byteStart);
+            boolean baseline = historyTruncated && i == 0;
+            long deltaBytes = baseline ? 0L : Math.max(0L, byteEnd - byteStart);
 
-            List<RevisionSignature> addedSignatures = diffSignatures(prev, curr);
+            List<RevisionSignature> addedSignatures = baseline ? List.of() : diffSignatures(prev, curr);
             boolean dssAdded = curr.hasDss() && (prev == null || !prev.hasDss());
             boolean formChanged = prev != null && !Objects.equals(prev.formValues(), curr.formValues());
             boolean contentOrAnnotChanged = prev != null && (prev.pageCount() != curr.pageCount()
                     || prev.totalContentStreams() != curr.totalContentStreams()
                     || prev.totalAnnotations() != curr.totalAnnotations());
 
-            Classification classification = classifyRevision(
-                    i,
-                    curr.pageCount(),
-                    deltaBytes,
-                    addedSignatures,
-                    dssAdded,
-                    formChanged,
-                    contentOrAnnotChanged);
+            Classification classification = baseline
+                    ? new Classification("BASELINE", "可用历史起点", "更早修订未解析，无法计算此层差异。")
+                    : classifyRevision(i, curr.pageCount(), deltaBytes, addedSignatures, dssAdded,
+                            formChanged, contentOrAnnotChanged);
 
-            DeltaObjects deltaObjects = extractDeltaObjects(rawBytes, byteStart, byteEnd, curr.objectKinds());
-            String deltaPreview = buildDeltaPreview(rawBytes, byteStart, byteEnd);
+            DeltaObjects deltaObjects = baseline ? new DeltaObjects(0, List.of())
+                    : extractDeltaObjects(rawBytes, byteStart, byteEnd, curr.objectKinds());
+            String deltaPreview = baseline ? "" : buildDeltaPreview(rawBytes, byteStart, byteEnd);
 
             layers.add(new RevisionLayer(
                     i + 1,
@@ -150,11 +139,11 @@ public class PdfLayerAnalyzer {
             prevEnd = byteEnd;
         }
 
-        return new Analysis(finalPageCount, totalBytes, layers.size(), List.copyOf(layers), ocgLayers);
+        return new Analysis(current.snapshot().pageCount(), totalBytes, layers.size(), historyTruncated,
+                List.copyOf(layers), current.ocgLayers());
     }
 
-    private RevisionSnapshot inspectCurrentAsSingleRevision(Path pdfPath, long totalBytes) {
-        return inspection.read(pdfPath, doc -> snapshotDocument(doc, totalBytes));
+    private record CurrentRevision(RevisionSnapshot snapshot, List<OcgLayer> ocgLayers) {
     }
 
     private static RevisionSnapshot snapshotDocument(PdfDocument doc, long byteEnd) {
@@ -181,8 +170,11 @@ public class PdfLayerAnalyzer {
         Map<String, String> formValues = extractFormValues(doc);
         Map<Integer, String> objectKinds = indexObjectKinds(doc);
 
+        var previous = doc.getTrailer().getAsNumber(PdfName.Prev);
         return new RevisionSnapshot(
                 byteEnd,
+                doc.getReader().getLastXref(),
+                previous == null ? -1L : previous.longValue(),
                 pageCount,
                 pdfVersion,
                 xrefType,
@@ -606,6 +598,8 @@ public class PdfLayerAnalyzer {
 
     private record RevisionSnapshot(
             long byteEnd,
+            long xref,
+            long previousXref,
             int pageCount,
             String pdfVersion,
             String xrefType,
@@ -669,6 +663,7 @@ public class PdfLayerAnalyzer {
             int pageCount,
             long totalBytes,
             int revisionCount,
+            boolean historyTruncated,
             List<RevisionLayer> revisions,
             List<OcgLayer> ocgLayers) {
         public Analysis {
