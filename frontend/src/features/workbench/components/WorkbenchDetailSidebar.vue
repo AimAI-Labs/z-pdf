@@ -19,10 +19,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatBytes } from "@/lib/format";
 import FieldEditor from "../FieldEditor.vue";
 import type {
-  BinaryPdfResult,
   FieldValue,
   Health,
-  MockStampResult,
+  SigningRequest,
   PdfLayersResult,
   PdfCosNodeResult,
   PdfCosRootResult,
@@ -60,6 +59,7 @@ const props = defineProps<{
   textEditOpen: boolean;
   page: number;
   busy: boolean;
+  pendingKind?: SigningRequest["kind"];
   inspecting: boolean;
   dirty: boolean;
   isXfaDocument: boolean;
@@ -124,7 +124,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:tab": [tab: string];
   "update:page": [page: number];
-  "update:busy": [busy: boolean];
   "update:stream-keyword": [keyword: string];
   "sidebar-pointerdown": [event: PointerEvent];
   "sidebar-pointermove": [event: PointerEvent];
@@ -146,8 +145,7 @@ const emit = defineEmits<{
   "xfa-reset-bindings": [];
   "xfa-apply-bindings": [exportAfter: boolean];
   // Signing
-  signed: [BinaryPdfResult];
-  "mock-stamped": [MockStampResult];
+  "submit-signing": [request: SigningRequest];
   "signature-locate": [fieldName: string, page: number];
   // Stream
   "update:stream-sub-tab": [tab: string];
@@ -365,9 +363,8 @@ defineExpose({ focusField });
             :blocked="busy || inspecting"
             :unsaved="!readOnly && dirty"
             :placement="signaturePlacement"
-            @submitting="emit('update:busy', $event)"
-            @signed="emit('signed', $event)"
-            @mock-stamped="emit('mock-stamped', $event)"
+            :pending-kind="pendingKind"
+            @submit="emit('submit-signing', $event)"
             @locate-signature="(name, targetPage) => emit('signature-locate', name, targetPage)"
           />
         </TabsContent>

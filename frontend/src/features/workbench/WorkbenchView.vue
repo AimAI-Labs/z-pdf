@@ -13,6 +13,9 @@ import { useRoute, useRouter } from "vue-router";
 import ConfirmDialog from "@/components/shared/ConfirmDialog.vue";
 import FileDropOverlay from "@/components/shared/FileDropOverlay.vue";
 import { useConfirmDialog } from "@/components/shared/useConfirmDialog";
+import InfoNotice from "@/components/ui/InfoNotice.vue";
+import { Button } from "@/components/ui/button";
+import { useWorkbenchActions } from "./composables/useWorkbenchActions";
 import { toast } from "@/components/ui/toast";
 import Base64Drawer from "@/features/base64/Base64Drawer.vue";
 import { useFileDrop } from "@/lib/fileDrop";
@@ -26,10 +29,8 @@ import {
   operatePdfPages,
   RequestError,
   transformPdf,
-  type BinaryPdfResult,
   type FieldValue,
   type Health,
-  type MockStampResult,
   type PageCropMargin,
   type PageOperateRequest,
   type PdfTransformOptions,
@@ -562,58 +563,11 @@ async function handleSubmitMerge(files: Array<{ filename: string; bytes: Uint8Ar
   }
 }
 
-async function handleSigned(result: BinaryPdfResult) {
-  busy.value = true;
-  try {
-    const updated = await commitBinaryResult(result, "SIGNED");
-    if (updated) {
-      const hitSuffix = result.cacheHit || updated.cacheHit ? "（已读取服务端缓存）" : "";
-      toast.success(`签章与验签已通过，已加载已签 PDF，可直接下载保存${hitSuffix}。`);
-    }
-  } catch (failure) {
-    if (!lifetime.signal.aborted) {
-      toast.error(errorText(failure));
-    }
-  } finally {
-    busy.value = false;
-  }
-}
-
-const stampModeLabel: Record<string, string> = {
-  UNSIGNED_FIELD: "已有未签名域",
-  KEYWORD: "关键字定位",
-  PLACEMENT: "指定坐标",
-  DEFAULT_FALLBACK: "未命中关键字，已回退末页默认位置",
-  DEFAULT_LAST_PAGE: "末页默认位置",
-};
-
-async function handleMockStamped(result: MockStampResult) {
-  busy.value = true;
-  try {
-    const updated = await commitBinaryResult(result, "MOCK_STAMPED");
-    if (!updated?.inspected) return;
-    if (result.stampPage && result.stampPage <= updated.inspected.pageCount) {
-      page.value = result.stampPage;
-    }
-    const modeDesc = (result.stampMode && stampModeLabel[result.stampMode]) || "默认定位";
-    const scopeDesc = result.allPages
-      ? `全 ${updated.inspected.pageCount} 页`
-      : result.stampPage
-        ? `第 ${result.stampPage} 页`
-        : "目标页";
-    const sigDesc = result.signatureState ? "已写入模拟数字签名" : "纯可视化印章";
-    const hitSuffix = result.cacheHit || updated.cacheHit ? " · 已读取服务端缓存" : "";
-    toast.success(
-      `模拟盖章完成（${modeDesc} · ${scopeDesc} · ${sigDesc}${hitSuffix}），可检查签名或下载。`,
-    );
-  } catch (failure) {
-    if (!lifetime.signal.aborted) {
-      toast.error(errorText(failure));
-    }
-  } finally {
-    busy.value = false;
-  }
-}
+const { pendingKind, recovery, downloadRecovery, submitSigning } = useWorkbenchActions(
+  { busy, inspecting, writeSnapshot, commitBinaryResult },
+  lifetime.signal,
+  page,
+);
 
 watch(
   () => route.query.tool,
@@ -771,6 +725,19 @@ onBeforeUnmount(() => {
       @open-recent="handleOpenRecent"
     />
 
+    <InfoNotice
+      v-if="recovery"
+      tone="warn"
+      variant="banner"
+      title="签章结果已返回，工作台重新解析失败"
+      :description="recovery.filename"
+    >
+      <template #trailing>
+        <Button size="sm" variant="outline" @click="downloadRecovery">下载结果</Button>
+        <Button size="sm" variant="ghost" @click="recovery = undefined">放弃结果</Button>
+      </template>
+    </InfoNotice>
+
     <main class="workbench-main min-h-0 flex-1" :class="{ 'overflow-y-auto': !currentSnapshot }">
       <div
         v-if="currentSnapshot && displayedSnapshot"
@@ -914,7 +881,7 @@ onBeforeUnmount(() => {
           @open-cos-ref="openCosRef"
           @diagnostics-locate-field="selectField"
           @update:page="page = $event"
-          @update:busy="busy = $event"
+          :pending-kind="pendingKind"
           @update:stream-keyword="streamSync.streamKeyword.value = $event"
           @sidebar-pointerdown="startSidebarResize"
           @sidebar-pointermove="moveSidebarResize"
@@ -933,8 +900,7 @@ onBeforeUnmount(() => {
           @xfa-update-binding="xfaWorkspace.updateXfaBinding"
           @xfa-reset-bindings="xfaWorkspace.resetXfaBindings"
           @xfa-apply-bindings="xfaWorkspace.applyXfaTemplateBindings"
-          @signed="handleSigned"
-          @mock-stamped="handleMockStamped"
+          @submit-signing="submitSigning"
           @signature-locate="locateSignature"
           @stream-retry="streamSync.retryStream"
           @stream-raw-request="

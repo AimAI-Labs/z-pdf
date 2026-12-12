@@ -395,6 +395,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
   async function commitBinaryResult(
     result: BinaryPdfResult,
     kind: Extract<SnapshotKind, "EDITED" | "SIGNED" | "MOCK_STAMPED">,
+    isCurrent: () => boolean = () => true,
   ): Promise<PdfSnapshot | undefined> {
     const reinspected = await inspectPdf(
       result.bytes,
@@ -402,7 +403,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       options.lifetimeSignal,
       result.cached ? result.sha256 : undefined,
     );
-    if (options.lifetimeSignal.aborted) return undefined;
+    if (options.lifetimeSignal.aborted || !isCurrent()) return undefined;
     const nextSnapshot: PdfSnapshot = {
       key: nextSnapshotKey(reinspected.sha256),
       cacheKey: reinspected.cached ? reinspected.sha256 : undefined,

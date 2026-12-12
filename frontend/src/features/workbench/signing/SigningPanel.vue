@@ -16,11 +16,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
 import {
   errorText,
-  signPdf,
   verifyPdf,
-  type BinaryPdfResult,
+  type SigningRequest,
   type InspectResult,
-  type MockStampResult,
   type SignaturePlacement,
   type VerifyResult,
 } from "../api";
@@ -49,23 +47,22 @@ const props = defineProps<{
   writeEnabled: boolean;
   canMockStamp: boolean;
   blocked: boolean;
+  pendingKind?: SigningRequest["kind"];
   unsaved: boolean;
   placement?: SignaturePlacement;
 }>();
 
 const emit = defineEmits<{
-  submitting: [boolean];
-  signed: [BinaryPdfResult];
-  "mock-stamped": [MockStampResult];
+  submit: [request: SigningRequest];
   "locate-signature": [fieldName: string, pageNumber: number];
 }>();
 
 const detectedSignatureLocations = computed(() => props.inspected.signatures ?? []);
 
 const subTab = ref<SigningSubTab>(props.inspected.hasSignature ? "locate" : "mock");
-const signing = ref(false);
+const signing = computed(() => props.pendingKind === "SIGNED");
 const verifying = ref(false);
-const mocking = ref(false);
+const mocking = computed(() => props.pendingKind === "MOCK_STAMPED");
 const verification = shallowRef<VerifyResult>();
 const lifetime = new AbortController();
 
@@ -96,28 +93,9 @@ watch(subTab, (current) => {
   }
 });
 
-async function executeSign() {
-  if (!canSubmit.value) return;
-  signing.value = true;
-  emit("submitting", true);
-  try {
-    const result = await signPdf(
-      props.bytes,
-      props.filename,
-      props.placement,
-      lifetime.signal,
-      props.cacheKey,
-    );
-    if (!lifetime.signal.aborted) {
-      emit("signed", result);
-    }
-  } catch (failure) {
-    if (!lifetime.signal.aborted) {
-      toast.error(errorText(failure));
-    }
-  } finally {
-    signing.value = false;
-    emit("submitting", false);
+function executeSign() {
+  if (canSubmit.value) {
+    emit("submit", { kind: "SIGNED", snapshotKey: props.snapshotKey, placement: props.placement });
   }
 }
 
@@ -144,15 +122,7 @@ async function runVerify() {
   }
 }
 
-function handleMockingChange(active: boolean) {
-  mocking.value = active;
-  emit("submitting", active);
-}
-
-onBeforeUnmount(() => {
-  lifetime.abort();
-  if (signing.value) emit("submitting", false);
-});
+onBeforeUnmount(() => lifetime.abort());
 </script>
 
 <template>
@@ -418,18 +388,14 @@ onBeforeUnmount(() => {
 
         <MockStampForm
           :snapshot-key="snapshotKey"
-          :cache-key="cacheKey"
-          :bytes="bytes"
-          :filename="filename"
           :inspected="inspected"
           :write-enabled="writeEnabled"
           :can-mock-stamp="canMockStamp"
           :busy="anyActive"
           :unsaved="unsaved"
           :placement="placement"
-          :signal="lifetime.signal"
-          @mocking="handleMockingChange"
-          @mock-stamped="emit('mock-stamped', $event)"
+          :submitting="mocking"
+          @submit="emit('submit', $event)"
         />
       </TabsContent>
     </Tabs>

@@ -18,6 +18,10 @@ export interface SignaturePlacement {
 
 export type MockStampLocateMode = "AUTO" | "UNSIGNED_FIELD" | "KEYWORD" | "PLACEMENT";
 
+export type SigningRequest =
+  | { kind: "SIGNED"; snapshotKey: string; placement?: SignaturePlacement }
+  | { kind: "MOCK_STAMPED"; snapshotKey: string; options: MockStampOptions; image: File | null };
+
 export interface MockStampOptions {
   locateMode?: MockStampLocateMode;
   stampKey?: string;

@@ -12,11 +12,9 @@ import {
 } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import {
-  errorText,
-  mockStampPdf,
   type InspectResult,
   type MockStampLocateMode,
-  type MockStampResult,
+  type SigningRequest,
   type SignaturePlacement,
 } from "../api";
 import { renderMockSealDataUrl } from "../mockSealPreview";
@@ -27,21 +25,17 @@ const MAX_SEAL_IMAGE_BYTES = 2 * 1024 * 1024;
 
 const props = defineProps<{
   snapshotKey: string;
-  cacheKey?: string;
-  bytes: Uint8Array;
-  filename: string;
   inspected: InspectResult;
   writeEnabled: boolean;
   canMockStamp: boolean;
   busy: boolean;
   unsaved: boolean;
   placement?: SignaturePlacement;
-  signal: AbortSignal;
+  submitting: boolean;
 }>();
 
 const emit = defineEmits<{
-  mocking: [boolean];
-  "mock-stamped": [MockStampResult];
+  submit: [request: SigningRequest];
 }>();
 
 const sealSource = ref<"builtin" | "upload">("builtin");
@@ -61,7 +55,6 @@ const attachSignature = ref(true);
 const signerName = ref("");
 const signReason = ref("");
 const signLocation = ref("");
-const submitting = ref(false);
 
 const signatureFields = computed(() =>
   props.inspected.fields.filter((field) => field.kind === "SIGNATURE"),
@@ -93,12 +86,7 @@ const validationMessage = computed(() => {
 });
 
 const canSubmit = computed(
-  () =>
-    !props.busy &&
-    !submitting.value &&
-    props.canMockStamp &&
-    !props.unsaved &&
-    !validationMessage.value,
+  () => !props.busy && props.canMockStamp && !props.unsaved && !validationMessage.value,
 );
 
 function revokeCustomSealUrl() {
@@ -146,58 +134,39 @@ watch(
   },
 );
 
-async function executeMockStamp() {
+function executeMockStamp() {
   if (!canSubmit.value) return;
-  submitting.value = true;
-  emit("mocking", true);
-  try {
-    const resolvedWidth = Number.isFinite(stampWidth.value)
-      ? Math.min(400, Math.max(24, stampWidth.value))
-      : 110;
-    const resolvedHeight = Number.isFinite(stampHeight.value)
-      ? Math.min(400, Math.max(24, stampHeight.value))
-      : 110;
+  const resolvedWidth = Number.isFinite(stampWidth.value)
+    ? Math.min(400, Math.max(24, stampWidth.value))
+    : 110;
+  const resolvedHeight = Number.isFinite(stampHeight.value)
+    ? Math.min(400, Math.max(24, stampHeight.value))
+    : 110;
 
-    const result = await mockStampPdf(
-      props.bytes,
-      props.filename,
-      {
-        locateMode: locateMode.value,
-        stampKey: stampKey.value.trim() || undefined,
-        allPage: allPage.value,
-        placement: props.placement,
-        attachSignature: attachSignature.value,
-        signatureFieldName:
-          signatureFieldName.value !== AUTO_SIGNATURE_FIELD ? signatureFieldName.value : undefined,
-        sealText: sealText.value,
-        sealSubText: sealSubText.value,
-        signerName: signerName.value.trim() || undefined,
-        reason: signReason.value.trim() || undefined,
-        location: signLocation.value.trim() || undefined,
-        stampWidth: resolvedWidth,
-        stampHeight: resolvedHeight,
-      },
-      sealSource.value === "upload" ? customSealFile.value : null,
-      props.signal,
-      props.cacheKey,
-    );
-    if (!props.signal.aborted) {
-      emit("mock-stamped", result);
-    }
-  } catch (failure) {
-    if (!props.signal.aborted) {
-      toast.error(errorText(failure));
-    }
-  } finally {
-    submitting.value = false;
-    emit("mocking", false);
-  }
+  emit("submit", {
+    kind: "MOCK_STAMPED",
+    snapshotKey: props.snapshotKey,
+    options: {
+      locateMode: locateMode.value,
+      stampKey: stampKey.value.trim() || undefined,
+      allPage: allPage.value,
+      placement: props.placement,
+      attachSignature: attachSignature.value,
+      signatureFieldName:
+        signatureFieldName.value !== AUTO_SIGNATURE_FIELD ? signatureFieldName.value : undefined,
+      sealText: sealText.value,
+      sealSubText: sealSubText.value,
+      signerName: signerName.value.trim() || undefined,
+      reason: signReason.value.trim() || undefined,
+      location: signLocation.value.trim() || undefined,
+      stampWidth: resolvedWidth,
+      stampHeight: resolvedHeight,
+    },
+    image: sealSource.value === "upload" ? customSealFile.value : null,
+  });
 }
 
-onBeforeUnmount(() => {
-  revokeCustomSealUrl();
-  if (submitting.value) emit("mocking", false);
-});
+onBeforeUnmount(revokeCustomSealUrl);
 </script>
 
 <template>
