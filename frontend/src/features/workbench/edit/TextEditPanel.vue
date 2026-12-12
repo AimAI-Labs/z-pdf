@@ -55,7 +55,7 @@ function revert(key: string) {
     <InfoNotice
       tone="info"
       title="页面文本编辑"
-      description="双击页面文字改字，拖动改变位置，选中后按 Delete 删除。应用后会生成新 PDF：原文从内容流中移除，新文字按目标位置重绘。"
+      description="双击页面文字改字，拖动改变位置，选中后按 Delete 删除。应用后生成新 PDF。增量历史或矩形覆盖下可能保留原文，请勿用于敏感信息脱敏。"
     />
 
     <div class="flex flex-wrap items-center gap-2">

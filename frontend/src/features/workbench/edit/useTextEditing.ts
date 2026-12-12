@@ -116,6 +116,7 @@ export function useTextEditing() {
     return [...drafts.values()].map((draft) => ({
       pageIndex: draft.pageIndex,
       rects: draft.rects,
+      original: draft.original,
       text: draft.removed ? "" : draft.text,
       x: draft.baselineX + draft.dx,
       y: draft.baselineY + draft.dy,

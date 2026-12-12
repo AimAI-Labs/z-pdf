@@ -20,6 +20,7 @@ const messages: Record<string, string> = {
   FIELD_VALIDATION_FAILED: "部分字段未通过校验，未生成修改后的 PDF。",
   PDF_FONT_UNAVAILABLE: "服务端配置的 PDF 字体不可用。",
   FONT_MISSING_GLYPH: "PDF 字体缺少所需字符。",
+  AMBIGUOUS_TEXT_BLOCK: "无法完整定位原文，已停止写入以保护相邻文字。请缩小编辑范围后重试。",
   INVALID_TEXT: "文字为空、超长或含有不支持的换行或控制字符。",
   UNKNOWN_OPTION: "所选值已不可用。",
   UNKNOWN_OR_READ_ONLY_FIELD: "字段不存在或为只读。",

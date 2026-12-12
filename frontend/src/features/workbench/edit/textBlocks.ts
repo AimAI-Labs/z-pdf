@@ -139,7 +139,10 @@ export function extractTextBlocks(pageIndex: number, items: readonly PdfTextItem
     };
     for (const fragment of row) {
       const previous = current.at(-1);
-      if (previous && fragment.rect.x1 - previous.rect.x2 > Math.max(2, previous.fontSize * 1.6)) {
+      if (
+        current.length >= 64 ||
+        (previous && fragment.rect.x1 - previous.rect.x2 > Math.max(2, previous.fontSize * 1.6))
+      ) {
         flush();
       }
       current.push(fragment);

@@ -535,6 +535,7 @@ export interface PdfRect2D {
 
 /** 单条页面文本编辑：命中区域、新文本、目标基线起点与字号。 */
 export interface TextEditChange {
+  original: string;
   pageIndex: number;
   rects: PdfRect2D[];
   text: string;

@@ -58,12 +58,8 @@ public class PdfTextEditor {
 
     /** 文本块矩形（PDF 用户空间，左下与右上两点）。 */
     public record Rect(float x1, float y1, float x2, float y2) {
-        boolean hits(float x, float y) {
-            float left = Math.min(x1, x2) - HIT_EPSILON;
-            float right = Math.max(x1, x2) + HIT_EPSILON;
-            float bottom = Math.min(y1, y2) - HIT_EPSILON;
-            float top = Math.max(y1, y2) + HIT_EPSILON;
-            return x >= left && x <= right && y >= bottom && y <= top;
+        boolean containsBaseline(float y) {
+            return y >= Math.min(y1, y2) - HIT_EPSILON && y <= Math.max(y1, y2) + HIT_EPSILON;
         }
 
         float width() {
@@ -77,7 +73,10 @@ public class PdfTextEditor {
 
     /** 单条文本编辑：命中矩形组、新文本、目标基线起点与字号，removed 表示仅删除不重绘。 */
     public record Change(int pageIndex, List<Rect> rects, String text, float x, float y, Float fontSize,
-            boolean removed) {
+            boolean removed, String original) {
+        public Change(int pageIndex, List<Rect> rects, String text, float x, float y, Float fontSize, boolean removed) {
+            this(pageIndex, rects, text, x, y, fontSize, removed, null);
+        }
     }
 
     public record Outcome(int pageCount, int erased, int covered, int drawn, boolean coverFallback,
@@ -101,6 +100,7 @@ public class PdfTextEditor {
                 byPage.computeIfAbsent(change.pageIndex(), key -> new ArrayList<>()).add(change);
             }
             for (var entry : byPage.entrySet()) {
+                fonts.byName.clear(); // Font names are local to the page's resource dictionary.
                 processPage(document, document.getPage(entry.getKey() + 1), entry.getValue(), stats, fonts);
             }
             stats.pageCount = pageCount;
@@ -124,11 +124,13 @@ public class PdfTextEditor {
         List<Draw> draws = new ArrayList<>();
 
         for (Change change : changes) {
-            int hit = claim(commands, claimed, change);
-            if (hit >= 0) {
-                PdfPageTextScanner.TextCommand command = commands.get(hit);
-                claimed[hit] = true;
-                replacements.addAll(command.replacements());
+            var matches = matchBlock(commands, claimed, change);
+            if (!matches.isEmpty()) {
+                var command = commands.get(matches.getFirst());
+                for (int hit : matches) {
+                    claimed[hit] = true;
+                    replacements.addAll(commands.get(hit).replacements());
+                }
                 stats.erased++;
                 if (!change.removed()) {
                     draws.add(new Draw(change, command));
@@ -146,18 +148,8 @@ public class PdfTextEditor {
 
         if (!replacements.isEmpty() && scan.supported()) {
             byte[] rewritten = rewrite(raw, replacements);
-            if (rewritten != null) {
-                erased = rewritten;
-            } else {
-                replacements.clear();
-                for (Change change : changes) {
-                    if (!coverRegions.contains(change)) {
-                        coverRegions.add(change);
-                        stats.covered++;
-                        stats.coverFallback = true;
-                    }
-                }
-            }
+            if (rewritten == null) throw ambiguousText();
+            erased = rewritten;
         }
 
         boolean needDraw = !coverRegions.isEmpty() || !draws.isEmpty();
@@ -245,19 +237,56 @@ public class PdfTextEditor {
         stats.drawn++;
     }
 
-    private int claim(List<PdfPageTextScanner.TextCommand> commands, boolean[] claimed, Change change) {
+    private static List<Integer> matchBlock(List<PdfPageTextScanner.TextCommand> commands, boolean[] claimed,
+            Change change) {
+        var hits = new ArrayList<Integer>();
+        boolean[] covered = new boolean[change.rects().size()];
+        float blockLeft = change.rects().stream().map(rect -> Math.min(rect.x1(), rect.x2()))
+                .min(Float::compare).orElseThrow();
+        float right = change.rects().stream().map(rect -> Math.max(rect.x1(), rect.x2())).max(Float::compare).orElseThrow();
         for (int index = 0; index < commands.size(); index++) {
-            if (claimed[index]) {
-                continue;
-            }
-            PdfPageTextScanner.TextCommand command = commands.get(index);
-            for (Rect rect : change.rects()) {
-                if (rect.hits(command.x(), command.y())) {
-                    return index;
+            var command = commands.get(index);
+            boolean intersects = false;
+            for (int i = 0; i < covered.length; i++) {
+                Rect rect = change.rects().get(i);
+                float left = Math.min(rect.x1(), rect.x2());
+                float end = Math.max(rect.x1(), rect.x2());
+                if (command.x() >= end - 0.1f || command.endX() <= left + 0.1f
+                        || !rect.containsBaseline(command.y())) continue;
+                if (claimed[index] || command.x() < blockLeft - HIT_EPSILON || command.endX() > right + HIT_EPSILON) {
+                    throw ambiguousText();
                 }
+                intersects = true;
+                covered[i] = true;
             }
+            if (intersects) hits.add(index);
         }
-        return -1;
+        if (hits.isEmpty()) return hits;
+        for (boolean matched : covered) {
+            if (!matched) throw ambiguousText();
+        }
+        hits.sort(Comparator.comparingDouble(i -> commands.get(i).x()));
+        var original = new StringBuilder();
+        float previousEnd = Float.NEGATIVE_INFINITY;
+        for (int hit : hits) {
+            var command = commands.get(hit);
+            if (command.x() < previousEnd - HIT_EPSILON) throw ambiguousText();
+            original.append(command.text());
+            previousEnd = command.endX();
+        }
+        if (change.original() != null && !normalized(original.toString()).equals(normalized(change.original()))) {
+            throw ambiguousText();
+        }
+        return hits;
+    }
+
+    private static String normalized(String text) {
+        return java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC).replaceAll("(?U)\\s+", "");
+    }
+
+    private static ApiProblem ambiguousText() {
+        return new ApiProblem(HttpStatus.CONFLICT, "AMBIGUOUS_TEXT_BLOCK",
+                "Cannot match the full source text without changing nearby text.");
     }
 
     /** 按字节区间把命中指令替换为等义空操作，保留其余内容原样。 */

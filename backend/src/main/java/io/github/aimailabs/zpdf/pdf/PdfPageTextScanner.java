@@ -1,10 +1,14 @@
 package io.github.aimailabs.zpdf.pdf;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.itextpdf.io.source.PdfTokenizer;
+import com.itextpdf.kernel.pdf.PdfString;
 import com.itextpdf.kernel.font.PdfFont;
 import com.itextpdf.kernel.font.PdfFontFactory;
 import com.itextpdf.kernel.pdf.PdfDictionary;
@@ -29,18 +33,13 @@ final class PdfPageTextScanner {
      * 一条文本绘制指令：基线起点（用户空间）、字体资源名、字号、填充色（RGB，未知为 null），
      * 以及使其失效的替换点。
      */
-    record TextCommand(float x, float y, String fontName, float fontSize, float[] fillColor,
+    record TextCommand(float x, float y, float endX, String text, String fontName, float fontSize, float[] fillColor,
             List<Replacement> replacements) {
     }
 
     record Scan(List<TextCommand> commands, boolean supported) {
     }
 
-    private static final byte[] EMPTY_STRING = bytes("()");
-    private static final byte[] EMPTY_ARRAY = bytes("[]");
-    private static final byte[] NEXT_LINE = bytes("T*");
-
-    private final PdfPage page;
     private final PdfResources resources;
     private final byte[] raw;
     private final Map<String, PdfFont> fontCache = new LinkedHashMap<>();
@@ -61,7 +60,6 @@ final class PdfPageTextScanner {
     private PdfFont font;
 
     private PdfPageTextScanner(PdfPage page, byte[] raw) {
-        this.page = page;
         this.resources = page.getResources();
         this.raw = raw;
     }
@@ -196,57 +194,21 @@ final class PdfPageTextScanner {
             case "Ts", "Tr" -> {
                 // 文本抬升与渲染模式不影响基线起点。
             }
-            case "Tj" -> {
-                PdfContentLexer.Token text = lastString(operands);
-                if (text == null) {
-                    return;
-                }
-                addCommand(new Replacement(text.start(), text.end(), EMPTY_STRING));
-                advance(stringAdvance(text));
-            }
-            case "TJ" -> {
-                PdfContentLexer.Token arrayStart = operands.getFirst();
-                PdfContentLexer.Token arrayEnd = operands.getLast();
-                if (arrayStart.kind() != PdfContentLexer.Kind.ARRAY_START
-                        || arrayEnd.kind() != PdfContentLexer.Kind.ARRAY_END) {
-                    return;
-                }
-                float advance = 0;
-                for (int index = 1; index < operands.size() - 1; index++) {
-                    PdfContentLexer.Token element = operands.get(index);
-                    if (element.isString()) {
-                        advance += stringAdvance(element);
-                    } else if (element.kind() == PdfContentLexer.Kind.NUMBER) {
-                        advance -= number(element) / 1000f * fontSize * horizontalScale / 100f;
-                    }
-                }
-                // 整个数组替换为空数组，连同内部字符串一次性失效。
-                addCommand(new Replacement(arrayStart.start(), arrayEnd.end(), EMPTY_ARRAY));
-                advance(advance);
-            }
-            case "'" -> {
-                PdfContentLexer.Token text = lastString(operands);
-                if (text == null) {
-                    return;
-                }
-                nextLine();
-                // T* 不带操作数，必须连操作数字符串一起替换，否则留下非法语法。
-                addCommand(new Replacement(text.start(), keyword.end(), NEXT_LINE));
-                advance(stringAdvance(text));
-            }
-            case "\"" -> {
-                PdfContentLexer.Token text = lastString(operands);
-                if (text == null) {
-                    return;
-                }
-                float[] values = numbers(operands, 2);
-                if (values != null) {
+            case "Tj", "TJ", "'", "\"" -> {
+                if (operands.isEmpty()) return;
+                String prefix = "";
+                if ("\"".equals(operator)) {
+                    float[] values = numbers(operands, 2);
+                    if (values == null) return;
                     wordSpacing = values[0];
                     characterSpacing = values[1];
+                    prefix = operands.get(0).text() + " Tw " + operands.get(1).text() + " Tc ";
                 }
-                nextLine();
-                addCommand(new Replacement(operands.getFirst().start(), keyword.end(), NEXT_LINE));
-                advance(stringAdvance(text));
+                if ("'".equals(operator) || "\"".equals(operator)) {
+                    nextLine();
+                    prefix += "T* ";
+                }
+                scanText(operands, keyword, prefix);
             }
             default -> {
                 // 其余操作符不影响文本定位。
@@ -256,19 +218,39 @@ final class PdfPageTextScanner {
 
     private boolean tracking = false;
 
-    private void addCommand(Replacement replacement) {
-        addCommand(List.of(replacement));
-    }
-
-    private void addCommand(List<Replacement> replacements) {
-        if (!tracking) {
-            return;
+    private void scanText(List<PdfContentLexer.Token> operands, PdfContentLexer.Token keyword, String prefix) {
+        if (!tracking || font == null || fontSize == 0) return;
+        var text = new StringBuilder();
+        double units = 0;
+        for (var token : operands) {
+            if (token.kind() == PdfContentLexer.Kind.NUMBER && "TJ".equals(keyword.text())) {
+                units -= number(token);
+            } else if (token.isString()) {
+                byte[] content = Arrays.copyOfRange(raw, token.start() + 1, token.end() - 1);
+                var string = new PdfString(PdfTokenizer.decodeStringContent(content,
+                        token.kind() == PdfContentLexer.Kind.HEX_STRING));
+                String decoded = font.decode(string);
+                text.append(decoded);
+                long spaces = decoded.chars().filter(c -> c == ' ').count();
+                units += font.getContentWidth(string)
+                        + (characterSpacing * font.decodeIntoGlyphLine(string).size() + wordSpacing * spaces)
+                                * 1000d / fontSize;
+            }
         }
+        if (!Double.isFinite(units)) return;
         float[] origin = multiply(textMatrix, ctm);
+        advance((float) (units * fontSize * horizontalScale / 100000d));
+        float[] end = multiply(textMatrix, ctm);
+        if (text.isEmpty() || Math.abs(end[5] - origin[5]) > 0.5f || end[4] < origin[4]) return;
+
+        // A numeric TJ advances the text matrix without drawing, so following runs stay put.
+        String shift = BigDecimal.valueOf(-units).stripTrailingZeros().toPlainString();
+        var replacement = new Replacement(operands.getFirst().start(), keyword.end(),
+                bytes(prefix + "[" + shift + "] TJ"));
         float scale = (float) Math.hypot(textMatrix[0], textMatrix[1]);
         float resolved = fontSize <= 0 ? 0 : fontSize * (scale < 1e-3f ? 1 : scale);
-        commands.add(new TextCommand(origin[4], origin[5], fontName, resolved, fillColor.clone(),
-                List.copyOf(replacements)));
+        commands.add(new TextCommand(origin[4], origin[5], end[4], text.toString(), fontName, resolved,
+                fillColor.clone(), List.of(replacement)));
     }
 
     private static float[] cmykToRgb(float[] cmyk) {
@@ -289,71 +271,6 @@ final class PdfPageTextScanner {
         textMatrix = multiply(new float[] { 1, 0, 0, 1, amount, 0 }, textMatrix);
     }
 
-    private float stringAdvance(PdfContentLexer.Token token) {
-        if (font == null || fontSize == 0) {
-            return 0;
-        }
-        String value = literalText(token);
-        if (value.isEmpty()) {
-            return 0;
-        }
-        int width;
-        try {
-            width = font.getWidth(value);
-        } catch (RuntimeException e) {
-            width = 0;
-        }
-        float scaled = width / 1000f * fontSize + characterSpacing * value.length();
-        return scaled * horizontalScale / 100f;
-    }
-
-    /** 取字符串 token 的原始内容（去掉定界符并反转义），用于估算前进宽度。 */
-    private String literalText(PdfContentLexer.Token token) {
-        if (token.kind() == PdfContentLexer.Kind.HEX_STRING) {
-            return "";
-        }
-        int start = token.start() + 1;
-        int end = Math.min(token.end() - 1, raw.length);
-        if (end <= start) {
-            return "";
-        }
-        StringBuilder text = new StringBuilder(end - start);
-        for (int index = start; index < end; index++) {
-            int current = raw[index] & 0xFF;
-            if (current != '\\') {
-                text.append((char) current);
-                continue;
-            }
-            if (++index >= end) {
-                break;
-            }
-            int escaped = raw[index] & 0xFF;
-            switch (escaped) {
-                case 'n' -> text.append('\n');
-                case 'r' -> text.append('\r');
-                case 't' -> text.append('\t');
-                case 'b' -> text.append('\b');
-                case 'f' -> text.append('\f');
-                default -> {
-                    if (escaped >= '0' && escaped <= '7') {
-                        int value = 0;
-                        int digits = 0;
-                        while (digits < 3 && index < end && raw[index] >= '0' && raw[index] <= '7') {
-                            value = value * 8 + (raw[index] - '0');
-                            index++;
-                            digits++;
-                        }
-                        index--;
-                        text.append((char) (value & 0xFF));
-                    } else {
-                        text.append((char) escaped);
-                    }
-                }
-            }
-        }
-        return text.toString();
-    }
-
     private PdfFont resolveFont(String name) {
         return fontCache.computeIfAbsent(name, key -> {
             if (resources == null) {
@@ -367,15 +284,6 @@ final class PdfPageTextScanner {
                 return null;
             }
         });
-    }
-
-    private static PdfContentLexer.Token lastString(List<PdfContentLexer.Token> operands) {
-        for (int index = operands.size() - 1; index >= 0; index--) {
-            if (operands.get(index).isString()) {
-                return operands.get(index);
-            }
-        }
-        return null;
     }
 
     private static String firstName(List<PdfContentLexer.Token> operands) {
