@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, type Ref } from "vue";
 import type { PdfRect2D, TextEditChange } from "../types";
 import type { TextBlock } from "./textBlocks";
 
@@ -22,7 +22,7 @@ function hasMeaningfulChange(draft: TextEditDraft): boolean {
   return draft.removed || draft.text !== draft.original || draft.dx !== 0 || draft.dy !== 0;
 }
 
-export function useTextEditing() {
+export function useTextEditing(locked: Ref<boolean>) {
   const enabled = ref(false);
   const selectedKey = ref<string | null>(null);
   const drafts = reactive(new Map<string, TextEditDraft>());
@@ -67,6 +67,7 @@ export function useTextEditing() {
   }
 
   function commit(draft: TextEditDraft) {
+    if (locked.value) return;
     if (hasMeaningfulChange(draft)) drafts.set(draft.blockKey, draft);
     else drafts.delete(draft.blockKey);
   }
@@ -81,6 +82,7 @@ export function useTextEditing() {
   }
 
   function restoreBlock(block: TextBlock) {
+    if (locked.value) return;
     drafts.delete(block.key);
     if (selectedKey.value === block.key) selectedKey.value = null;
   }

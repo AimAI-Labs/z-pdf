@@ -3,9 +3,7 @@ import { toast } from "@/components/ui/toast";
 import { triggerPdfDownload } from "@/lib/download";
 import {
   editPdfXfaTemplate,
-  errorText,
   inspectPdfXfa,
-  type BinaryPdfResult,
   type Health,
   type InspectResult,
   type PdfStreamResult,
@@ -17,6 +15,7 @@ import {
 } from "../api";
 import { findStaticXfaField, type XfaPageField } from "../xfaLocate";
 import { useSnapshotResource } from "./useSnapshotResource";
+import type { useWorkbenchActions } from "./useWorkbenchActions";
 import type { PdfSnapshot } from "./useWorkbenchSnapshot";
 
 export interface XfaPreviewLocator {
@@ -53,7 +52,7 @@ export interface UseXfaWorkspaceOptions {
     bumpScrollToken: () => void;
   };
   getPreviewLocator: () => XfaPreviewLocator | null | undefined;
-  commitBinaryResult: (result: BinaryPdfResult, kind: "EDITED") => Promise<PdfSnapshot | undefined>;
+  runWrite: ReturnType<typeof useWorkbenchActions>["runWrite"];
 }
 
 export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
@@ -266,13 +265,14 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
   }
 
   function updateXfaBinding(nodePath: string, change: XfaBindingChange | undefined): void {
-    if (options.readOnly.value) return;
+    if (options.readOnly.value || options.busy.value || options.inspecting.value) return;
     if (!change) xfaBindingDraft.value.delete(nodePath);
     else xfaBindingDraft.value.set(nodePath, change);
   }
 
   function resetXfaBindings(): void {
-    if (!options.readOnly.value) xfaBindingDraft.value.clear();
+    if (!options.readOnly.value && !options.busy.value && !options.inspecting.value)
+      xfaBindingDraft.value.clear();
   }
 
   function templateExportFilename(original: string): string {
@@ -305,33 +305,28 @@ export function useXfaWorkspace(options: UseXfaWorkspaceOptions) {
       }
     }
 
-    options.busy.value = true;
-    try {
-      const edited = await editPdfXfaTemplate(
-        snapshot.bytes,
-        snapshot.filename,
-        changes,
-        options.lifetimeSignal,
-        snapshot.cacheKey,
-      );
-      if (options.lifetimeSignal.aborted) return;
-      const nextSnapshot = await options.commitBinaryResult(edited, "EDITED");
-      if (!nextSnapshot) return;
-      void loadXfa(nextSnapshot, true);
-      const hitSuffix = edited.cacheHit || nextSnapshot.cacheHit ? "（已读取服务端缓存）" : "";
-      if (exportAfter) {
-        triggerPdfDownload(edited.bytes, edited.filename);
-        toast.success(`模板绑定已更新并导出新 PDF 模板${hitSuffix}。`);
-      } else {
-        toast.success(`XFA 模板绑定已更新，可在右侧继续查看或导出${hitSuffix}。`);
-      }
-    } catch (failure) {
-      if (!options.lifetimeSignal.aborted) {
-        toast.error(errorText(failure));
-      }
-    } finally {
-      options.busy.value = false;
-    }
+    await options.runWrite(
+      snapshot,
+      "EDITED",
+      () =>
+        editPdfXfaTemplate(
+          snapshot.bytes,
+          snapshot.filename,
+          changes,
+          options.lifetimeSignal,
+          snapshot.cacheKey,
+        ),
+      (edited, nextSnapshot) => {
+        void loadXfa(nextSnapshot, true);
+        const hitSuffix = edited.cacheHit || nextSnapshot.cacheHit ? "（已读取服务端缓存）" : "";
+        if (exportAfter) {
+          triggerPdfDownload(edited.bytes, edited.filename);
+          toast.success(`模板绑定已更新并导出新 PDF 模板${hitSuffix}。`);
+        } else {
+          toast.success(`XFA 模板绑定已更新，可在右侧继续查看或导出${hitSuffix}。`);
+        }
+      },
+    );
   }
 
   return {

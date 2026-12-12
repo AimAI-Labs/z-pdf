@@ -395,7 +395,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
   async function commitBinaryResult(
     result: BinaryPdfResult,
     kind: Extract<SnapshotKind, "EDITED" | "SIGNED" | "MOCK_STAMPED">,
-    isCurrent: () => boolean = () => true,
+    isCurrent: () => boolean,
   ): Promise<PdfSnapshot | undefined> {
     const reinspected = await inspectPdf(
       result.bytes,

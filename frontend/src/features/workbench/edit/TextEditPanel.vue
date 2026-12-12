@@ -133,7 +133,14 @@ function revert(key: string) {
               {{ change.text }}
             </p>
           </div>
-          <Button type="button" variant="ghost" size="sm" @click="revert(change.key)">撤销</Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            :disabled="busy || inspecting"
+            @click="revert(change.key)"
+            >撤销</Button
+          >
         </div>
       </li>
     </ol>

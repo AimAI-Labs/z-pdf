@@ -7,6 +7,7 @@ export interface ConfirmDialogState {
   confirmText?: string;
   cancelText?: string;
   confirmVariant?: ButtonVariants["variant"];
+  alternative?: { label: string; run: () => void };
   accept: () => void;
   cancel?: () => void;
 }
@@ -21,10 +22,11 @@ export function useConfirmDialog() {
     confirmation.value = options;
   }
 
-  function closeConfirm(accept: boolean): void {
+  function closeConfirm(accept: boolean | "alternative"): void {
     const pending = confirmation.value;
     confirmation.value = undefined;
-    if (accept) pending?.accept();
+    if (accept === "alternative") pending?.alternative?.run();
+    else if (accept) pending?.accept();
     else pending?.cancel?.();
   }
 

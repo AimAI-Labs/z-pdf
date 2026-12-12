@@ -110,8 +110,18 @@ function setBase64Open(open: boolean) {
 }
 
 function setTextEditOpen(open: boolean) {
+  if (busy.value || inspecting.value) return;
+  if (open && fieldDirty.value) {
+    guardWrite(() => {
+      draft.value.clear();
+      fieldErrors.value.clear();
+      xfaWorkspace.resetXfaBindings();
+      setTextEditOpen(true);
+    });
+    return;
+  }
   if (open) {
-    if (!currentSnapshot.value?.inspected || busy.value || inspecting.value) return;
+    if (!currentSnapshot.value?.inspected) return;
     if (pdfLayers.activeRevision.value !== null) {
       pdfLayers.selectRevision(null);
     }
@@ -174,7 +184,13 @@ const {
   askDiscard: (title, description, accept) => askDiscardImpl(title, description, accept),
 });
 
-const textEditing = useTextEditing();
+const { pendingKind, recovery, downloadRecovery, submitSigning, runWrite } = useWorkbenchActions(
+  { busy, inspecting, writeSnapshot, commitBinaryResult },
+  lifetime.signal,
+  page,
+);
+
+const textEditing = useTextEditing(busy);
 const inspected = computed(() => displayedSnapshot.value?.inspected);
 const dynamicXfa = computed(() => displayedSnapshot.value?.dynamicXfa === true);
 const isXfaDocument = computed(
@@ -212,7 +228,7 @@ function openCosRef(objRef: string) {
 
 const xfaWorkspace = useXfaWorkspace({
   currentSnapshot: displayedSnapshot,
-  readOnly: revisionPreview,
+  readOnly: computed(() => revisionPreview.value || draft.value.size > 0 || textEditOpen.value),
   inspected,
   dynamicXfa,
   isXfaDocument,
@@ -231,7 +247,7 @@ const xfaWorkspace = useXfaWorkspace({
     bumpScrollToken: streamSync.bumpScrollToken,
   },
   getPreviewLocator: () => pdfPreview.value,
-  commitBinaryResult: (result, kind) => commitBinaryResult(result, kind),
+  runWrite,
 });
 
 const fieldDirty = computed(
@@ -240,12 +256,27 @@ const fieldDirty = computed(
 const dirty = computed(() => fieldDirty.value || textEditing.dirty.value);
 const guardBlocked = computed(() => busy.value || inspecting.value);
 
-const { askDiscard } = useDiscardGuard({
+const { askDiscard, beforeWrite } = useDiscardGuard({
   dirty,
   blocked: guardBlocked,
   openConfirm,
 });
 askDiscardImpl = askDiscard;
+
+function guardWrite(proceed: () => void) {
+  if (revisionPreview.value) return;
+  beforeWrite(
+    async () => {
+      if (textEditing.dirty.value) await applyTextEdits();
+      else if (xfaWorkspace.xfaBindingDraft.value.size)
+        await xfaWorkspace.applyXfaTemplateBindings(false);
+      else await applyEdits();
+    },
+    () => {
+      if (!lifetime.signal.aborted) proceed();
+    },
+  );
+}
 
 resetEditingStateImpl = () => {
   draft.value.clear();
@@ -373,6 +404,13 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
 });
 
 function recordChange(name: string, value: FieldValue) {
+  if (
+    busy.value ||
+    inspecting.value ||
+    textEditOpen.value ||
+    xfaWorkspace.xfaBindingDraft.value.size
+  )
+    return;
   const field = writeSnapshot.value?.inspected?.fields.find((current) => current.fullName === name);
   if (!field || field.readOnly) return;
   fieldErrors.value.delete(name);
@@ -418,156 +456,119 @@ async function applyEdits() {
     return;
   }
 
-  busy.value = true;
   fieldErrors.value.clear();
-  try {
-    const edited = await editPdf(
-      snapshot.bytes,
-      snapshot.filename,
-      [...draft.value].map(([fullName, value]) => ({ fullName, value })),
-      lifetime.signal,
-      snapshot.cacheKey,
-    );
-    if (lifetime.signal.aborted) return;
-    const updated = await commitBinaryResult(edited, "EDITED");
-    if (updated) {
+  await runWrite(
+    snapshot,
+    "EDITED",
+    () =>
+      editPdf(
+        snapshot.bytes,
+        snapshot.filename,
+        [...draft.value].map(([fullName, value]) => ({ fullName, value })),
+        lifetime.signal,
+        snapshot.cacheKey,
+      ),
+    (edited, updated) => {
       const hitSuffix = edited.cacheHit || updated.cacheHit ? "（已读取服务端缓存）" : "";
       toast.success(`字段修改已回写并重新校验，可直接预览或下载${hitSuffix}。`);
-    }
-  } catch (failure) {
-    if (lifetime.signal.aborted) return;
-    toast.error(errorText(failure));
-    if (failure instanceof RequestError) {
-      for (const item of failure.problem.errors ?? []) {
-        fieldErrors.value.set(item.fullName, item.code);
+    },
+    (failure) => {
+      if (failure instanceof RequestError) {
+        for (const item of failure.problem.errors ?? [])
+          fieldErrors.value.set(item.fullName, item.code);
       }
-    }
-  } finally {
-    busy.value = false;
-  }
+    },
+  );
 }
 
-/** 提交文本改动：后端删除原文字并重绘新文字，返回的 PDF 走与字段编辑相同的快照链路。 */
 async function applyTextEdits() {
   const snapshot = writeSnapshot.value;
-  if (!snapshot?.inspected || !textEditing.dirty.value || busy.value || inspecting.value) return;
-  busy.value = true;
-  try {
-    const result = await editPdfText(
-      snapshot.bytes,
-      snapshot.filename,
-      textEditing.payload(),
-      lifetime.signal,
-      snapshot.cacheKey,
-    );
-    if (lifetime.signal.aborted) return;
-    const updated = await commitBinaryResult(result, "EDITED");
-    if (!updated) return;
-    textEditing.reset();
-    const notes = [`已改写 ${result.erased} 段原文`];
-    if (result.covered > 0) notes.push(`${result.covered} 段回退为矩形覆盖`);
-    if (result.fontFallback) notes.push("部分文字使用了替代字体");
-    const hitSuffix = result.cacheHit || updated.cacheHit ? "（已读取服务端缓存）" : "";
-    toast.success(`${notes.join(" · ")}，新 PDF 已生成，可直接下载${hitSuffix}。`);
-  } catch (failure) {
-    if (lifetime.signal.aborted) return;
-    toast.error(errorText(failure));
-  } finally {
-    busy.value = false;
-  }
+  if (!snapshot?.inspected || !textEditing.dirty.value) return;
+  await runWrite(
+    snapshot,
+    "EDITED",
+    () =>
+      editPdfText(
+        snapshot.bytes,
+        snapshot.filename,
+        textEditing.payload(),
+        lifetime.signal,
+        snapshot.cacheKey,
+      ),
+    (result, updated) => {
+      const notes = [`已改写 ${result.erased} 段原文`];
+      if (result.covered > 0) notes.push(`${result.covered} 段回退为矩形覆盖`);
+      if (result.fontFallback) notes.push("部分文字使用了替代字体");
+      const hitSuffix = result.cacheHit || updated.cacheHit ? "（已读取服务端缓存）" : "";
+      toast.success(`${notes.join(" · ")}，新 PDF 已生成，可直接下载${hitSuffix}。`);
+    },
+  );
 }
 
-async function handleTransformSubmit(options: PdfTransformOptions) {
+function handleTransformSubmit(options: PdfTransformOptions) {
   const snapshot = writeSnapshot.value;
-  if (!snapshot?.inspected || busy.value || inspecting.value) return;
-  busy.value = true;
-  try {
-    const transformed = await transformPdf(
-      snapshot.bytes,
-      snapshot.filename,
-      options,
-      lifetime.signal,
-      snapshot.cacheKey,
-    );
-    if (lifetime.signal.aborted) return;
-    const updated = await commitBinaryResult(transformed, "EDITED");
-    if (updated) {
-      transformDialogOpen.value = false;
+  if (!snapshot?.inspected) return;
+  return runWrite(
+    snapshot,
+    "EDITED",
+    () =>
+      transformPdf(snapshot.bytes, snapshot.filename, options, lifetime.signal, snapshot.cacheKey),
+    () => {
       const actionLabel = options.flattenForm ? "展平与重写" : "清洗净化";
       toast.success(`已完成文档${actionLabel}，新 PDF 已载入工作台。`);
-    }
-  } catch (failure) {
-    if (!lifetime.signal.aborted) {
-      toast.error(errorText(failure));
-    }
-  } finally {
-    busy.value = false;
-  }
+    },
+  );
 }
 
-async function handleOperatePages(request: PageOperateRequest) {
+function operatePages(request: PageOperateRequest) {
   const snapshot = writeSnapshot.value;
-  if (!snapshot?.inspected || busy.value || inspecting.value) return;
-  busy.value = true;
-  try {
-    const operated = await operatePdfPages(
-      snapshot.bytes,
-      snapshot.filename,
-      request,
-      lifetime.signal,
-      snapshot.cacheKey,
-    );
-    if (lifetime.signal.aborted) return;
-    const updated = await commitBinaryResult(operated, "EDITED");
-    if (updated) {
-      cropDialogOpen.value = false;
+  if (!snapshot?.inspected) return;
+  return runWrite(
+    snapshot,
+    "EDITED",
+    () =>
+      operatePdfPages(
+        snapshot.bytes,
+        snapshot.filename,
+        request,
+        lifetime.signal,
+        snapshot.cacheKey,
+      ),
+    (operated) => {
       page.value = 1;
       toast.success(`页面手术已完成（共 ${operated.pageCount} 页），已载入工作台。`);
-    }
-  } catch (failure) {
-    if (!lifetime.signal.aborted) {
-      toast.error(errorText(failure));
-    }
-  } finally {
-    busy.value = false;
-  }
+    },
+  );
+}
+
+function handleOperatePages(request: PageOperateRequest) {
+  guardWrite(() => operatePages(request));
 }
 
 function handleOpenCrop(selected: number[]) {
-  cropSelectedPages.value = selected;
-  cropDialogOpen.value = true;
+  guardWrite(() => {
+    cropSelectedPages.value = selected;
+    cropDialogOpen.value = true;
+  });
 }
 
 function handleSubmitCrop(crop: PageCropMargin) {
-  void handleOperatePages({ crop });
+  void operatePages({ crop });
 }
 
-async function handleSubmitMerge(files: Array<{ filename: string; bytes: Uint8Array }>) {
-  if (busy.value || inspecting.value) return;
-  busy.value = true;
-  try {
-    const merged = await mergePdfFiles(files, lifetime.signal);
-    if (lifetime.signal.aborted) return;
-    const updated = await commitBinaryResult(merged, "EDITED");
-    if (updated) {
-      mergeDialogOpen.value = false;
+function handleSubmitMerge(files: Array<{ filename: string; bytes: Uint8Array }>) {
+  const snapshot = writeSnapshot.value;
+  if (!snapshot?.inspected) return;
+  return runWrite(
+    snapshot,
+    "EDITED",
+    () => mergePdfFiles(files, lifetime.signal),
+    (merged) => {
       page.value = 1;
       toast.success(`已合并 ${files.length} 份 PDF（共 ${merged.pageCount} 页），新样本已载入。`);
-    }
-  } catch (failure) {
-    if (!lifetime.signal.aborted) {
-      toast.error(errorText(failure));
-    }
-  } finally {
-    busy.value = false;
-  }
+    },
+  );
 }
-
-const { pendingKind, recovery, downloadRecovery, submitSigning } = useWorkbenchActions(
-  { busy, inspecting, writeSnapshot, commitBinaryResult },
-  lifetime.signal,
-  page,
-);
 
 watch(
   () => route.query.tool,
@@ -710,11 +711,7 @@ onBeforeUnmount(() => {
       :recent-shortcut-label="recentShortcutLabel"
       @toggle-base64="setBase64Open(!base64Open)"
       @toggle-text-edit="toggleTextEdit"
-      @open-transform="
-        askDiscard('放弃未应用的修改？', '执行文档展平或清洗后，当前未应用的草稿将被清空。', () => {
-          transformDialogOpen = true;
-        })
-      "
+      @open-transform="guardWrite(() => (transformDialogOpen = true))"
       @open-cache-dir="handleOpenCacheDir"
       @pick-file="triggerFilePick"
       @inspect="inspectDisplayedPdf"
@@ -746,6 +743,7 @@ onBeforeUnmount(() => {
       >
         <PdfPreview
           ref="pdfPreview"
+          :inert="busy && textEditOpen"
           :snapshot-key="displayedSnapshot.key"
           :bytes="displayedSnapshot.bytes"
           :filename="displayedSnapshot.filename"
@@ -804,7 +802,7 @@ onBeforeUnmount(() => {
           "
           @operate-pages="handleOperatePages"
           @open-crop="handleOpenCrop"
-          @open-merge="mergeDialogOpen = true"
+          @open-merge="guardWrite(() => (mergeDialogOpen = true))"
         />
 
         <WorkbenchDetailSidebar
@@ -900,7 +898,7 @@ onBeforeUnmount(() => {
           @xfa-update-binding="xfaWorkspace.updateXfaBinding"
           @xfa-reset-bindings="xfaWorkspace.resetXfaBindings"
           @xfa-apply-bindings="xfaWorkspace.applyXfaTemplateBindings"
-          @submit-signing="submitSigning"
+          @submit-signing="!dirty && submitSigning($event)"
           @signature-locate="locateSignature"
           @stream-retry="streamSync.retryStream"
           @stream-raw-request="

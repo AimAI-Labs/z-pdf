@@ -29,6 +29,25 @@ export function useDiscardGuard(options: UseDiscardGuardOptions) {
     });
   }
 
+  function beforeWrite(apply: () => Promise<void>, proceed: () => void) {
+    if (options.blocked.value) return;
+    if (!options.dirty.value) {
+      proceed();
+      return;
+    }
+    options.openConfirm({
+      title: "当前文档还有未应用的修改",
+      description: "先应用修改再继续，或放弃草稿并使用当前 PDF。取消可返回编辑。",
+      confirmText: "先应用再继续",
+      cancelText: "取消",
+      alternative: { label: "放弃并继续", run: proceed },
+      accept: async () => {
+        await apply();
+        if (!options.dirty.value && !options.blocked.value) proceed();
+      },
+    });
+  }
+
   function beforeUnload(event: BeforeUnloadEvent): void {
     event.preventDefault();
     event.returnValue = "";
@@ -56,5 +75,5 @@ export function useDiscardGuard(options: UseDiscardGuardOptions) {
     window.removeEventListener("beforeunload", beforeUnload);
   });
 
-  return { askDiscard };
+  return { askDiscard, beforeWrite };
 }

@@ -14,7 +14,7 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{
-  resolve: [accept: boolean];
+  resolve: [accept: boolean | "alternative"];
   closeAutoFocus: [event: Event];
 }>();
 </script>
@@ -39,12 +39,21 @@ const emit = defineEmits<{
           {{ state?.description }}
         </AlertDialogDescription>
       </div>
-      <div class="flex justify-end gap-2.5">
+      <div class="flex flex-wrap justify-end gap-2.5">
         <AlertDialogCancel as-child>
           <Button type="button" variant="outline" size="sm">
             {{ state?.cancelText || "取消" }}
           </Button>
         </AlertDialogCancel>
+        <Button
+          v-if="state?.alternative"
+          type="button"
+          variant="outline"
+          size="sm"
+          @click="emit('resolve', 'alternative')"
+        >
+          {{ state.alternative.label }}
+        </Button>
         <Button
           type="button"
           :variant="state?.confirmVariant || 'default'"
