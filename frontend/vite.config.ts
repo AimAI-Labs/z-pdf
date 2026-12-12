@@ -1,4 +1,7 @@
+import { glob, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
+import { gzipSync } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig, lazyPlugins } from "vite-plus";
@@ -18,7 +21,24 @@ function monacoChunk(name: string, modules: RegExp) {
 }
 
 export default defineConfig({
-  plugins: lazyPlugins(() => [vue(), tailwindcss()]),
+  plugins: lazyPlugins(() => [
+    vue(),
+    tailwindcss(),
+    {
+      name: "precompress-static-assets",
+      apply: "build",
+      async writeBundle({ dir }) {
+        if (!dir) return;
+        // 同时覆盖 Vite 分块与从 public 复制的离线 PDF.js，原文件保留给不支持 gzip 的客户端。
+        const patterns = ["assets/**/*.{js,css}", "vendor/pdfjs/**/*.{js,mjs,css,wasm}"];
+        for await (const file of glob(patterns, { cwd: dir })) {
+          const path = join(dir, file);
+          const bytes = await readFile(path);
+          if (bytes.length >= 2048) await writeFile(`${path}.gz`, gzipSync(bytes));
+        }
+      },
+    },
+  ]),
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

@@ -15,6 +15,12 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          # Revalidate the entry page so new releases can change the hashed asset URLs.
+          no-cache: true
 
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
