@@ -70,15 +70,24 @@ public class PdfWorkbenchService {
         this.properties = properties;
     }
 
+    private record DocumentDetails(PdfInspection.Metadata metadata, String readOnlyReason,
+            List<PdfFields.Field> fields, List<PdfSignatureLocator.SignatureLocation> signatures) {
+    }
+
     public InspectView inspect(PdfInput input, UUID traceId, boolean recordRecent) throws IOException {
         long started = System.nanoTime();
         try (var lease = files.acquireSource(input)) {
             var captured = lease.captured();
-            var metadata = inspection.inspect(captured.path());
-            String reason = readOnlyReason(metadata);
-            List<PdfFields.Field> fieldList = metadata.format() == PdfInspection.Format.ACROFORM
-                    ? fields.read(captured.path(), reason == null)
-                    : List.of();
+            var details = inspection.inspect(captured.path(), (document, meta) -> {
+                String readOnly = readOnlyReason(meta);
+                return new DocumentDetails(meta, readOnly,
+                        meta.format() == PdfInspection.Format.ACROFORM
+                                ? fields.read(document, readOnly == null) : List.of(),
+                        meta.hasSignature() ? signatureLocator.analyze(document, captured.path()) : List.of());
+            });
+            var metadata = details.metadata();
+            String reason = details.readOnlyReason();
+            var fieldList = details.fields();
             if (reason == null && fieldList.stream().allMatch(PdfFields.Field::readOnly)) {
                 reason = "NO_SUPPORTED_FIELDS";
             }
@@ -88,9 +97,7 @@ public class PdfWorkbenchService {
             boolean editable = reason == null;
             var capabilities = new Capabilities(editable, signing.canSign(metadata),
                     signing.canPlaceSignature(metadata), true);
-            List<PdfSignatureLocator.SignatureLocation> signatures = metadata.hasSignature()
-                    ? signatureLocator.inspect(captured.path())
-                    : List.of();
+            var signatures = details.signatures();
             List<String> locateMethods = signatures.stream()
                     .map(location -> location.locateMethod().name())
                     .distinct()

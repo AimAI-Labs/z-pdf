@@ -161,8 +161,13 @@ public class PdfInspection {
     }
 
     public Metadata inspect(Path path) {
+        return inspect(path, (document, metadata) -> metadata);
+    }
+
+    /** Read additional details from the same validated document, within the original parse budget. */
+    public <T> T inspect(Path path, BiFunction<PdfDocument, Metadata, T> details) {
         HeaderProbe headerProbe = probeHeader(path);
-        return read(path, document -> {
+        return read(path, (document, checkDeadline) -> {
             var catalog = document.getCatalog().getPdfObject();
             var form = catalog.getAsDictionary(PdfName.AcroForm);
             var fields = form == null ? null : form.getAsArray(PdfName.Fields);
@@ -204,7 +209,11 @@ public class PdfInspection {
             }
             VersionInfo versionInfo = extractVersionInfo(document, catalog, form, headerProbe);
             List<PageGeometry> pages = extractPageGeometries(document);
-            return new Metadata(document.getNumberOfPages(), format, signed, versionInfo, pages);
+            checkDeadline.run();
+            if (document.getReader().hasFixedXref()) {
+                throw invalidXref();
+            }
+            return details.apply(document, new Metadata(document.getNumberOfPages(), format, signed, versionInfo, pages));
         });
     }
 

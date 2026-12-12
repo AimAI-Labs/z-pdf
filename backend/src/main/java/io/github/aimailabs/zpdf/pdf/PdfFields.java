@@ -50,8 +50,11 @@ public class PdfFields {
     }
 
     public List<Field> read(Path input, boolean editable) {
-        return inspection.read(input, document -> describe(document, editable).values().stream()
-                .map(Binding::field).toList());
+        return inspection.read(input, document -> read(document, editable));
+    }
+
+    public List<Field> read(PdfDocument document, boolean editable) {
+        return describe(document, editable).values().stream().map(Binding::field).toList();
     }
 
     public Map<String, Object> save(Path input, OutputStream output, List<Change> changes) throws IOException {
