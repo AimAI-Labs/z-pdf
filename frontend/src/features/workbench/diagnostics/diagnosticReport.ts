@@ -7,7 +7,17 @@ import type {
   VerifyResult,
 } from "../api";
 
+export const diagnosticLabels = {
+  preflight: "预检",
+  resources: "资源审计",
+  layers: "修订层",
+  verify: "签章验签",
+};
+export type DiagnosticSection = keyof typeof diagnosticLabels;
+export const diagnosticSections = Object.keys(diagnosticLabels) as DiagnosticSection[];
+
 export interface DiagnosticReportInput {
+  failed?: DiagnosticSection[];
   inspected: InspectResult;
   filename: string;
   includeOriginalFilename: boolean;
@@ -15,6 +25,15 @@ export interface DiagnosticReportInput {
   resources?: PdfResourcesResult;
   layers?: PdfLayersResult;
   verify?: VerifyResult;
+}
+
+function coverage(input: DiagnosticReportInput): string {
+  return diagnosticSections
+    .map((key) => {
+      const state = input[key] ? "已完成" : input.failed?.includes(key) ? "加载失败" : "未请求";
+      return `${diagnosticLabels[key]}（${state}）`;
+    })
+    .join(" · ");
 }
 
 function resolveSafeFilename(input: DiagnosticReportInput): string {
@@ -53,6 +72,7 @@ export function buildDiagnosticMarkdown(input: DiagnosticReportInput): string {
   );
   lines.push("");
 
+  lines.push(coverage(input), "");
   lines.push("## 1. 文档摘要");
   lines.push("");
   lines.push("| 项目 | 值 |");
@@ -343,6 +363,7 @@ export function buildDiagnosticHtml(input: DiagnosticReportInput): string {
   <h1>ZPDF 脱敏排障诊断报告</h1>
   <p class="notice">本报告仅包含结构、字体、体积、预检、修订层与签章验签技术元数据，已自动剔除表单字段值、XFA 业务数据、页面正文及文档标题/作者等敏感内容。</p>
   <section>
+    <p>${escapeHtml(coverage(input))}</p>
     <h2>1. 文档摘要</h2>
     <table>
       <tbody>

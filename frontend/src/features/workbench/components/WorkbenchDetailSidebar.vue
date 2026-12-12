@@ -11,7 +11,7 @@ import {
   Stethoscope,
   X,
 } from "@lucide/vue";
-import { computed, useTemplateRef } from "vue";
+import { computed, shallowRef, useTemplateRef, watch } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ import type {
   FieldValue,
   Health,
   SigningRequest,
+  VerifyResult,
   PdfLayersResult,
   PdfCosNodeResult,
   PdfCosRootResult,
@@ -120,6 +121,14 @@ const props = defineProps<{
   resourcesLoading: boolean;
   resourcesError: string;
 }>();
+
+const verification = shallowRef<VerifyResult>();
+watch(
+  () => props.snapshot?.key,
+  () => {
+    verification.value = undefined;
+  },
+);
 
 const emit = defineEmits<{
   "update:tab": [tab: string];
@@ -365,6 +374,7 @@ defineExpose({ focusField });
             :placement="signaturePlacement"
             :pending-kind="pendingKind"
             @submit="emit('submit-signing', $event)"
+            @verified="verification = $event"
             @locate-signature="(name, targetPage) => emit('signature-locate', name, targetPage)"
           />
         </TabsContent>
@@ -442,6 +452,8 @@ defineExpose({ focusField });
             :key="snapshot.key"
             :snapshot="snapshot"
             :layers="currentLayers"
+            :verification="verification"
+            :layers-loading="layersLoading"
             :sub-tab="diagnosticsSubTab"
             :preflight="preflight"
             :preflight-loading="preflightLoading"

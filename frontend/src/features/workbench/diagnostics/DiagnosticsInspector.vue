@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { BarChart3, FileDown, LoaderCircle, ShieldCheck, X } from "@lucide/vue";
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,13 +24,22 @@ import {
   type VerifyResult,
 } from "../api";
 import type { PdfSnapshot } from "../composables/useWorkbenchSnapshot";
-import { buildDiagnosticHtml, buildDiagnosticMarkdown } from "./diagnosticReport";
+import {
+  buildDiagnosticHtml,
+  buildDiagnosticMarkdown,
+  diagnosticSections,
+  diagnosticLabels,
+  type DiagnosticReportInput,
+  type DiagnosticSection,
+} from "./diagnosticReport";
 import PreflightTab from "./PreflightTab.vue";
 import ResourceProfilerTab from "./ResourceProfilerTab.vue";
 
 const props = defineProps<{
   snapshot: PdfSnapshot;
   layers?: PdfLayersResult;
+  verification?: VerifyResult;
+  layersLoading: boolean;
   subTab: string;
   preflight?: PdfPreflightResult;
   preflightLoading: boolean;
@@ -56,58 +65,83 @@ const fetchMissingSections = ref(true);
 const includeOriginalFilename = ref(false);
 const exporting = ref(false);
 
-async function exportDiagnosticReport() {
-  const inspected = props.snapshot.inspected;
-  if (!inspected || exporting.value) return;
-  exporting.value = true;
-  try {
-    let preflightData = props.preflight;
-    let resourcesData = props.resources;
-    let layersData = props.layers;
-    let verifyData: VerifyResult | undefined;
+const loadingSections = computed(
+  () => props.preflightLoading || props.resourcesLoading || props.layersLoading,
+);
+const exportWarning = ref("");
+let activeExport: AbortController | undefined;
+const loaded: Pick<DiagnosticReportInput, DiagnosticSection> = {};
 
-    if (fetchMissingSections.value) {
-      const { bytes, filename, cacheKey } = props.snapshot;
-      const tasks: Promise<void>[] = [];
-      if (!preflightData) {
-        tasks.push(
-          inspectPdfPreflight(bytes, filename, undefined, cacheKey).then((res) => {
-            preflightData = res;
-          }),
-        );
+watch(exportDialogOpen, (open) => {
+  if (!open) activeExport?.abort();
+  exportWarning.value = "";
+});
+onBeforeUnmount(() => activeExport?.abort());
+
+async function exportDiagnosticReport() {
+  const { inspected, key, filename, bytes, cacheKey } = props.snapshot;
+  const auto = fetchMissingSections.value;
+  if (!inspected || exporting.value || (auto && loadingSections.value)) return;
+
+  const controller = new AbortController();
+  const { signal } = controller;
+  activeExport = controller;
+  exporting.value = true;
+  exportWarning.value = "";
+  try {
+    const failed: DiagnosticSection[] = [];
+    let attempted = 0;
+    // Fetch serially to leave a parse slot for interactive use.
+    async function section<T extends { sha256: string }>(
+      name: DiagnosticSection,
+      existing: T | undefined,
+      fetch: (
+        bytes: Uint8Array,
+        filename: string,
+        signal?: AbortSignal,
+        cacheKey?: string,
+      ) => Promise<T>,
+    ): Promise<T | undefined> {
+      signal.throwIfAborted();
+      if (existing?.sha256 === inspected?.sha256) return existing;
+      if (!auto) return;
+      attempted++;
+      try {
+        const data = await fetch(bytes, filename, signal, cacheKey);
+        if (data.sha256 === inspected?.sha256) return data;
+      } catch {
+        signal.throwIfAborted();
       }
-      if (!resourcesData) {
-        tasks.push(
-          inspectPdfResources(bytes, filename, undefined, cacheKey).then((res) => {
-            resourcesData = res;
-          }),
-        );
-      }
-      if (!layersData) {
-        tasks.push(
-          inspectPdfLayers(bytes, filename, undefined, cacheKey).then((res) => {
-            layersData = res;
-          }),
-        );
-      }
-      tasks.push(
-        verifyPdf(bytes, filename, undefined, cacheKey).then((res) => {
-          verifyData = res;
-        }),
-      );
-      await Promise.allSettled(tasks);
+      failed.push(name);
     }
 
-    const input = {
+    loaded.preflight = await section(
+      "preflight",
+      props.preflight ?? loaded.preflight,
+      inspectPdfPreflight,
+    );
+    loaded.resources = await section(
+      "resources",
+      props.resources ?? loaded.resources,
+      inspectPdfResources,
+    );
+    loaded.layers = await section("layers", props.layers ?? loaded.layers, inspectPdfLayers);
+    loaded.verify = await section("verify", props.verification ?? loaded.verify, verifyPdf);
+    if (signal.aborted || props.snapshot.key !== key) return;
+    const input: DiagnosticReportInput = {
       inspected,
-      filename: props.snapshot.filename,
+      filename,
       includeOriginalFilename: includeOriginalFilename.value,
-      preflight: preflightData,
-      resources: resourcesData,
-      layers: layersData,
-      verify: verifyData,
+      ...loaded,
+      failed,
     };
-
+    const missing = diagnosticSections
+      .filter((name) => !input[name])
+      .map((name) => diagnosticLabels[name]);
+    if (attempted && attempted === failed.length) {
+      exportWarning.value = `${missing.join("、")}补全失败。请重试，或关闭自动补全，仅导出文档摘要和已有章节。`;
+      return;
+    }
     const hash12 = inspected.sha256.slice(0, 12) || "report";
     if (reportFormat.value === "html") {
       const html = buildDiagnosticHtml(input);
@@ -117,10 +151,12 @@ async function exportDiagnosticReport() {
       triggerTextDownload(md, `zpdf-diagnostic-${hash12}.md`, "text/markdown;charset=utf-8");
     }
     exportDialogOpen.value = false;
-    toast.success("已导出脱敏排障诊断报告。");
+    if (missing.length) toast.warning(`已导出部分报告，缺少${missing.join("、")}。`);
+    else toast.success("已导出完整的脱敏排障诊断报告。");
   } catch (failure) {
-    toast.error(errorText(failure));
+    if (!signal.aborted) toast.error(errorText(failure));
   } finally {
+    activeExport = undefined;
     exporting.value = false;
   }
 }
@@ -242,6 +278,7 @@ async function exportDiagnosticReport() {
                     ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/25 text-foreground'
                     : 'border-foreground/[0.08] bg-background/70 text-muted-foreground hover:border-foreground/20 hover:text-foreground'
                 "
+                :disabled="exporting"
                 @click="reportFormat = 'md'"
               >
                 <span class="block text-[13px] font-semibold text-foreground">Markdown (.md)</span>
@@ -257,6 +294,7 @@ async function exportDiagnosticReport() {
                     ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/25 text-foreground'
                     : 'border-foreground/[0.08] bg-background/70 text-muted-foreground hover:border-foreground/20 hover:text-foreground'
                 "
+                :disabled="exporting"
                 @click="reportFormat = 'html'"
               >
                 <span class="block text-[13px] font-semibold text-foreground"
@@ -277,6 +315,7 @@ async function exportDiagnosticReport() {
               >
                 <input
                   v-model="fetchMissingSections"
+                  :disabled="exporting"
                   type="checkbox"
                   class="mt-0.5 size-3.5 shrink-0 accent-primary"
                 />
@@ -285,7 +324,7 @@ async function exportDiagnosticReport() {
                     自动补全未加载的诊断与验签数据
                   </span>
                   <span class="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
-                    导出前自动拉齐预检、资源审计、修订层与签章验签结果
+                    逐项补全预检、资源审计、修订层与验签结果。关闭后仅导出摘要和已有章节。
                   </span>
                 </span>
               </label>
@@ -295,6 +334,7 @@ async function exportDiagnosticReport() {
               >
                 <input
                   v-model="includeOriginalFilename"
+                  :disabled="exporting"
                   type="checkbox"
                   class="mt-0.5 size-3.5 shrink-0 accent-primary"
                 />
@@ -309,6 +349,13 @@ async function exportDiagnosticReport() {
               </label>
             </div>
           </section>
+          <p
+            v-if="exportWarning && fetchMissingSections"
+            role="alert"
+            class="text-sm text-destructive"
+          >
+            {{ exportWarning }}
+          </p>
         </div>
 
         <div
@@ -321,12 +368,20 @@ async function exportDiagnosticReport() {
             type="button"
             variant="default"
             size="sm"
-            :disabled="exporting"
+            :disabled="exporting || (fetchMissingSections && loadingSections)"
             @click="exportDiagnosticReport"
           >
             <LoaderCircle v-if="exporting" class="size-3.5 animate-spin" />
             <FileDown v-else class="size-3.5" />
-            {{ exporting ? "正在生成…" : "生成并下载" }}
+            {{
+              exporting
+                ? "正在生成…"
+                : fetchMissingSections && loadingSections
+                  ? "等待分析…"
+                  : fetchMissingSections && exportWarning
+                    ? "重试并下载"
+                    : "生成并下载"
+            }}
           </Button>
         </div>
       </DialogContent>

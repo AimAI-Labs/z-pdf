@@ -54,6 +54,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   submit: [request: SigningRequest];
+  verified: [result: VerifyResult];
   "locate-signature": [fieldName: string, pageNumber: number];
 }>();
 
@@ -107,6 +108,7 @@ async function runVerify() {
     const result = await verifyPdf(props.bytes, props.filename, lifetime.signal, props.cacheKey);
     if (!lifetime.signal.aborted && props.snapshotKey === snapshotKey) {
       verification.value = result;
+      emit("verified", result);
       const summary = VERIFICATION_LABELS[result.state];
       const text = result.cacheHit ? `${summary.text}（已读取服务端缓存）` : summary.text;
       if (summary.tone === "ok") toast.success(text);
