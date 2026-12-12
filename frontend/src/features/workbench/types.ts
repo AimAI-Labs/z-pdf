@@ -567,7 +567,7 @@ export interface RecentPdf {
   name: string;
   byteLength: number;
   pageCount: number;
-  format: PdfFormat;
+  format: PdfFormat | null;
   parsedAt: string;
   hasSignature?: boolean;
   signatureLocateMethods?: SignatureLocateMethod[];

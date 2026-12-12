@@ -127,8 +127,12 @@ async function requestWithPdf(
   return request(path, { ...init, method: "POST", body: buildForm(false) });
 }
 
-export async function fetchRecentPdfs(limit = 5, signal?: AbortSignal): Promise<RecentPdf[]> {
-  const data = await api<RecentPdfList>(`/pdf/recent?limit=${encodeURIComponent(limit)}`, {
+export async function fetchRecentPdfs(limit?: number, signal?: AbortSignal): Promise<RecentPdf[]> {
+  const query =
+    typeof limit === "number" && Number.isFinite(limit) && limit > 0
+      ? `?limit=${encodeURIComponent(limit)}`
+      : "";
+  const data = await api<RecentPdfList>(`/pdf/recent${query}`, {
     signal,
   });
   return data.items ?? [];

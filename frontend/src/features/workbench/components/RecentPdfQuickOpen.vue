@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { Check, FileText, History, Stamp, Upload } from "@lucide/vue";
-import { nextTick, useTemplateRef } from "vue";
+import { computed, nextTick, useTemplateRef } from "vue";
 import ScrollingText from "@/components/shared/ScrollingText.vue";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { formatBytes } from "@/lib/format";
 import type { RecentPdf } from "../api";
 import { formatRecentSignatureTags } from "../signing/signatureLocateLabels";
 
@@ -23,6 +24,19 @@ const emit = defineEmits<{
 
 const menuContainer = useTemplateRef<HTMLElement>("menuContainer");
 
+const quickDigitLimit = computed(() => Math.min(props.recentPdfs.length, 9));
+const quickHint = computed(() =>
+  quickDigitLimit.value === 1 ? "↑↓ 选择 · 1 直达" : `↑↓ 选择 · 1-${quickDigitLimit.value} 直达`,
+);
+
+function formatRecentMeta(pdf: RecentPdf): string {
+  const parts: string[] = [];
+  if (pdf.pageCount > 0) parts.push(`${pdf.pageCount} 页`);
+  if (pdf.format) parts.push(pdf.format);
+  if (parts.length > 0) return parts.join(" · ");
+  return pdf.byteLength > 0 ? `已缓存 · ${formatBytes(pdf.byteLength)}` : "已缓存";
+}
+
 function menuItems(): HTMLButtonElement[] {
   if (!menuContainer.value) return [];
   return [
@@ -36,7 +50,11 @@ function focusInitialItem(event: Event): void {
     const items = menuItems();
     if (items.length === 0) return;
     const firstSwitchable = items.find((item) => item.getAttribute("aria-current") !== "true");
-    (firstSwitchable ?? items[0])?.focus({ preventScroll: true });
+    const target = firstSwitchable ?? items[0];
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "nearest" });
+    }
   });
 }
 
@@ -83,7 +101,11 @@ function handleMenuKeydown(event: KeyboardEvent): void {
   } else {
     nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
   }
-  items[nextIndex]?.focus({ preventScroll: true });
+  const target = items[nextIndex];
+  if (target) {
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
+  }
 }
 </script>
 
@@ -116,11 +138,20 @@ function handleMenuKeydown(event: KeyboardEvent): void {
         <div
           class="flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-muted-foreground"
         >
-          <span class="font-medium text-foreground">最近解析的 PDF</span>
-          <span aria-hidden="true">↑↓ 选择 · 1-{{ recentPdfs.length }} 直达</span>
+          <div class="flex items-center gap-1.5">
+            <span class="font-medium text-foreground">最近解析的 PDF</span>
+            <span
+              class="rounded-full border border-border bg-muted/60 px-1.5 py-0.2 text-[10px] font-medium tabular-nums text-muted-foreground"
+            >
+              {{ recentPdfs.length }}
+            </span>
+          </div>
+          <span aria-hidden="true">{{ quickHint }}</span>
         </div>
 
-        <ul class="grid grid-cols-1 gap-0.5">
+        <ul
+          class="flex max-h-[min(22rem,55vh)] flex-col gap-0.5 overflow-y-auto overscroll-contain pr-0.5"
+        >
           <li v-for="(pdf, index) in recentPdfs" :key="pdf.sha256">
             <button
               type="button"
@@ -133,7 +164,12 @@ function handleMenuKeydown(event: KeyboardEvent): void {
             >
               <span
                 aria-hidden="true"
-                class="flex size-5 shrink-0 items-center justify-center rounded-xs border border-foreground/[0.1] bg-background text-[11px] font-medium tabular-nums text-muted-foreground"
+                :class="[
+                  'flex h-5 min-w-5 shrink-0 items-center justify-center rounded-xs px-1 text-[11px] font-medium tabular-nums',
+                  index < 9 || pdf.sha256 === currentSha256
+                    ? 'border border-foreground/[0.1] bg-background text-muted-foreground'
+                    : 'text-muted-foreground/70',
+                ]"
               >
                 <Check v-if="pdf.sha256 === currentSha256" class="size-3 text-primary" />
                 <template v-else>{{ index + 1 }}</template>
@@ -150,7 +186,7 @@ function handleMenuKeydown(event: KeyboardEvent): void {
                 <div
                   class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground"
                 >
-                  <span class="tabular-nums">{{ pdf.pageCount }} 页 · {{ pdf.format }}</span>
+                  <span class="tabular-nums">{{ formatRecentMeta(pdf) }}</span>
                   <span
                     v-for="tag in formatRecentSignatureTags(pdf)"
                     :key="tag"

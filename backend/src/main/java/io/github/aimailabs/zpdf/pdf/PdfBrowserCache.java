@@ -1,5 +1,6 @@
 package io.github.aimailabs.zpdf.pdf;
 
+import java.net.InetAddress;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -11,20 +12,29 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.annotation.RequestScope;
 
-/** Only uploads and verified outputs can grant access. A digest alone never grants access. */
+/** Local direct loopback requests see all cached PDFs; remote or proxied requests stay scoped to the browser session. */
 @Component
 @RequestScope
 public class PdfBrowserCache {
     private static final String COOKIE_NAME = "zpdf-cache";
+    private static final List<String> PROXY_HEADERS = List.of(
+            "Forwarded",
+            "X-Forwarded-For",
+            "X-Forwarded-Host",
+            "X-Forwarded-Proto",
+            "X-Real-IP"
+    );
     private final PdfCacheStore store;
     private final HttpServletRequest request;
     private final HttpServletResponse response;
+    private final boolean localDirect;
     private String browser;
 
     public PdfBrowserCache(PdfCacheStore store, HttpServletRequest request, HttpServletResponse response) {
         this.store = store;
         this.request = request;
         this.response = response;
+        this.localDirect = isDirectLocalRequest(request);
         if (request.getCookies() != null) {
             for (Cookie cookie : request.getCookies()) {
                 if (COOKIE_NAME.equals(cookie.getName()) && store.access.known(cookie.getValue())) {
@@ -51,21 +61,80 @@ public class PdfBrowserCache {
     }
 
     public Optional<PdfCacheStore.CachedFile> acquire(String key) {
-        if (!store.access.authorized(browser, key)) return Optional.empty();
+        if (!localDirect && !store.access.authorized(browser, key)) return Optional.empty();
         var file = store.acquire(key);
-        if (file.isPresent()) store.access.grant(browser, key, Instant.now().plus(store.ttl()));
+        if (file.isPresent() && browser != null) {
+            store.access.grant(browser, key, Instant.now().plus(store.ttl()));
+        }
         return file;
     }
 
     public void saveMetadata(PdfCacheStore.CachedMetadata metadata) {
-        store.access.remember(browser, metadata);
+        if (browser != null) {
+            store.access.remember(browser, metadata);
+        }
+        if (localDirect) {
+            store.saveMetadata(metadata);
+        }
     }
 
-    public List<PdfCacheStore.CachedMetadata> listRecent(int limit) {
+    public List<PdfCacheStore.CachedMetadata> listRecent(Integer limit) {
+        if (localDirect) {
+            return store.listAllCached(limit);
+        }
         return store.access.recent(browser, limit);
     }
 
     public Optional<PdfCacheStore.CachedMetadata> readMetadata(String key) {
-        return listRecent(Integer.MAX_VALUE).stream().filter(item -> key.equals(item.sha256())).findFirst();
+        if (browser != null) {
+            var sessionMeta = store.access.metadata(browser, key);
+            if (sessionMeta.isPresent()) {
+                return sessionMeta;
+            }
+        }
+        return localDirect ? store.readMetadata(key) : Optional.empty();
+    }
+
+    static boolean isDirectLocalRequest(HttpServletRequest request) {
+        if (request == null || !isLoopbackLiteral(request.getRemoteAddr())) {
+            return false;
+        }
+        for (String header : PROXY_HEADERS) {
+            String value = request.getHeader(header);
+            if (value != null && !value.isBlank()) {
+                return false;
+            }
+        }
+        return isLoopbackServerName(request.getServerName());
+    }
+
+    private static boolean isLoopbackServerName(String serverName) {
+        if (serverName == null || serverName.isBlank()) {
+            return false;
+        }
+        String normalized = serverName.strip();
+        return "localhost".equalsIgnoreCase(normalized) || isLoopbackLiteral(normalized);
+    }
+
+    private static boolean isLoopbackLiteral(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String normalized = value.strip();
+        if (normalized.startsWith("[") && normalized.endsWith("]") && normalized.length() > 2) {
+            normalized = normalized.substring(1, normalized.length() - 1);
+        }
+        int zoneIndex = normalized.indexOf('%');
+        if (zoneIndex >= 0) {
+            normalized = normalized.substring(0, zoneIndex);
+        }
+        if (normalized.isEmpty()) {
+            return false;
+        }
+        try {
+            return InetAddress.ofLiteral(normalized).isLoopbackAddress();
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
     }
 }

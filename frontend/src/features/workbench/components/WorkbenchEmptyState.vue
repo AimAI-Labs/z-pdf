@@ -5,6 +5,7 @@ import { RouterLink } from "vue-router";
 import ShapeGrid from "@/components/bits/ShapeGrid.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
+import { formatBytes } from "@/lib/format";
 import { resolvedTheme } from "@/lib/theme";
 import type { Health, RecentPdf } from "../api";
 import { formatRecentSignatureTags } from "../signing/signatureLocateLabels";
@@ -152,7 +153,14 @@ const gridTheme = computed(() =>
       </p>
       <section v-if="recentPdfs.length" class="w-full max-w-md space-y-2 text-left">
         <div class="flex items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold">最近解析的 PDF</h3>
+          <div class="flex items-center gap-2">
+            <h3 class="text-sm font-semibold">最近解析的 PDF</h3>
+            <span
+              class="rounded-full border border-border bg-card/85 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground"
+            >
+              {{ recentPdfs.length }}
+            </span>
+          </div>
           <span v-if="shortcutLabel" class="text-xs text-muted-foreground">
             按
             <kbd
@@ -164,7 +172,7 @@ const gridTheme = computed(() =>
           </span>
         </div>
         <ul
-          class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card/85 backdrop-blur-md"
+          class="max-h-72 divide-y divide-border overflow-y-auto overscroll-contain rounded-lg border border-border bg-card/85 backdrop-blur-md"
         >
           <li v-for="(pdf, index) in recentPdfs" :key="pdf.sha256">
             <button
@@ -175,7 +183,7 @@ const gridTheme = computed(() =>
             >
               <span
                 aria-hidden="true"
-                class="flex size-5 shrink-0 items-center justify-center rounded-xs border border-foreground/[0.1] bg-card text-[11px] font-medium tabular-nums text-muted-foreground"
+                class="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-xs border border-foreground/[0.1] bg-card px-1 text-[11px] font-medium tabular-nums text-muted-foreground"
               >
                 {{ index + 1 }}
               </span>
@@ -194,6 +202,12 @@ const gridTheme = computed(() =>
                 class="shrink-0 text-xs tabular-nums text-muted-foreground"
               >
                 {{ pdf.pageCount }} 页
+              </span>
+              <span
+                v-else-if="pdf.byteLength > 0"
+                class="shrink-0 text-xs tabular-nums text-muted-foreground"
+              >
+                {{ formatBytes(pdf.byteLength) }}
               </span>
             </button>
           </li>

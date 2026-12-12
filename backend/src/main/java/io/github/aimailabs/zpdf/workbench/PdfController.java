@@ -72,9 +72,9 @@ public class PdfController {
     }
 
     @GetMapping(value = "/recent", produces = MediaType.APPLICATION_JSON_VALUE)
-    public RecentView recent(@RequestParam(value = "limit", defaultValue = "5") int limit) {
-        int clamped = Math.max(1, Math.min(limit, 20));
-        return new RecentView(service.listRecent(clamped));
+    public RecentView recent(@RequestParam(value = "limit", required = false) Integer limit) {
+        Integer resolvedLimit = (limit == null || limit <= 0) ? null : limit;
+        return new RecentView(service.listRecent(resolvedLimit));
     }
 
     @GetMapping(value = "/cache/{cacheKey}")

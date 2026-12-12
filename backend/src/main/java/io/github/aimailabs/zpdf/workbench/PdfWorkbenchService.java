@@ -95,7 +95,12 @@ public class PdfWorkbenchService {
                     .map(location -> location.locateMethod().name())
                     .distinct()
                     .toList();
-            String name = PdfWorkbenchFiles.displayName(input.filename());
+            String resolvedFilename = (input.filename() == null || input.filename().isBlank()) && lease.fromCache()
+                    ? cacheStore.readMetadata(captured.sha256())
+                            .map(PdfCacheStore.CachedMetadata::name)
+                            .orElseGet(() -> PdfCacheStore.fallbackName(captured.sha256()))
+                    : input.filename();
+            String name = PdfWorkbenchFiles.displayName(resolvedFilename);
             boolean cached = lease.cacheIfUploaded();
             if (cached && recordRecent) {
                 cacheStore.saveMetadata(new PdfCacheStore.CachedMetadata(
@@ -120,7 +125,7 @@ public class PdfWorkbenchService {
         }
     }
 
-    public List<PdfCacheStore.CachedMetadata> listRecent(int limit) {
+    public List<PdfCacheStore.CachedMetadata> listRecent(Integer limit) {
         return cacheStore.listRecent(limit);
     }
 
@@ -132,7 +137,8 @@ public class PdfWorkbenchService {
         try (var cached = cacheStore.acquire(cacheKey).orElseThrow(() -> new ApiProblem(
                 HttpStatus.GONE, "PDF_CACHE_MISS", "Cached PDF is no longer available. Please upload again."))) {
             var meta = cacheStore.readMetadata(cacheKey).orElse(null);
-            String filename = PdfWorkbenchFiles.displayName(meta != null ? meta.name() : null);
+            String filename = PdfWorkbenchFiles.displayName(
+                    meta != null ? meta.name() : PdfCacheStore.fallbackName(cacheKey));
             int pageCount = meta != null ? meta.pageCount() : 0;
             log.info("pdf_op action=CACHE_GET result=SUCCEEDED traceId={} bytes={} durationMs={}",
                     traceId, cached.captured().size(), elapsedMs(started));

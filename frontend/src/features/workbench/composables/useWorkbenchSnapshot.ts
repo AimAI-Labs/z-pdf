@@ -36,7 +36,7 @@ export interface PdfSnapshot {
 }
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
-const MAX_RECENT_PDFS = 5;
+const MAX_IN_MEMORY_SNAPSHOTS = 5;
 const recentPdfs = shallowRef<readonly RecentPdf[]>([]);
 const recentSnapshots = new Map<string, PdfSnapshot>();
 
@@ -60,16 +60,13 @@ function rememberParsedPdf(snapshot: PdfSnapshot, result: InspectResult): void {
   const sha256 = result.sha256;
   recentSnapshots.delete(sha256);
   recentSnapshots.set(sha256, snapshot);
-  while (recentSnapshots.size > MAX_RECENT_PDFS) {
+  while (recentSnapshots.size > MAX_IN_MEMORY_SNAPSHOTS) {
     const oldestKey = recentSnapshots.keys().next().value;
     if (oldestKey === undefined) break;
     recentSnapshots.delete(oldestKey);
   }
   const entry = toRecentEntry(snapshot, result);
-  recentPdfs.value = [
-    entry,
-    ...recentPdfs.value.filter((recent) => recent.sha256 !== sha256),
-  ].slice(0, MAX_RECENT_PDFS);
+  recentPdfs.value = [entry, ...recentPdfs.value.filter((recent) => recent.sha256 !== sha256)];
 }
 
 function forgetRecentPdf(sha256: string): void {
@@ -151,13 +148,13 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
 
   async function loadRecentPdfs(): Promise<void> {
     try {
-      const serverItems = await fetchRecentPdfs(MAX_RECENT_PDFS, options.lifetimeSignal);
+      const serverItems = await fetchRecentPdfs(undefined, options.lifetimeSignal);
       if (options.lifetimeSignal.aborted) return;
       const seen = new Set(serverItems.map((item) => item.sha256));
       const localOnly = recentPdfs.value.filter(
         (item) => !seen.has(item.sha256) && recentSnapshots.has(item.sha256),
       );
-      recentPdfs.value = [...serverItems, ...localOnly].slice(0, MAX_RECENT_PDFS);
+      recentPdfs.value = [...serverItems, ...localOnly];
     } catch {
       // 刷新失败时保留内存已有列表，避免与健康检查重复弹出错误提示。
     }

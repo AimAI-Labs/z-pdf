@@ -631,6 +631,12 @@ watch([xfaWorkspace.xfaActive, () => displayedSnapshot.value?.key], ([enabled]) 
   }
 });
 
+watch(recentOpen, (open) => {
+  if (open) {
+    void loadRecentPdfs();
+  }
+});
+
 function isEditableShortcutTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   if (target.closest(".monaco-editor")) return true;

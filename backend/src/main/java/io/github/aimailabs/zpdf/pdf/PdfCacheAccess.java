@@ -5,11 +5,12 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /** Browser-specific grants and display names are never persisted with shared PDF bytes. */
 final class PdfCacheAccess {
     private static final int MAX_BROWSERS = 1024;
-    private static final int MAX_FILES = 64;
+    private static final int MAX_FILES = 256;
     private final LinkedHashMap<String, LinkedHashMap<String, Grant>> browsers = new LinkedHashMap<>();
 
     private record Grant(Instant expiresAt, PdfCacheStore.CachedMetadata metadata) {
@@ -43,14 +44,26 @@ final class PdfCacheAccess {
         }
     }
 
-    synchronized List<PdfCacheStore.CachedMetadata> recent(String browser, int limit) {
+    synchronized List<PdfCacheStore.CachedMetadata> recent(String browser, Integer limit) {
         var files = browsers.get(browser);
         if (files == null) return List.of();
         Instant now = Instant.now();
-        return files.values().stream().filter(entry -> entry.expiresAt().isAfter(now))
+        var stream = files.values().stream().filter(entry -> entry.expiresAt().isAfter(now))
                 .map(Grant::metadata).filter(Objects::nonNull)
-                .sorted(Comparator.comparing(PdfCacheStore.CachedMetadata::parsedAt).reversed())
-                .limit(limit).toList();
+                .sorted(Comparator.comparing(PdfCacheStore.CachedMetadata::parsedAt).reversed());
+        if (limit != null && limit > 0) {
+            stream = stream.limit(limit);
+        }
+        return stream.toList();
+    }
+
+    synchronized Optional<PdfCacheStore.CachedMetadata> metadata(String browser, String key) {
+        var files = browsers.get(browser);
+        var entry = files == null ? null : files.get(key);
+        if (entry == null || !entry.expiresAt().isAfter(Instant.now())) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(entry.metadata());
     }
 
     synchronized void revoke(String key) {
