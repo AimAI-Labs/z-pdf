@@ -314,6 +314,119 @@ public class PdfCacheStore {
         return sorted.toList();
     }
 
+    public DeleteOutcome delete(String sha256) throws IOException {
+        return deleteInternal(sha256, false);
+    }
+
+    DeleteOutcome deleteIfUnreferenced(String sha256) throws IOException {
+        return deleteInternal(sha256, true);
+    }
+
+    private DeleteOutcome deleteInternal(String sha256, boolean checkReferences) throws IOException {
+        if (!enabled || root == null || !isValidKey(sha256)) {
+            return DeleteOutcome.NOT_FOUND;
+        }
+        Path target = targetPath(sha256);
+        synchronized (lockFor(sha256)) {
+            synchronized (this) {
+                if (checkReferences && access.hasAnyAuthorization(sha256)) {
+                    return DeleteOutcome.NOT_FOUND;
+                }
+                if (leaseCount(sha256) > 0) {
+                    return DeleteOutcome.IN_USE;
+                }
+                if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                    deleteMetaQuietly(sha256);
+                    if (!checkReferences) {
+                        access.revoke(sha256);
+                    }
+                    return DeleteOutcome.NOT_FOUND;
+                }
+                long size = Files.size(target);
+                boolean removed = Files.deleteIfExists(target);
+                deleteMetaQuietly(sha256);
+                if (!checkReferences) {
+                    access.revoke(sha256);
+                }
+                if (!removed) {
+                    return DeleteOutcome.NOT_FOUND;
+                }
+                cachedBytes.updateAndGet(current -> Math.max(0L, current - size));
+                cachedEntries.updateAndGet(current -> Math.max(0L, current - 1L));
+                log.info("pdf_cache action=DELETE result=SUCCEEDED keyPrefix={} bytes={}",
+                        sha256.substring(0, 8), size);
+                return DeleteOutcome.DELETED;
+            }
+        }
+    }
+
+    public synchronized ClearResult clearAll() throws IOException {
+        if (!enabled || root == null) {
+            return new ClearResult(0, 0);
+        }
+        int deleted = 0;
+        int skipped = 0;
+        List<CacheEntry> surviving = new ArrayList<>();
+        List<String> metaKeys = new ArrayList<>();
+        access.purge(Instant.now());
+
+        try (var stream = Files.list(root)) {
+            for (Path entry : stream.toList()) {
+                if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                String name = entry.getFileName().toString();
+                String metaKey = extractMetaKey(name);
+                if (metaKey != null) {
+                    metaKeys.add(metaKey);
+                    continue;
+                }
+                String key = extractKey(name);
+                if (key == null) {
+                    continue;
+                }
+                long size = Files.size(entry);
+                Instant modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant();
+                if (leaseCount(key) > 0) {
+                    skipped++;
+                    surviving.add(new CacheEntry(key, entry, size, modified));
+                    continue;
+                }
+                try {
+                    if (Files.deleteIfExists(entry)) {
+                        deleteMetaQuietly(key);
+                        access.revoke(key);
+                        deleted++;
+                    }
+                } catch (IOException e) {
+                    skipped++;
+                    surviving.add(new CacheEntry(key, entry, size, modified));
+                }
+            }
+        }
+
+        Set<String> survivingKeys = new HashSet<>(surviving.size());
+        for (CacheEntry item : surviving) {
+            survivingKeys.add(item.key());
+        }
+        // Hold only `this` monitor here (never `lockFor`) to match `put()` lock ordering.
+        for (String metaKey : metaKeys) {
+            if (!survivingKeys.contains(metaKey)
+                    && Files.notExists(targetPath(metaKey), LinkOption.NOFOLLOW_LINKS)) {
+                deleteMetaQuietly(metaKey);
+            }
+        }
+
+        long totalSurvivingBytes = surviving.stream().mapToLong(CacheEntry::size).sum();
+        cachedEntries.set(surviving.size());
+        cachedBytes.set(totalSurvivingBytes);
+        if (deleted > 0) {
+            log.info("pdf_cache action=CLEAR result=SUCCEEDED deleted={} skipped={} remaining={}",
+                    deleted, skipped, surviving.size());
+        }
+        return new ClearResult(deleted, skipped);
+    }
+
     public Optional<CachedFile> acquire(String sha256) {
         if (!enabled || ttl.isZero() || !isValidKey(sha256)) {
             misses.increment();
@@ -546,6 +659,15 @@ public class PdfCacheStore {
         public CachedMetadata {
             signatureLocateMethods = signatureLocateMethods == null ? List.of() : List.copyOf(signatureLocateMethods);
         }
+    }
+
+    public enum DeleteOutcome {
+        DELETED,
+        NOT_FOUND,
+        IN_USE
+    }
+
+    public record ClearResult(int deleted, int skipped) {
     }
 
     public record CleanupResult(int evicted, int remaining, long totalBytes) {

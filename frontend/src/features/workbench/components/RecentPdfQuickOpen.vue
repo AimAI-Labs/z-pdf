@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, FileText, History, Stamp, Upload } from "@lucide/vue";
+import { Check, FileText, History, LoaderCircle, Stamp, Trash2, Upload } from "@lucide/vue";
 import { computed, nextTick, useTemplateRef } from "vue";
 import ScrollingText from "@/components/shared/ScrollingText.vue";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import { formatRecentSignatureTags } from "../signing/signatureLocateLabels";
 const props = defineProps<{
   recentPdfs: readonly RecentPdf[];
   currentSha256?: string;
+  deletingCacheKeys?: ReadonlySet<string>;
+  clearingCache?: boolean;
   disabled: boolean;
   open: boolean;
   shortcutLabel: string;
@@ -19,6 +21,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:open": [open: boolean];
   "open-recent": [sha256: string];
+  "delete-recent": [sha256: string];
+  "clear-recent": [];
   "pick-file": [];
 }>();
 
@@ -152,14 +156,18 @@ function handleMenuKeydown(event: KeyboardEvent): void {
         <ul
           class="flex max-h-[min(22rem,55vh)] flex-col gap-0.5 overflow-y-auto overscroll-contain pr-0.5"
         >
-          <li v-for="(pdf, index) in recentPdfs" :key="pdf.sha256">
+          <li
+            v-for="(pdf, index) in recentPdfs"
+            :key="pdf.sha256"
+            class="group flex items-center gap-1"
+          >
             <button
               type="button"
               role="menuitem"
               data-recent-item
               :aria-current="pdf.sha256 === currentSha256 ? 'true' : undefined"
-              :disabled="disabled"
-              class="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
+              :disabled="disabled || clearingCache || deletingCacheKeys?.has(pdf.sha256)"
+              class="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
               @click="selectRecent(pdf.sha256)"
             >
               <span
@@ -205,22 +213,54 @@ function handleMenuKeydown(event: KeyboardEvent): void {
                 当前
               </span>
             </button>
+            <button
+              type="button"
+              :aria-label="`删除缓存 ${pdf.name}`"
+              title="删除该缓存"
+              :disabled="disabled || clearingCache || deletingCacheKeys?.has(pdf.sha256)"
+              class="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+              @click="emit('delete-recent', pdf.sha256)"
+            >
+              <LoaderCircle
+                v-if="deletingCacheKeys?.has(pdf.sha256)"
+                class="size-3.5 motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+              <Trash2 v-else class="size-3.5" aria-hidden="true" />
+            </button>
           </li>
         </ul>
 
         <hr class="my-0.5 border-border" />
 
-        <button
-          type="button"
-          role="menuitem"
-          data-recent-item
-          :disabled="disabled"
-          class="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
-          @click="handlePickFile"
-        >
-          <Upload class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span>选择本地 PDF…</span>
-        </button>
+        <div class="flex items-center gap-1">
+          <button
+            type="button"
+            role="menuitem"
+            data-recent-item
+            :disabled="disabled"
+            class="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
+            @click="handlePickFile"
+          >
+            <Upload class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span>选择本地 PDF…</span>
+          </button>
+          <button
+            type="button"
+            :disabled="disabled || clearingCache"
+            title="清空全部缓存的 PDF"
+            class="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-md px-2.5 py-2 text-[12px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+            @click="emit('clear-recent')"
+          >
+            <LoaderCircle
+              v-if="clearingCache"
+              class="size-3.5 motion-safe:animate-spin"
+              aria-hidden="true"
+            />
+            <Trash2 v-else class="size-3.5" aria-hidden="true" />
+            <span>清空</span>
+          </button>
+        </div>
       </div>
     </PopoverContent>
   </Popover>

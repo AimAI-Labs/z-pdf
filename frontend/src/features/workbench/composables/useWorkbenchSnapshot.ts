@@ -2,7 +2,9 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue
 import { toast } from "@/components/ui/toast";
 import { triggerPdfDownload } from "@/lib/download";
 import {
+  clearCachedPdfs,
   computePdfSha256,
+  deleteCachedPdf,
   errorText,
   fetchCachedPdf,
   fetchRecentPdfs,
@@ -90,6 +92,8 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
   const currentSnapshot = shallowRef<PdfSnapshot>();
   const busy = ref(false);
   const inspecting = ref(false);
+  const deletingCacheKeys = ref<ReadonlySet<string>>(new Set());
+  const clearingCache = ref(false);
   const {
     revisionSnapshot,
     handleRevisionPreviewLoaded,
@@ -131,6 +135,26 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
 
   function clampPage(pageCount: number): void {
     options.page.value = Math.min(options.page.value, Math.max(1, pageCount));
+  }
+
+  function stripSnapshotCacheKey(
+    snapshot: PdfSnapshot | undefined,
+    targetSha256?: string,
+  ): PdfSnapshot | undefined {
+    if (!snapshot?.cacheKey) return snapshot;
+    if (targetSha256 !== undefined && snapshot.cacheKey !== targetSha256) return snapshot;
+    return { ...snapshot, cacheKey: undefined, cacheHit: false };
+  }
+
+  function clearSnapshotCacheKey(sha256?: string): void {
+    const nextOriginal = stripSnapshotCacheKey(originalSnapshot.value, sha256);
+    if (nextOriginal !== originalSnapshot.value) {
+      originalSnapshot.value = nextOriginal;
+    }
+    const nextCurrent = stripSnapshotCacheKey(currentSnapshot.value, sha256);
+    if (nextCurrent !== currentSnapshot.value) {
+      currentSnapshot.value = nextCurrent;
+    }
   }
 
   function resetEditingState(): void {
@@ -244,6 +268,67 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
       options.onCloseBase64();
       void loadRecentPdfs();
     });
+  }
+
+  async function deleteRecentPdf(sha256: string): Promise<void> {
+    if (
+      busy.value ||
+      inspecting.value ||
+      clearingCache.value ||
+      deletingCacheKeys.value.has(sha256)
+    ) {
+      return;
+    }
+    const nextDeleting = new Set(deletingCacheKeys.value);
+    nextDeleting.add(sha256);
+    deletingCacheKeys.value = nextDeleting;
+    try {
+      if (options.cacheEnabled?.value !== false) {
+        await deleteCachedPdf(sha256, options.lifetimeSignal);
+      }
+      if (options.lifetimeSignal.aborted) return;
+      forgetRecentPdf(sha256);
+      clearSnapshotCacheKey(sha256);
+      toast.success("已删除该缓存 PDF。");
+    } catch (failure) {
+      if (!options.lifetimeSignal.aborted) {
+        toast.error(errorText(failure));
+      }
+    } finally {
+      const remaining = new Set(deletingCacheKeys.value);
+      remaining.delete(sha256);
+      deletingCacheKeys.value = remaining;
+    }
+  }
+
+  async function clearRecentPdfs(): Promise<void> {
+    if (busy.value || inspecting.value || clearingCache.value || recentPdfs.value.length === 0) {
+      return;
+    }
+    clearingCache.value = true;
+    try {
+      const result =
+        options.cacheEnabled?.value !== false
+          ? await clearCachedPdfs(options.lifetimeSignal)
+          : { deleted: recentPdfs.value.length, skipped: 0 };
+      if (options.lifetimeSignal.aborted) return;
+      recentSnapshots.clear();
+      clearSnapshotCacheKey();
+      if (result.skipped > 0) {
+        recentPdfs.value = [];
+        await loadRecentPdfs();
+        toast.info(`已清空 ${result.deleted} 份缓存，另有 ${result.skipped} 份正在处理中未删除。`);
+      } else {
+        recentPdfs.value = [];
+        toast.success("已清空全部缓存 PDF。");
+      }
+    } catch (failure) {
+      if (!options.lifetimeSignal.aborted) {
+        toast.error(errorText(failure));
+      }
+    } finally {
+      clearingCache.value = false;
+    }
   }
 
   async function openLocalFile(file: File): Promise<void> {
@@ -447,12 +532,16 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
     writeSnapshot,
     pdfLayers,
     recentPdfs,
+    deletingCacheKeys,
+    clearingCache,
     canRestoreOriginal,
     busy,
     inspecting,
     loadRecentPdfs,
     openLocalFile,
     openRecentPdf,
+    deleteRecentPdf,
+    clearRecentPdfs,
     closeCurrentPdf,
     loadLocalPreview,
     handlePreviewLoaded,

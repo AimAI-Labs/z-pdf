@@ -29,6 +29,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -89,6 +90,20 @@ public class PdfController {
         } finally {
             transferSlots.release();
         }
+    }
+
+    @DeleteMapping(value = "/cache/{cacheKey}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public CacheDeleteView deleteCachedPdf(
+            @PathVariable("cacheKey") String cacheKey,
+            HttpServletRequest request) throws IOException {
+        var outcome = service.deleteCached(cacheKey == null ? null : cacheKey.trim(), ApiRequest.traceId(request));
+        return new CacheDeleteView(outcome == PdfCacheStore.DeleteOutcome.DELETED);
+    }
+
+    @DeleteMapping(value = "/cache", produces = MediaType.APPLICATION_JSON_VALUE)
+    public CacheClearView clearCachedPdfs(HttpServletRequest request) throws IOException {
+        var result = service.clearCached(ApiRequest.traceId(request));
+        return new CacheClearView(result.deleted(), result.skipped());
     }
 
     @PostMapping(value = "/inspect", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
@@ -514,6 +529,12 @@ public class PdfController {
     }
 
     public record RecentView(List<PdfCacheStore.CachedMetadata> items) {
+    }
+
+    public record CacheDeleteView(boolean deleted) {
+    }
+
+    public record CacheClearView(int deleted, int skipped) {
     }
 
     public record EditPayload(List<PdfFields.Change> changes) {

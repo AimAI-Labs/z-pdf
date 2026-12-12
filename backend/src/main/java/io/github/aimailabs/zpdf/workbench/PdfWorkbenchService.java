@@ -147,6 +147,26 @@ public class PdfWorkbenchService {
         }
     }
 
+    public PdfCacheStore.DeleteOutcome deleteCached(String cacheKey, UUID traceId) throws IOException {
+        if (!PdfCacheStore.isValidKey(cacheKey)) {
+            throw ApiProblem.badRequest("Invalid PDF cache key.");
+        }
+        var outcome = cacheStore.delete(cacheKey);
+        if (outcome == PdfCacheStore.DeleteOutcome.IN_USE) {
+            throw new ApiProblem(HttpStatus.CONFLICT, "PDF_CACHE_BUSY",
+                    "Cached PDF is currently in use. Try again shortly.");
+        }
+        log.info("pdf_op action=CACHE_DELETE result={} traceId={}", outcome, traceId);
+        return outcome;
+    }
+
+    public PdfCacheStore.ClearResult clearCached(UUID traceId) throws IOException {
+        var result = cacheStore.clearAll();
+        log.info("pdf_op action=CACHE_CLEAR result=SUCCEEDED traceId={} deleted={} skipped={}",
+                traceId, result.deleted(), result.skipped());
+        return result;
+    }
+
     public StreamView extractStream(PdfInput input, UUID traceId) throws IOException {
         long started = System.nanoTime();
         try (var lease = files.acquireSource(input)) {

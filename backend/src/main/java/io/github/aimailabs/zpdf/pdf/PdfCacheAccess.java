@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -68,6 +69,50 @@ final class PdfCacheAccess {
 
     synchronized void revoke(String key) {
         browsers.values().forEach(files -> files.remove(key));
+    }
+
+    synchronized boolean revoke(String browser, String key) {
+        if (browser == null || key == null) {
+            return false;
+        }
+        var files = browsers.get(browser);
+        if (files == null) {
+            return false;
+        }
+        Grant removed = files.remove(key);
+        if (files.isEmpty()) {
+            browsers.remove(browser);
+        }
+        return removed != null && removed.expiresAt().isAfter(Instant.now());
+    }
+
+    synchronized List<String> clear(String browser) {
+        if (browser == null) {
+            return List.of();
+        }
+        var files = browsers.remove(browser);
+        if (files == null) {
+            return List.of();
+        }
+        Instant now = Instant.now();
+        return files.entrySet().stream()
+                .filter(entry -> entry.getValue().expiresAt().isAfter(now))
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
+    synchronized boolean hasAnyAuthorization(String key) {
+        if (key == null) {
+            return false;
+        }
+        Instant now = Instant.now();
+        for (var files : browsers.values()) {
+            Grant entry = files.get(key);
+            if (entry != null && entry.expiresAt().isAfter(now)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     synchronized void purge(Instant now) {

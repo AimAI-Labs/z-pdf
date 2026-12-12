@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -312,5 +313,139 @@ class PdfCacheStoreTests {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.items", hasSize(5)))
 				.andExpect(jsonPath("$.items[*].sha256", not(hasItem(firstSha))));
+	}
+
+	@Test
+	void localDirectDeleteAndClearSkipBusyEntriesAndRemoveFiles() throws Exception {
+		List<String> shas = new ArrayList<>();
+		for (int i = 0; i < 3; i++) {
+			byte[] bytes = sampleAcroFormWithTitle("DeleteDoc-" + i);
+			var res = mockMvc.perform(multipart("/api/v1/pdf/inspect")
+							.file(new MockMultipartFile("file", "del-" + i + ".pdf", MediaType.APPLICATION_PDF_VALUE, bytes)))
+					.andExpect(status().isOk())
+					.andReturn()
+					.getResponse();
+			shas.add(json.readTree(res.getContentAsString()).get("sha256").asString());
+		}
+
+		String sha0 = shas.get(0);
+		String sha1 = shas.get(1);
+		String sha2 = shas.get(2);
+
+		mockMvc.perform(delete("/api/v1/pdf/cache/invalid-key"))
+				.andExpect(status().isBadRequest());
+
+		mockMvc.perform(delete("/api/v1/pdf/cache/" + sha0))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.deleted").value(true));
+		assertThat(Files.exists(cacheStore.root().resolve(sha0 + ".pdf"))).isFalse();
+		assertThat(Files.exists(cacheStore.root().resolve(sha0 + ".meta.json"))).isFalse();
+
+		mockMvc.perform(delete("/api/v1/pdf/cache/" + sha0))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.deleted").value(false));
+
+		mockMvc.perform(get("/api/v1/pdf/recent"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items", hasSize(2)))
+				.andExpect(jsonPath("$.items[*].sha256", not(hasItem(sha0))));
+
+		try (var ignored = cacheStore.acquire(sha1).orElseThrow()) {
+			mockMvc.perform(delete("/api/v1/pdf/cache/" + sha1))
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.code").value("PDF_CACHE_BUSY"));
+			assertThat(Files.isRegularFile(cacheStore.root().resolve(sha1 + ".pdf"))).isTrue();
+			assertThat(Files.isRegularFile(cacheStore.root().resolve(sha1 + ".meta.json"))).isTrue();
+
+			mockMvc.perform(delete("/api/v1/pdf/cache"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.deleted").value(1))
+					.andExpect(jsonPath("$.skipped").value(1));
+			assertThat(Files.exists(cacheStore.root().resolve(sha2 + ".pdf"))).isFalse();
+			assertThat(Files.exists(cacheStore.root().resolve(sha2 + ".meta.json"))).isFalse();
+			assertThat(Files.isRegularFile(cacheStore.root().resolve(sha1 + ".pdf"))).isTrue();
+
+			mockMvc.perform(get("/api/v1/pdf/recent"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.items", hasSize(1)))
+					.andExpect(jsonPath("$.items[0].sha256").value(sha1));
+		}
+
+		mockMvc.perform(delete("/api/v1/pdf/cache/" + sha1))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.deleted").value(true));
+		assertThat(Files.exists(cacheStore.root().resolve(sha1 + ".pdf"))).isFalse();
+		mockMvc.perform(get("/api/v1/pdf/recent"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items").isEmpty());
+	}
+
+	@Test
+	void remoteSessionDeleteAndClearIsolateOtherSessionsAndCleanupWhenUnreferenced() throws Exception {
+		RequestPostProcessor remote = remoteClient("203.0.113.10");
+		byte[] sharedBytes = sampleAcroFormWithTitle("SharedRemoteDoc");
+		byte[] onlyBytes = sampleAcroFormWithTitle("BrowserOnlyRemoteDoc");
+
+		var browserRes = mockMvc.perform(multipart("/api/v1/pdf/inspect")
+						.with(remote)
+						.file(new MockMultipartFile("file", "browser-shared.pdf", MediaType.APPLICATION_PDF_VALUE, sharedBytes)))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse();
+		var browser = browserRes.getCookie("zpdf-cache");
+		String sharedSha = json.readTree(browserRes.getContentAsString()).get("sha256").asString();
+
+		var onlyRes = mockMvc.perform(multipart("/api/v1/pdf/inspect")
+						.with(remote)
+						.cookie(browser)
+						.file(new MockMultipartFile("file", "browser-only.pdf", MediaType.APPLICATION_PDF_VALUE, onlyBytes)))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse();
+		String onlySha = json.readTree(onlyRes.getContentAsString()).get("sha256").asString();
+
+		var other = mockMvc.perform(multipart("/api/v1/pdf/inspect")
+						.with(remote)
+						.file(new MockMultipartFile("file", "other-shared.pdf", MediaType.APPLICATION_PDF_VALUE, sharedBytes)))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getCookie("zpdf-cache");
+
+		mockMvc.perform(delete("/api/v1/pdf/cache/" + onlySha).with(remote).cookie(browser))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.deleted").value(true));
+		assertThat(Files.exists(cacheStore.root().resolve(onlySha + ".pdf"))).isFalse();
+
+		mockMvc.perform(delete("/api/v1/pdf/cache/" + onlySha).with(remote).cookie(browser))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.deleted").value(false));
+
+		mockMvc.perform(delete("/api/v1/pdf/cache").with(remote).cookie(browser))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.deleted").value(1))
+				.andExpect(jsonPath("$.skipped").value(0));
+
+		mockMvc.perform(get("/api/v1/pdf/recent").with(remote).cookie(browser))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items").isEmpty());
+		mockMvc.perform(get("/api/v1/pdf/cache/" + sharedSha).with(remote).cookie(browser))
+				.andExpect(status().isGone());
+
+		mockMvc.perform(get("/api/v1/pdf/recent").with(remote).cookie(other))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items", hasSize(1)))
+				.andExpect(jsonPath("$.items[0].name").value("other-shared.pdf"));
+		mockMvc.perform(get("/api/v1/pdf/cache/" + sharedSha).with(remote).cookie(other))
+				.andExpect(status().isOk());
+		assertThat(Files.isRegularFile(cacheStore.root().resolve(sharedSha + ".pdf"))).isTrue();
+
+		mockMvc.perform(delete("/api/v1/pdf/cache/" + sharedSha).with(remote).cookie(other))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.deleted").value(true));
+		mockMvc.perform(get("/api/v1/pdf/recent").with(remote).cookie(other))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items").isEmpty());
+		assertThat(Files.exists(cacheStore.root().resolve(sharedSha + ".pdf"))).isFalse();
 	}
 }

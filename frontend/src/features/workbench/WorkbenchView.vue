@@ -167,12 +167,16 @@ const {
   writeSnapshot,
   pdfLayers,
   recentPdfs,
+  deletingCacheKeys,
+  clearingCache,
   canRestoreOriginal,
   busy,
   inspecting,
   loadRecentPdfs,
   openLocalFile,
   openRecentPdf,
+  deleteRecentPdf,
+  clearRecentPdfs,
   closeCurrentPdf,
   loadLocalPreview,
   handlePreviewLoaded,
@@ -360,6 +364,24 @@ function triggerFilePick() {
 function handleOpenRecent(sha256: string) {
   recentOpen.value = false;
   openRecentPdf(sha256);
+}
+
+function handleDeleteRecent(sha256: string) {
+  void deleteRecentPdf(sha256);
+}
+
+function handleClearRecent() {
+  recentOpen.value = false;
+  openConfirm({
+    title: "清空全部缓存 PDF？",
+    description:
+      "清空后无法从“最近解析的 PDF”快捷恢复；不会关闭当前已打开的文档，也不会删除本机原文件。",
+    confirmText: "清空全部",
+    confirmVariant: "destructive",
+    accept: () => {
+      void clearRecentPdfs();
+    },
+  });
 }
 
 function handleCloseCurrentPdf() {
@@ -637,6 +659,15 @@ watch(recentOpen, (open) => {
   }
 });
 
+watch(
+  () => recentPdfs.value.length,
+  (length) => {
+    if (length === 0 && recentOpen.value) {
+      recentOpen.value = false;
+    }
+  },
+);
+
 function isEditableShortcutTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   if (target.closest(".monaco-editor")) return true;
@@ -724,6 +755,8 @@ onBeforeUnmount(() => {
       :inspecting="inspecting"
       :can-restore-original="canRestoreOriginal"
       :recent-pdfs="recentPdfs"
+      :deleting-cache-keys="deletingCacheKeys"
+      :clearing-cache="clearingCache"
       :recent-open="recentOpen"
       :recent-shortcut-label="recentShortcutLabel"
       @toggle-base64="setBase64Open(!base64Open)"
@@ -737,6 +770,8 @@ onBeforeUnmount(() => {
       @close="handleCloseCurrentPdf"
       @update:recent-open="recentOpen = $event"
       @open-recent="handleOpenRecent"
+      @delete-recent="handleDeleteRecent"
+      @clear-recent="handleClearRecent"
     />
 
     <InfoNotice
@@ -943,10 +978,14 @@ onBeforeUnmount(() => {
         :health="health"
         :disabled="busy || inspecting"
         :recent-pdfs="recentPdfs"
+        :deleting-cache-keys="deletingCacheKeys"
+        :clearing-cache="clearingCache"
         :shortcut-label="recentShortcutLabel"
         @pick-file="triggerFilePick"
         @open-base64="setBase64Open(true)"
         @open-recent="handleOpenRecent"
+        @delete-recent="handleDeleteRecent"
+        @clear-recent="handleClearRecent"
       />
     </main>
 

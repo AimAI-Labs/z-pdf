@@ -6,6 +6,7 @@ const messages: Record<string, string> = {
   REQUEST_TOO_LARGE: "提交的字段或参数数据超过大小上限。",
   PDF_TOO_LARGE: "PDF 超过允许的文件大小（上限 25 MiB）。",
   PDF_CACHE_MISS: "服务端缓存已过期，请重新上传文档。",
+  PDF_CACHE_BUSY: "该缓存文件正在处理中，请稍后重试。",
   PDF_ENCRYPTED: "暂不支持加密 PDF。",
   PDF_WRITE_FAILED: "PDF 写出或清洗复检失败，未替换原文档。",
   PDF_INVALID: "PDF 已损坏或包含不支持的结构。",

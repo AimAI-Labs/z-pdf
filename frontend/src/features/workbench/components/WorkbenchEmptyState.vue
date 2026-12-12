@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { ArrowLeftRight, BookOpen, FileText, LayoutGrid, Stamp, Upload } from "@lucide/vue";
+import {
+  ArrowLeftRight,
+  BookOpen,
+  FileText,
+  LayoutGrid,
+  LoaderCircle,
+  Stamp,
+  Trash2,
+  Upload,
+} from "@lucide/vue";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import ShapeGrid from "@/components/bits/ShapeGrid.vue";
@@ -14,6 +23,8 @@ defineProps<{
   health?: Health;
   disabled: boolean;
   recentPdfs: readonly RecentPdf[];
+  deletingCacheKeys?: ReadonlySet<string>;
+  clearingCache?: boolean;
   shortcutLabel?: string;
 }>();
 
@@ -21,6 +32,8 @@ const emit = defineEmits<{
   "pick-file": [];
   "open-base64": [];
   "open-recent": [sha256: string];
+  "delete-recent": [sha256: string];
+  "clear-recent": [];
 }>();
 
 function formatCacheTtl(seconds: number): string {
@@ -161,24 +174,41 @@ const gridTheme = computed(() =>
               {{ recentPdfs.length }}
             </span>
           </div>
-          <span v-if="shortcutLabel" class="text-xs text-muted-foreground">
-            按
-            <kbd
-              class="rounded-xs border border-foreground/15 bg-card px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+          <div class="flex items-center gap-2">
+            <span v-if="shortcutLabel" class="text-xs text-muted-foreground">
+              按
+              <kbd
+                class="rounded-xs border border-foreground/15 bg-card px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+              >
+                {{ shortcutLabel }}
+              </kbd>
+              随时快捷打开
+            </span>
+            <button
+              type="button"
+              :disabled="disabled || clearingCache"
+              title="清空全部缓存的 PDF"
+              class="inline-flex h-6 items-center gap-1 rounded-xs px-1.5 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+              @click="emit('clear-recent')"
             >
-              {{ shortcutLabel }}
-            </kbd>
-            随时快捷打开
-          </span>
+              <LoaderCircle
+                v-if="clearingCache"
+                class="size-3 motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+              <Trash2 v-else class="size-3" aria-hidden="true" />
+              <span>清空</span>
+            </button>
+          </div>
         </div>
         <ul
           class="max-h-72 divide-y divide-border overflow-y-auto overscroll-contain rounded-lg border border-border bg-card/85 backdrop-blur-md"
         >
-          <li v-for="(pdf, index) in recentPdfs" :key="pdf.sha256">
+          <li v-for="(pdf, index) in recentPdfs" :key="pdf.sha256" class="flex items-center">
             <button
               type="button"
-              class="flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
-              :disabled="disabled"
+              class="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50"
+              :disabled="disabled || clearingCache || deletingCacheKeys?.has(pdf.sha256)"
               @click="emit('open-recent', pdf.sha256)"
             >
               <span
@@ -209,6 +239,21 @@ const gridTheme = computed(() =>
               >
                 {{ formatBytes(pdf.byteLength) }}
               </span>
+            </button>
+            <button
+              type="button"
+              :aria-label="`删除缓存 ${pdf.name}`"
+              title="删除该缓存"
+              :disabled="disabled || clearingCache || deletingCacheKeys?.has(pdf.sha256)"
+              class="mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+              @click="emit('delete-recent', pdf.sha256)"
+            >
+              <LoaderCircle
+                v-if="deletingCacheKeys?.has(pdf.sha256)"
+                class="size-3.5 motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+              <Trash2 v-else class="size-3.5" aria-hidden="true" />
             </button>
           </li>
         </ul>

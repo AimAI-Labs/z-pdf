@@ -1,5 +1,6 @@
 package io.github.aimailabs.zpdf.pdf;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.time.Instant;
 import java.util.List;
@@ -93,6 +94,37 @@ public class PdfBrowserCache {
             }
         }
         return localDirect ? store.readMetadata(key) : Optional.empty();
+    }
+
+    public PdfCacheStore.DeleteOutcome delete(String key) throws IOException {
+        if (localDirect) {
+            return store.delete(key);
+        }
+        boolean removed = store.access.revoke(browser, key);
+        if (!removed) {
+            return PdfCacheStore.DeleteOutcome.NOT_FOUND;
+        }
+        try {
+            store.deleteIfUnreferenced(key);
+        } catch (IOException ignored) {
+            // Keep session delete idempotent and hide cross-session cache state.
+        }
+        return PdfCacheStore.DeleteOutcome.DELETED;
+    }
+
+    public PdfCacheStore.ClearResult clearAll() throws IOException {
+        if (localDirect) {
+            return store.clearAll();
+        }
+        List<String> removedKeys = store.access.clear(browser);
+        for (String key : removedKeys) {
+            try {
+                store.deleteIfUnreferenced(key);
+            } catch (IOException ignored) {
+                // Best-effort cleanup when unreferenced by other sessions.
+            }
+        }
+        return new PdfCacheStore.ClearResult(removedKeys.size(), 0);
     }
 
     static boolean isDirectLocalRequest(HttpServletRequest request) {

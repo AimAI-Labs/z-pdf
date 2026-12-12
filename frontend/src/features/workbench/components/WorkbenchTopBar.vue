@@ -36,6 +36,8 @@ defineProps<{
   inspecting: boolean;
   canRestoreOriginal: boolean;
   recentPdfs: readonly RecentPdf[];
+  deletingCacheKeys: ReadonlySet<string>;
+  clearingCache: boolean;
   recentOpen: boolean;
   recentShortcutLabel: string;
 }>();
@@ -52,6 +54,8 @@ const emit = defineEmits<{
   close: [];
   "update:recent-open": [open: boolean];
   "open-recent": [sha256: string];
+  "delete-recent": [sha256: string];
+  "clear-recent": [];
 }>();
 </script>
 
@@ -170,11 +174,15 @@ const emit = defineEmits<{
         v-if="recentPdfs.length > 0"
         :recent-pdfs="recentPdfs"
         :current-sha256="currentSha256"
+        :deleting-cache-keys="deletingCacheKeys"
+        :clearing-cache="clearingCache"
         :disabled="busy || inspecting"
         :open="recentOpen"
         :shortcut-label="recentShortcutLabel"
         @update:open="emit('update:recent-open', $event)"
         @open-recent="emit('open-recent', $event)"
+        @delete-recent="emit('delete-recent', $event)"
+        @clear-recent="emit('clear-recent')"
         @pick-file="emit('pick-file')"
       />
       <Button
@@ -275,11 +283,15 @@ const emit = defineEmits<{
       <RecentPdfQuickOpen
         v-if="recentPdfs.length > 0"
         :recent-pdfs="recentPdfs"
+        :deleting-cache-keys="deletingCacheKeys"
+        :clearing-cache="clearingCache"
         :disabled="busy || inspecting"
         :open="recentOpen"
         :shortcut-label="recentShortcutLabel"
         @update:open="emit('update:recent-open', $event)"
         @open-recent="emit('open-recent', $event)"
+        @delete-recent="emit('delete-recent', $event)"
+        @clear-recent="emit('clear-recent')"
         @pick-file="emit('pick-file')"
       />
     </template>

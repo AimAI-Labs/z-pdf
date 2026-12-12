@@ -150,6 +150,25 @@ export async function fetchCachedPdf(
   return readBinaryResult(response, fallbackFilename);
 }
 
+export async function deleteCachedPdf(
+  cacheKey: string,
+  signal?: AbortSignal,
+): Promise<{ deleted: boolean }> {
+  return api<{ deleted: boolean }>(`/pdf/cache/${encodeURIComponent(cacheKey)}`, {
+    method: "DELETE",
+    signal,
+  });
+}
+
+export async function clearCachedPdfs(
+  signal?: AbortSignal,
+): Promise<{ deleted: number; skipped: number }> {
+  return api<{ deleted: number; skipped: number }>("/pdf/cache", {
+    method: "DELETE",
+    signal,
+  });
+}
+
 export async function inspectCachedPdf(
   cacheKey: string,
   filename: string,
