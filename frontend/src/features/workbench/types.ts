@@ -660,6 +660,16 @@ export interface CosStreamPreview {
   content: string;
 }
 
+export interface CosObjectSummary {
+  objNum: number;
+  genNum: number;
+  objRef: string;
+  type: string;
+  summary: string;
+  expandable: boolean;
+  streamBytes: number | null;
+}
+
 export interface PdfCosRootResult {
   sha256: string;
   xrefType: string;
@@ -670,6 +680,8 @@ export interface PdfCosRootResult {
   infoGenNum: number | null;
   trailerEntries: CosEntry[];
   pages: CosPageRef[];
+  objects: CosObjectSummary[];
+  objectsTruncated: boolean;
   cacheHit?: boolean;
 }
 

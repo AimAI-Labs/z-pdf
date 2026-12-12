@@ -30,6 +30,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class PdfCosExplorer {
     private static final int MAX_COLLECTION_ENTRIES = 400;
+    private static final int MAX_ROOT_OBJECTS = 20_000;
     private static final int MAX_INLINE_DEPTH = 2;
     private static final int MAX_STREAM_TEXT_BYTES = 128 * 1024;
     private static final int MAX_STREAM_HEX_BYTES = 4 * 1024;
@@ -45,7 +46,7 @@ public class PdfCosExplorer {
     public CosRoot readRoot(Path path) {
         return inspection.read(path, (document, checkDeadline) -> {
             checkDeadline.run();
-            int objectCount = Math.max(0, document.getNumberOfPdfObjects());
+            int xrefSize = Math.max(0, document.getNumberOfPdfObjects());
             String xrefType = resolveXrefType(document);
 
             PdfDictionary trailer = document.getTrailer();
@@ -70,6 +71,45 @@ public class PdfCosExplorer {
                 }
             }
 
+            List<CosObjectSummary> objects = new ArrayList<>(Math.min(xrefSize, MAX_ROOT_OBJECTS));
+            boolean objectsTruncated = false;
+            for (int objNum = 1; objNum < xrefSize; objNum++) {
+                if ((objNum & 0x3F) == 0) {
+                    checkDeadline.run();
+                }
+                PdfObject obj;
+                try {
+                    obj = document.getPdfObject(objNum);
+                } catch (RuntimeException ignored) {
+                    continue;
+                }
+                if (obj == null) {
+                    continue;
+                }
+                if (objects.size() >= MAX_ROOT_OBJECTS) {
+                    objectsTruncated = true;
+                    break;
+                }
+                int genNum = obj.getIndirectReference() != null
+                        ? obj.getIndirectReference().getGenNumber()
+                        : 0;
+                String objRef = objNum + " " + genNum + " R";
+                Long streamBytes = obj instanceof PdfStream stream
+                        ? Math.max(0L, stream.getLength())
+                        : null;
+                objects.add(new CosObjectSummary(
+                        objNum,
+                        genNum,
+                        objRef,
+                        objectType(obj),
+                        summarizeObject(obj),
+                        isExpandable(obj),
+                        streamBytes));
+            }
+            int objectCount = objectsTruncated
+                    ? Math.max(objects.size(), Math.max(0, xrefSize - 1))
+                    : objects.size();
+
             return new CosRoot(
                     xrefType,
                     objectCount,
@@ -78,7 +118,9 @@ public class PdfCosExplorer {
                     infoRefObj != null ? infoRefObj.getObjNumber() : null,
                     infoRefObj != null ? infoRefObj.getGenNumber() : null,
                     trailerEntries,
-                    List.copyOf(pages));
+                    pages,
+                    objects,
+                    objectsTruncated);
         });
     }
 
@@ -198,6 +240,16 @@ public class PdfCosExplorer {
             }
         }
         return new CosEntry(key, objectType(raw), summarizeObject(raw), null, null, null, inline);
+    }
+
+    private static boolean isExpandable(PdfObject obj) {
+        if (obj instanceof PdfDictionary dict) {
+            return !dict.isEmpty();
+        }
+        if (obj instanceof PdfArray arr) {
+            return !arr.isEmpty();
+        }
+        return false;
     }
 
     private static String objectType(PdfObject obj) {
@@ -435,6 +487,16 @@ public class PdfCosExplorer {
     public record PageRef(int pageNumber, int objNum, int genNum, String objRef) {
     }
 
+    public record CosObjectSummary(
+            int objNum,
+            int genNum,
+            String objRef,
+            String type,
+            String summary,
+            boolean expandable,
+            Long streamBytes) {
+    }
+
     public record CosRoot(
             String xrefType,
             int objectCount,
@@ -443,7 +505,14 @@ public class PdfCosExplorer {
             Integer infoObjNum,
             Integer infoGenNum,
             List<CosEntry> trailerEntries,
-            List<PageRef> pages) {
+            List<PageRef> pages,
+            List<CosObjectSummary> objects,
+            boolean objectsTruncated) {
+        public CosRoot {
+            trailerEntries = trailerEntries == null ? List.of() : List.copyOf(trailerEntries);
+            pages = pages == null ? List.of() : List.copyOf(pages);
+            objects = objects == null ? List.of() : List.copyOf(objects);
+        }
     }
 
     public record StreamPreview(

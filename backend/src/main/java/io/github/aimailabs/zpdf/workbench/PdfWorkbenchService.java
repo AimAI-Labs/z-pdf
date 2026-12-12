@@ -258,8 +258,10 @@ public class PdfWorkbenchService {
             var captured = lease.captured();
             var root = cosExplorer.readRoot(captured.path());
             lease.cacheIfUploaded();
-            log.info("pdf_op action=COS_ROOT result=SUCCEEDED traceId={} objects={} pages={} cacheHit={} durationMs={}",
-                    traceId, root.objectCount(), root.pages().size(), lease.fromCache(), elapsedMs(started));
+            log.info("pdf_op action=COS_ROOT result=SUCCEEDED traceId={} objects={} listed={} truncated={} pages={} "
+                    + "cacheHit={} durationMs={}",
+                    traceId, root.objectCount(), root.objects().size(), root.objectsTruncated(),
+                    root.pages().size(), lease.fromCache(), elapsedMs(started));
             return new CosRootView(
                     captured.sha256(),
                     root.xrefType(),
@@ -270,6 +272,8 @@ public class PdfWorkbenchService {
                     root.infoGenNum(),
                     root.trailerEntries(),
                     root.pages(),
+                    root.objects(),
+                    root.objectsTruncated(),
                     lease.fromCache());
         }
     }
@@ -429,6 +433,8 @@ public class PdfWorkbenchService {
             Integer infoGenNum,
             List<PdfCosExplorer.CosEntry> trailerEntries,
             List<PdfCosExplorer.PageRef> pages,
+            List<PdfCosExplorer.CosObjectSummary> objects,
+            boolean objectsTruncated,
             boolean cacheHit) {
     }
 

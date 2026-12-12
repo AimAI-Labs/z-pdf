@@ -13,6 +13,7 @@ const props = defineProps<{
   loadingRefs: ReadonlySet<string>;
   errors: ReadonlyMap<string, string>;
   depth?: number;
+  roleTag?: string;
 }>();
 
 const emit = defineEmits<{
@@ -98,6 +99,13 @@ function setExpanded(open: boolean) {
             ]"
           >
             {{ entry.summary }}
+          </span>
+
+          <span
+            v-if="roleTag"
+            class="ml-1.5 rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.5 font-sans text-[10px] font-medium text-primary"
+          >
+            {{ roleTag }}
           </span>
 
           <span

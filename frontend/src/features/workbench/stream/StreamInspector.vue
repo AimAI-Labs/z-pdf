@@ -545,10 +545,7 @@ async function jumpToMatch(index: number) {
           @retry="emit('retry-raw')"
         />
       </TabsContent>
-      <TabsContent
-        value="cos"
-        class="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
-      >
+      <TabsContent value="cos" class="min-h-0 flex-1 flex-col data-[state=active]:flex">
         <slot name="cos" />
       </TabsContent>
     </Tabs>
