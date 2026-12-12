@@ -26,6 +26,7 @@ interface MergeQueueItem {
 const props = defineProps<{
   cropOpen: boolean;
   mergeOpen: boolean;
+  snapshotKey?: string;
   selectedPages: readonly number[];
   pageCount: number;
   currentFilename?: string;
@@ -49,6 +50,8 @@ const cropScope = ref<"selected" | "all">("selected");
 const mergeInput = useTemplateRef<HTMLInputElement>("mergeInput");
 const mergeQueue = ref<MergeQueueItem[]>([]);
 let nextItemId = 1;
+let mergeSession = 0;
+const reading = ref(false);
 
 watch(
   () => props.cropOpen,
@@ -62,23 +65,6 @@ watch(
   },
 );
 
-watch(
-  () => props.mergeOpen,
-  (open) => {
-    if (!open) return;
-    if (mergeQueue.value.length === 0 && props.currentBytes && props.currentFilename) {
-      mergeQueue.value = [
-        {
-          id: nextItemId++,
-          filename: props.currentFilename,
-          bytes: props.currentBytes,
-          fromCurrent: true,
-        },
-      ];
-    }
-  },
-);
-
 const hasCropMargin = computed(
   () => top.value > 0 || right.value > 0 || bottom.value > 0 || left.value > 0,
 );
@@ -88,6 +74,17 @@ const totalMergeBytes = computed(() =>
 );
 
 const mergeOverLimit = computed(() => totalMergeBytes.value > MAX_TOTAL_MERGE_BYTES);
+
+watch(
+  [() => props.mergeOpen, () => props.snapshotKey],
+  ([open, key]) => {
+    mergeSession++;
+    reading.value = false;
+    mergeQueue.value = [];
+    if (open && key && props.currentBytes && props.currentFilename) appendCurrentDocument();
+  },
+  { immediate: true },
+);
 
 function submitCrop() {
   if (!hasCropMargin.value) {
@@ -107,7 +104,11 @@ function submitCrop() {
 }
 
 function appendCurrentDocument() {
-  if (!props.currentBytes || !props.currentFilename) return;
+  if (!props.currentBytes || !props.currentFilename || reading.value || props.busy) return;
+  if (totalMergeBytes.value + props.currentBytes.byteLength > MAX_TOTAL_MERGE_BYTES) {
+    toast.error("加入当前文档后将超过合并上限 25 MiB。");
+    return;
+  }
   if (mergeQueue.value.length >= MAX_MERGE_FILES) {
     toast.error(`最多支持合并 ${MAX_MERGE_FILES} 份 PDF。`);
     return;
@@ -127,23 +128,31 @@ async function handlePickMergeFiles(event: Event) {
   const input = event.target as HTMLInputElement;
   const files = Array.from(input.files ?? []);
   input.value = "";
-  if (files.length === 0) return;
-
-  const added: MergeQueueItem[] = [];
-  for (const file of files) {
-    if (mergeQueue.value.length + added.length >= MAX_MERGE_FILES) {
-      toast.error(`最多合并 ${MAX_MERGE_FILES} 份 PDF，已忽略超出部分。`);
-      break;
+  if (!files.length || reading.value || props.busy || !props.mergeOpen) return;
+  const session = mergeSession;
+  reading.value = true;
+  try {
+    for (const file of files) {
+      if (mergeQueue.value.length >= MAX_MERGE_FILES) {
+        toast.error(`最多合并 ${MAX_MERGE_FILES} 份 PDF，已忽略超出部分。`);
+        break;
+      }
+      if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
+        toast.error(`已跳过非 PDF 文件：${file.name}`);
+        continue;
+      }
+      if (!file.size || file.size + totalMergeBytes.value > MAX_TOTAL_MERGE_BYTES) {
+        toast.error("已跳过空文件或会使合并总大小超过 25 MiB 的文件。");
+        continue;
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (session !== mergeSession || !props.mergeOpen) return;
+      mergeQueue.value.push({ id: nextItemId++, filename: file.name, bytes });
     }
-    if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
-      toast.error(`已跳过非 PDF 文件：${file.name}`);
-      continue;
-    }
-    const buf = new Uint8Array(await file.arrayBuffer());
-    added.push({ id: nextItemId++, filename: file.name, bytes: buf });
-  }
-  if (added.length > 0) {
-    mergeQueue.value = [...mergeQueue.value, ...added];
+  } catch {
+    if (session === mergeSession) toast.error("无法读取所选 PDF，请重新选择。");
+  } finally {
+    if (session === mergeSession) reading.value = false;
   }
 }
 
@@ -162,7 +171,14 @@ function removeItem(id: number) {
 }
 
 function submitMerge() {
-  if (mergeQueue.value.length < 2 || mergeOverLimit.value || props.busy) return;
+  if (
+    !props.mergeOpen ||
+    reading.value ||
+    mergeQueue.value.length < 2 ||
+    mergeOverLimit.value ||
+    props.busy
+  )
+    return;
   emit(
     "submit-merge",
     mergeQueue.value.map((item) => ({ filename: item.filename, bytes: item.bytes })),
@@ -337,7 +353,13 @@ function submitMerge() {
         class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-6 py-4 [scrollbar-gutter:stable]"
       >
         <div class="flex flex-wrap items-center gap-1.5">
-          <Button type="button" variant="outline" size="xs" @click="mergeInput?.click()">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            :disabled="reading || busy"
+            @click="mergeInput?.click()"
+          >
             <Plus class="size-3" />
             添加本地 PDF
           </Button>
@@ -346,6 +368,7 @@ function submitMerge() {
             type="button"
             variant="outline"
             size="xs"
+            :disabled="reading || busy"
             @click="appendCurrentDocument"
           >
             加入当前文档
@@ -431,11 +454,11 @@ function submitMerge() {
           type="button"
           variant="default"
           size="sm"
-          :disabled="busy || mergeQueue.length < 2 || mergeOverLimit"
+          :disabled="busy || reading || mergeQueue.length < 2 || mergeOverLimit"
           @click="submitMerge"
         >
           <LoaderCircle v-if="busy" class="size-3.5 animate-spin" />
-          {{ busy ? "正在合并…" : "合并并预览" }}
+          {{ reading ? "正在读取…" : busy ? "正在合并…" : "合并并预览" }}
         </Button>
       </div>
     </DialogContent>

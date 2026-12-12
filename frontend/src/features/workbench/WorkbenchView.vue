@@ -963,6 +963,7 @@ onBeforeUnmount(() => {
     />
 
     <PageSurgeryDialogs
+      :snapshot-key="displayedSnapshot?.key"
       v-model:crop-open="cropDialogOpen"
       v-model:merge-open="mergeDialogOpen"
       :selected-pages="cropSelectedPages"
