@@ -1,6 +1,7 @@
 package io.github.aimailabs.zpdf;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -39,6 +40,7 @@ class PdfCacheStoreTests {
 	static void configure(DynamicPropertyRegistry registry) {
 		registry.add("app.temp.dir", () -> tempRoot.resolve("work").toAbsolutePath().toString());
 		registry.add("app.cache.dir", () -> tempRoot.resolve("cache").toAbsolutePath().toString());
+		registry.add("app.cache.enabled", () -> "true");
 		registry.add("app.cache.ttl", () -> "1h");
 		registry.add("app.cache.cleanup-cron", () -> "-");
 		registry.add("app.features.write-enabled", () -> "true");
@@ -63,15 +65,18 @@ class PdfCacheStoreTests {
 		byte[] acroForm = ZpdfCoreApplicationTests.sampleAcroForm();
 		var upload = new MockMultipartFile("file", "report.pdf", MediaType.APPLICATION_PDF_VALUE, acroForm);
 
-		String inspectBody = mockMvc.perform(multipart("/api/v1/pdf/inspect").file(upload))
+		var inspect = mockMvc.perform(multipart("/api/v1/pdf/inspect").file(upload))
 				.andExpect(status().isOk())
 				.andExpect(header().string("X-Pdf-Cache-Hit", "false"))
 				.andExpect(jsonPath("$.cached").value(true))
 				.andExpect(jsonPath("$.cacheHit").value(false))
 				.andExpect(jsonPath("$.sha256").isNotEmpty())
 				.andReturn()
-				.getResponse()
-				.getContentAsString();
+				.getResponse();
+		var browser = inspect.getCookie("zpdf-cache");
+		assertThat(browser).isNotNull();
+		assertThat(browser.isHttpOnly()).isTrue();
+		String inspectBody = inspect.getContentAsString();
 		String originalSha = json.readTree(inspectBody).get("sha256").asString();
 		assertThat(Files.isRegularFile(cacheStore.root().resolve(originalSha + ".pdf"))).isTrue();
 		try (var tempEntries = Files.list(tempWorkspace.root())) {
@@ -79,12 +84,29 @@ class PdfCacheStoreTests {
 		}
 
 		mockMvc.perform(multipart("/api/v1/pdf/stream")
+						.cookie(browser)
 						.param("cacheKey", originalSha)
 						.param("filename", "report.pdf"))
 				.andExpect(status().isOk())
 				.andExpect(header().string("X-Pdf-Cache-Hit", "true"))
 				.andExpect(jsonPath("$.cacheHit").value(true))
 				.andExpect(jsonPath("$.sha256").value(originalSha));
+
+		mockMvc.perform(get("/api/v1/pdf/recent"))
+				.andExpect(jsonPath("$.items").isEmpty());
+		mockMvc.perform(get("/api/v1/pdf/cache/" + originalSha))
+				.andExpect(status().isGone());
+		mockMvc.perform(multipart("/api/v1/pdf/stream").param("cacheKey", originalSha))
+				.andExpect(status().isGone());
+		var other = mockMvc.perform(multipart("/api/v1/pdf/inspect")
+						.file(new MockMultipartFile("file", "other.pdf", MediaType.APPLICATION_PDF_VALUE, acroForm)))
+				.andExpect(status().isOk()).andReturn().getResponse().getCookie("zpdf-cache");
+		mockMvc.perform(get("/api/v1/pdf/recent").cookie(other))
+				.andExpect(jsonPath("$.items[0].name").value("other.pdf"));
+		mockMvc.perform(get("/api/v1/pdf/recent").cookie(browser))
+				.andExpect(jsonPath("$.items[0].name").value("report.pdf"));
+		mockMvc.perform(get("/api/v1/pdf/cache/" + originalSha).cookie(browser))
+				.andExpect(status().isOk());
 
 		String changesJson = """
 				{
@@ -94,6 +116,7 @@ class PdfCacheStoreTests {
 				}
 				""";
 		var editResult = mockMvc.perform(multipart("/api/v1/pdf/edit")
+						.cookie(browser)
 						.param("cacheKey", originalSha)
 						.param("filename", "report.pdf")
 						.part(new MockPart("changes", changesJson.getBytes(StandardCharsets.UTF_8))))
@@ -105,9 +128,14 @@ class PdfCacheStoreTests {
 				.getResponse();
 		String editedSha = editResult.getHeader("X-Pdf-Sha256");
 		assertThat(editedSha).isNotBlank();
+		mockMvc.perform(get("/api/v1/pdf/cache/" + editedSha).cookie(other))
+				.andExpect(status().isGone());
+		mockMvc.perform(multipart("/api/v1/pdf/inspect").cookie(other).param("cacheKey", editedSha))
+				.andExpect(status().isGone());
 		assertThat(Files.isRegularFile(cacheStore.root().resolve(editedSha + ".pdf"))).isTrue();
 
 		mockMvc.perform(multipart("/api/v1/pdf/inspect")
+						.cookie(browser)
 						.param("cacheKey", editedSha)
 						.param("filename", "report-edited.pdf"))
 				.andExpect(status().isOk())
@@ -124,6 +152,7 @@ class PdfCacheStoreTests {
 		assertThat(Files.exists(originalCachedPath)).isFalse();
 
 		mockMvc.perform(multipart("/api/v1/pdf/stream")
+						.cookie(browser)
 						.param("cacheKey", originalSha)
 						.param("filename", "report.pdf"))
 				.andExpect(status().isGone())

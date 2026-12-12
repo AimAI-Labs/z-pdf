@@ -14,7 +14,7 @@ app:
     dir: ${APP_TEMP_DIR:}
     min-free-bytes: ${APP_TEMP_MIN_FREE_BYTES:134217728}
   cache:
-    enabled: ${APP_CACHE_ENABLED:true}
+    enabled: ${APP_CACHE_ENABLED:false}
     dir: ${APP_CACHE_DIR:}
     ttl: ${APP_CACHE_TTL:24h}
     cleanup-cron: "${APP_CACHE_CLEANUP_CRON:0 */10 * * * *}"

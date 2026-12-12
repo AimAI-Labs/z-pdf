@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.error.ApiProblem;
+import io.github.aimailabs.zpdf.pdf.PdfBrowserCache;
 import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
 import io.github.aimailabs.zpdf.pdf.PdfContentStreamExtractor;
 import io.github.aimailabs.zpdf.pdf.PdfCosExplorer;
@@ -44,7 +45,7 @@ public class PdfWorkbenchService {
     private static final Logger log = LoggerFactory.getLogger(PdfWorkbenchService.class);
 
     private final PdfTempWorkspace workspace;
-    private final PdfCacheStore cacheStore;
+    private final PdfBrowserCache cacheStore;
     private final PdfInspection inspection;
     private final PdfSignatureLocator signatureLocator;
     private final PdfFields fields;
@@ -63,7 +64,7 @@ public class PdfWorkbenchService {
     private final MockStampService mockStamp;
     private final WorkbenchProperties properties;
 
-    public PdfWorkbenchService(PdfTempWorkspace workspace, PdfCacheStore cacheStore, PdfInspection inspection,
+    public PdfWorkbenchService(PdfTempWorkspace workspace, PdfBrowserCache cacheStore, PdfInspection inspection,
             PdfSignatureLocator signatureLocator, PdfFields fields, PdfContentStreamExtractor streamExtractor,
             PdfFullRawStreamExtractor fullRawStreamExtractor, PdfLayerAnalyzer layerAnalyzer,
             PdfResourceProfiler resourceProfiler, PdfCosExplorer cosExplorer, PdfPreflightService preflightService,
@@ -715,7 +716,7 @@ public class PdfWorkbenchService {
             return fromCache;
         }
 
-        private boolean cacheIfUploaded(PdfCacheStore cacheStore) {
+        private boolean cacheIfUploaded(PdfBrowserCache cacheStore) {
             if (fromCache) {
                 return true;
             }
