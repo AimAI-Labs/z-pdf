@@ -31,6 +31,38 @@ export interface TextEditPayloadEntry {
   change: TextEditChange;
 }
 
+export interface TextSearchMatch {
+  key: string;
+  pageIndex: number;
+  text: string;
+  isNew: boolean;
+}
+
+function replaceSubstringAll(
+  source: string,
+  query: string,
+  replacement: string,
+  caseSensitive: boolean,
+): string {
+  if (!query) return source;
+  if (caseSensitive) {
+    return source.split(query).join(replacement);
+  }
+  const lowerSource = source.toLowerCase();
+  const lowerQuery = query.toLowerCase();
+  let index = lowerSource.indexOf(lowerQuery);
+  if (index < 0) return source;
+  let result = "";
+  let cursor = 0;
+  while (index >= 0) {
+    result += source.slice(cursor, index) + replacement;
+    cursor = index + query.length;
+    index = lowerSource.indexOf(lowerQuery, cursor);
+  }
+  result += source.slice(cursor);
+  return result;
+}
+
 interface DraftSnapshot {
   entries: [string, TextEditDraft][];
   selectedKey: string | null;
@@ -103,6 +135,8 @@ export function useTextEditing(locked: Ref<boolean>) {
   const errorKey = ref<string | null>(null);
   const lastWarning = ref("");
   const showAllBoxes = ref(false);
+  const loadingAllPages = ref(false);
+  const allPagesLoaded = ref(false);
   const locateRequest = ref<{ key: string; token: number } | null>(null);
   const drafts = reactive(new Map<string, TextEditDraft>());
   const blocks = reactive(new Map<number, TextBlock[]>());
@@ -111,6 +145,7 @@ export function useTextEditing(locked: Ref<boolean>) {
 
   let locateToken = 0;
   let newBlockSeq = 0;
+  let documentLoader: (() => Promise<void>) | null = null;
   let dragSnapshot: DraftSnapshot | null = null;
   let dragDirty = false;
 
@@ -151,6 +186,23 @@ export function useTextEditing(locked: Ref<boolean>) {
 
   function clearBlocks() {
     blocks.clear();
+    allPagesLoaded.value = false;
+  }
+
+  function registerDocumentLoader(loader: (() => Promise<void>) | null) {
+    documentLoader = loader;
+    allPagesLoaded.value = false;
+  }
+
+  async function ensureAllPagesLoaded() {
+    if (allPagesLoaded.value || loadingAllPages.value || !documentLoader) return;
+    loadingAllPages.value = true;
+    try {
+      await documentLoader();
+      allPagesLoaded.value = true;
+    } finally {
+      loadingAllPages.value = false;
+    }
   }
 
   function blockOf(key: string): TextBlock | undefined {
@@ -391,6 +443,98 @@ export function useTextEditing(locked: Ref<boolean>) {
     errorKey.value = key;
   }
 
+  function findMatches(
+    query: string,
+    options: { caseSensitive?: boolean; pageIndex?: number } = {},
+  ): TextSearchMatch[] {
+    if (!query) return [];
+    const caseSensitive = options.caseSensitive === true;
+    const needle = caseSensitive ? query : query.toLowerCase();
+    const pageSet = new Set<number>();
+    if (options.pageIndex !== undefined) {
+      pageSet.add(options.pageIndex);
+    } else {
+      for (const pageIdx of blocks.keys()) pageSet.add(pageIdx);
+      for (const draft of drafts.values()) pageSet.add(draft.pageIndex);
+    }
+    const pages = [...pageSet].sort((a, b) => a - b);
+    const matches: TextSearchMatch[] = [];
+
+    for (const pageIndex of pages) {
+      const list = blocks.get(pageIndex) ?? [];
+      for (const block of list) {
+        const draft = drafts.get(block.key);
+        if (draft?.removed) continue;
+        const text = draft ? draft.text : block.text;
+        const hay = caseSensitive ? text : text.toLowerCase();
+        if (hay.includes(needle)) {
+          matches.push({ key: block.key, pageIndex, text, isNew: false });
+        }
+      }
+      for (const draft of drafts.values()) {
+        if (!draft.isNew || draft.pageIndex !== pageIndex || draft.removed) continue;
+        const hay = caseSensitive ? draft.text : draft.text.toLowerCase();
+        if (hay.includes(needle)) {
+          matches.push({ key: draft.blockKey, pageIndex, text: draft.text, isNew: true });
+        }
+      }
+    }
+    return matches;
+  }
+
+  function replaceInBlock(
+    key: string,
+    query: string,
+    replacement: string,
+    caseSensitive = false,
+  ): boolean {
+    if (!query || locked.value) return false;
+    const base = draftByKey(key);
+    if (!base || base.removed) return false;
+    const nextText = replaceSubstringAll(base.text, query, replacement, caseSensitive);
+    if (nextText === base.text) return false;
+    updateTextByKey(key, nextText);
+    return true;
+  }
+
+  function replaceAll(
+    query: string,
+    replacement: string,
+    options: { caseSensitive?: boolean; pageIndex?: number } = {},
+  ): number {
+    if (!query || locked.value) return 0;
+    const caseSensitive = options.caseSensitive === true;
+    const matches = findMatches(query, options);
+    if (matches.length === 0) return 0;
+    const batchSnapshot = captureSnapshot();
+    let changed = 0;
+    for (const match of matches) {
+      const base = draftByKey(match.key);
+      if (!base || base.removed) continue;
+      const nextText = replaceSubstringAll(base.text, query, replacement, caseSensitive);
+      if (nextText === base.text) continue;
+      if (base.isNew && nextText.trim().length === 0) {
+        drafts.delete(base.blockKey);
+        changed++;
+        continue;
+      }
+      const ok = commit(
+        {
+          ...base,
+          text: nextText,
+          removed: !base.isNew && nextText.trim().length === 0,
+        },
+        false,
+      );
+      if (!ok) break;
+      changed++;
+    }
+    if (changed > 0) {
+      pushUndo(batchSnapshot);
+    }
+    return changed;
+  }
+
   function reset(recordHistory = true) {
     endDrag();
     insertMode.value = false;
@@ -456,6 +600,8 @@ export function useTextEditing(locked: Ref<boolean>) {
     errorKey,
     lastWarning,
     showAllBoxes,
+    loadingAllPages,
+    allPagesLoaded,
     locateRequest,
     drafts,
     blocks,
@@ -465,6 +611,11 @@ export function useTextEditing(locked: Ref<boolean>) {
     canRedo,
     registerBlocks,
     clearBlocks,
+    registerDocumentLoader,
+    ensureAllPagesLoaded,
+    findMatches,
+    replaceInBlock,
+    replaceAll,
     blockOf,
     draftOf,
     draftByKey,

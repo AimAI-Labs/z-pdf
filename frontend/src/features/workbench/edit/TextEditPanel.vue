@@ -1,19 +1,24 @@
 <script setup lang="ts">
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   Eraser,
   MousePointerClick,
   Move,
   Plus,
   Redo2,
+  Replace,
   RotateCcw,
+  Search,
   Trash2,
   Undo2,
 } from "@lucide/vue";
-import { computed, onBeforeUnmount, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { isDraftModified, MAX_TEXT_EDIT_LENGTH, type TextEditing } from "./useTextEditing";
@@ -40,6 +45,72 @@ const selectedDraft = computed(() => props.editing.selectedDraft.value);
 const selectedIsModified = computed(() =>
   selectedDraft.value ? isDraftModified(selectedDraft.value) : false,
 );
+
+const searchOpen = ref(false);
+const findQuery = ref("");
+const replaceValue = ref("");
+const scopeAllPages = ref(false);
+const caseSensitive = ref(false);
+const matchCursor = ref(0);
+const replaceStatus = ref("");
+
+const searchMatches = computed(() =>
+  props.editing.findMatches(findQuery.value, {
+    caseSensitive: caseSensitive.value,
+    pageIndex: scopeAllPages.value ? undefined : props.page - 1,
+  }),
+);
+
+watch([scopeAllPages, findQuery], ([allPages, query]) => {
+  replaceStatus.value = "";
+  matchCursor.value = 0;
+  if (allPages && query.length > 0 && !props.editing.allPagesLoaded.value) {
+    void props.editing.ensureAllPagesLoaded();
+  }
+});
+
+watch(searchMatches, (list) => {
+  if (list.length === 0) matchCursor.value = 0;
+  else if (matchCursor.value >= list.length) matchCursor.value = list.length - 1;
+});
+
+function navigateMatch(delta: number) {
+  const list = searchMatches.value;
+  if (list.length === 0) return;
+  const next = (matchCursor.value + delta + list.length) % list.length;
+  matchCursor.value = next;
+  const target = list[next];
+  if (target) focusChange(target.key, target.pageIndex + 1);
+}
+
+function handleReplaceCurrent() {
+  const list = searchMatches.value;
+  const target = list[matchCursor.value];
+  if (!target || !findQuery.value) return;
+  const ok = props.editing.replaceInBlock(
+    target.key,
+    findQuery.value,
+    replaceValue.value,
+    caseSensitive.value,
+  );
+  if (ok) {
+    replaceStatus.value = "已替换当前项";
+    const nextList = searchMatches.value;
+    if (nextList.length > 0) {
+      const next = nextList[Math.min(matchCursor.value, nextList.length - 1)];
+      if (next) focusChange(next.key, next.pageIndex + 1);
+    }
+  }
+}
+
+function handleReplaceAll() {
+  if (!findQuery.value) return;
+  const count = props.editing.replaceAll(findQuery.value, replaceValue.value, {
+    caseSensitive: caseSensitive.value,
+    pageIndex: scopeAllPages.value ? undefined : props.page - 1,
+  });
+  replaceStatus.value = count > 0 ? `已批量替换 ${count} 处` : "没有可替换的匹配项";
+}
 
 const changes = computed(() =>
   [...props.editing.drafts.values()].map((draft) => ({
@@ -437,6 +508,130 @@ onBeforeUnmount(() => {
         </Button>
       </div>
     </div>
+
+    <Collapsible
+      v-model:open="searchOpen"
+      class="shrink-0 rounded-md border border-foreground/[0.08] bg-background/50"
+    >
+      <CollapsibleTrigger
+        type="button"
+        class="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-[12px] font-medium text-foreground hover:bg-foreground/[0.03]"
+      >
+        <span class="flex items-center gap-1.5">
+          <Search class="size-3.5 text-muted-foreground" />
+          <span>查找与替换</span>
+          <span
+            v-if="findQuery"
+            class="rounded-full bg-primary/10 px-1.5 py-0.2 text-[10px] text-primary"
+          >
+            {{ searchMatches.length }} 处
+          </span>
+        </span>
+        <ChevronDown
+          class="size-3.5 text-muted-foreground transition-transform"
+          :class="{ 'rotate-180': searchOpen }"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent class="border-t border-foreground/[0.06] px-2.5 py-2.5">
+        <div class="flex flex-col gap-2">
+          <input
+            v-model="findQuery"
+            type="text"
+            placeholder="查找文本…"
+            :disabled="busy || inspecting"
+            class="w-full rounded border border-foreground/15 bg-background px-2 py-1 text-[12px] text-foreground outline-none focus:border-primary"
+          />
+          <input
+            v-model="replaceValue"
+            type="text"
+            :maxlength="MAX_TEXT_EDIT_LENGTH"
+            placeholder="替换为…"
+            :disabled="busy || inspecting"
+            class="w-full rounded border border-foreground/15 bg-background px-2 py-1 text-[12px] text-foreground outline-none focus:border-primary"
+          />
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground"
+          >
+            <div class="flex items-center gap-2">
+              <Button
+                v-if="pageCount > 1"
+                type="button"
+                :variant="scopeAllPages ? 'default' : 'outline'"
+                size="xs"
+                class="h-5 px-1.5 text-[10px]"
+                @click="scopeAllPages = !scopeAllPages"
+              >
+                {{ scopeAllPages ? "全文档" : "仅本页" }}
+              </Button>
+              <Button
+                type="button"
+                :variant="caseSensitive ? 'default' : 'outline'"
+                size="xs"
+                class="h-5 px-1.5 text-[10px]"
+                @click="caseSensitive = !caseSensitive"
+              >
+                区分大小写
+              </Button>
+            </div>
+            <span v-if="editing.loadingAllPages.value" class="text-[10px]">扫描全文档…</span>
+            <span v-else-if="findQuery && searchMatches.length > 0" class="text-[10px]">
+              {{ matchCursor + 1 }} / {{ searchMatches.length }}
+            </span>
+            <span v-else-if="findQuery" class="text-[10px]">无匹配</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              class="size-6 rounded-sm"
+              :disabled="busy || inspecting || searchMatches.length === 0"
+              title="上一处"
+              aria-label="上一处"
+              @click="navigateMatch(-1)"
+            >
+              <ChevronUp class="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              class="size-6 rounded-sm"
+              :disabled="busy || inspecting || searchMatches.length === 0"
+              title="下一处"
+              aria-label="下一处"
+              @click="navigateMatch(1)"
+            >
+              <ChevronDown class="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              :disabled="busy || inspecting || searchMatches.length === 0"
+              @click="handleReplaceCurrent"
+            >
+              替换
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="xs"
+              :disabled="busy || inspecting || searchMatches.length === 0"
+              @click="handleReplaceAll"
+            >
+              <Replace class="size-3" />
+              全部替换
+            </Button>
+          </div>
+
+          <p v-if="replaceStatus" class="text-[11px] text-emerald-700" role="status">
+            {{ replaceStatus }}
+          </p>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
 
     <ol v-if="changes.length" class="flex min-h-0 flex-1 flex-col gap-2 overflow-auto pr-1 pb-1">
       <li

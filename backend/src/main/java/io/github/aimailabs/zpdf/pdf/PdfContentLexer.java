@@ -23,9 +23,14 @@ final class PdfContentLexer {
 
     private final byte[] data;
     private int position;
+    private boolean malformedInlineImage;
 
     PdfContentLexer(byte[] data) {
         this.data = data;
+    }
+
+    boolean hasMalformedInlineImage() {
+        return malformedInlineImage;
     }
 
     List<Token> tokens() {
@@ -91,6 +96,10 @@ final class PdfContentLexer {
                     return next();
                 }
                 String text = new String(data, start, position - start, java.nio.charset.StandardCharsets.ISO_8859_1);
+                if ("BI".equals(text)) {
+                    skipInlineImage();
+                    return next();
+                }
                 return new Token(isNumber(text) ? Kind.NUMBER : Kind.OPERATOR, start, position, text);
             }
         }
@@ -116,6 +125,52 @@ final class PdfContentLexer {
             }
             return;
         }
+    }
+
+    private void skipInlineImage() {
+        Token token;
+        boolean foundId = false;
+        while ((token = next()) != null) {
+            if (token.kind() == Kind.OPERATOR && "ID".equals(token.text())) {
+                foundId = true;
+                break;
+            }
+        }
+        if (!foundId) {
+            malformedInlineImage = true;
+            position = data.length;
+            return;
+        }
+        // PDF 规范：ID 操作符后紧跟单个空白字节（\r\n 视为单个换行符），随后为内联图像二进制数据。
+        if (position < data.length && isWhitespace(data[position])) {
+            if (data[position] == '\r' && position + 1 < data.length && data[position + 1] == '\n') {
+                position += 2;
+            } else {
+                position++;
+            }
+        }
+        for (int index = position; index <= data.length - 2; index++) {
+            if (data[index] != 'E' || data[index + 1] != 'I') {
+                continue;
+            }
+            boolean validBefore = index == 0 || isWhitespace(data[index - 1]);
+            boolean validAfter = index + 2 == data.length
+                    || isWhitespace(data[index + 2])
+                    || isDelimiter(data[index + 2]);
+            if (!validBefore || !validAfter) {
+                continue;
+            }
+            int lookahead = index + 2;
+            while (lookahead < data.length && isWhitespace(data[lookahead])) {
+                lookahead++;
+            }
+            if (lookahead == data.length || ((data[lookahead] & 0xFF) >= 0x21 && (data[lookahead] & 0xFF) <= 0x7E)) {
+                position = index + 2;
+                return;
+            }
+        }
+        malformedInlineImage = true;
+        position = data.length;
     }
 
     private void scanLiteralString() {

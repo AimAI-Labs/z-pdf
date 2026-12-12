@@ -106,4 +106,27 @@ describe("useTextEditing", () => {
     expect(editing.undo()).toBe(true);
     expect(editing.dirty.value).toBe(true);
   });
+
+  it("finds matches and performs batch replaceAll as a single undo step", () => {
+    const editing = useTextEditing(ref(false));
+    editing.setEnabled(true);
+    editing.registerBlocks(0, [
+      makeBlock("0:0", 0, "Acme Corp Ltd"),
+      makeBlock("0:1", 0, "Contact acme support"),
+    ]);
+    editing.registerBlocks(1, [makeBlock("1:0", 1, "ACME Invoice")]);
+
+    expect(editing.findMatches("acme", { caseSensitive: true })).toHaveLength(1);
+    expect(editing.findMatches("acme", { caseSensitive: false })).toHaveLength(3);
+
+    const replaced = editing.replaceAll("acme", "Beta", { caseSensitive: false });
+    expect(replaced).toBe(3);
+    expect(editing.changeCount.value).toBe(3);
+    expect(editing.drafts.get("0:0")?.text).toBe("Beta Corp Ltd");
+    expect(editing.drafts.get("1:0")?.text).toBe("Beta Invoice");
+
+    // 整批替换仅占一个撤销步，一键撤回全部 3 处改动。
+    expect(editing.undo()).toBe(true);
+    expect(editing.dirty.value).toBe(false);
+  });
 });

@@ -6,9 +6,11 @@ import java.io.OutputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.itextpdf.io.font.PdfEncodings;
 import com.itextpdf.io.font.constants.StandardFonts;
@@ -49,6 +51,14 @@ public class PdfTextEditor {
     private static final float HIT_EPSILON = 2.5f;
     private static final float DEFAULT_FONT_SIZE = 12f;
     private static final float MAX_FONT_SIZE = 500f;
+    private static final Set<PdfName> SKIPPED_STREAM_KEYS = Set.of(
+            PdfName.Length,
+            PdfName.Filter,
+            PdfName.DecodeParms,
+            new PdfName("DL"),
+            PdfName.F,
+            PdfName.FFilter,
+            new PdfName("FDecodeParms"));
 
     private final PdfInspection inspection;
     private final String fontPath;
@@ -109,7 +119,6 @@ public class PdfTextEditor {
                         .add(new IndexedChange(index, change));
             }
             for (var entry : byPage.entrySet()) {
-                fonts.byName.clear(); // Font names are local to the page's resource dictionary.
                 processPage(document, document.getPage(entry.getKey() + 1), entry.getValue(), stats, fonts);
             }
             stats.pageCount = pageCount;
@@ -128,7 +137,8 @@ public class PdfTextEditor {
         PdfPageTextScanner.Scan scan = PdfPageTextScanner.scan(page, raw);
         List<PdfPageTextScanner.TextCommand> commands = scan.commands();
         boolean[] claimed = new boolean[commands.size()];
-        List<PdfPageTextScanner.Replacement> replacements = new ArrayList<>();
+        List<PdfPageTextScanner.Replacement> pageReplacements = new ArrayList<>();
+        Map<PdfPageTextScanner.FormTarget, List<PdfPageTextScanner.Replacement>> formReplacements = new LinkedHashMap<>();
         List<Change> coverRegions = new ArrayList<>();
         List<Draw> draws = new ArrayList<>();
         int firstReplacementEditIndex = -1;
@@ -148,7 +158,13 @@ public class PdfTextEditor {
                 }
                 for (int hit : matches) {
                     claimed[hit] = true;
-                    replacements.addAll(commands.get(hit).replacements());
+                    var hitCmd = commands.get(hit);
+                    if (hitCmd.formTarget() == null) {
+                        pageReplacements.addAll(hitCmd.replacements());
+                    } else {
+                        formReplacements.computeIfAbsent(hitCmd.formTarget(), key -> new ArrayList<>())
+                                .addAll(hitCmd.replacements());
+                    }
                 }
                 stats.erased++;
                 if (!change.removed()) {
@@ -165,12 +181,22 @@ public class PdfTextEditor {
             }
         }
 
-        if (!replacements.isEmpty() && scan.supported()) {
-            byte[] rewritten = rewrite(raw, replacements);
+        if (!pageReplacements.isEmpty() && scan.supported()) {
+            byte[] rewritten = rewrite(raw, pageReplacements);
             if (rewritten == null) {
                 throw ambiguousText(Math.max(0, firstReplacementEditIndex), changes.getFirst().change().pageIndex());
             }
             erased = rewritten;
+        }
+
+        PdfDictionary updatedPageResources = null;
+        if (!formReplacements.isEmpty() && scan.supported()) {
+            updatedPageResources = applyFormReplacements(
+                    document,
+                    page,
+                    formReplacements,
+                    Math.max(0, firstReplacementEditIndex),
+                    changes.getFirst().change().pageIndex());
         }
 
         boolean needDraw = !coverRegions.isEmpty() || !draws.isEmpty();
@@ -179,7 +205,9 @@ public class PdfTextEditor {
         }
         PdfStream drawStream = null;
         if (needDraw) {
-            PdfResources resources = page.getResources();
+            PdfResources resources = updatedPageResources != null
+                    ? new PdfResources(updatedPageResources)
+                    : page.getResources();
             if (resources == null) {
                 throw new ApiProblem(HttpStatus.CONFLICT, "DOCUMENT_READ_ONLY",
                         "The page has no resource dictionary to draw on.");
@@ -207,6 +235,113 @@ public class PdfTextEditor {
         }
 
         replaceContents(document, page, erased, drawStream);
+    }
+
+    private record XObjectUpdate(String name, PdfStream stream) {
+    }
+
+    /**
+     * 按从深到浅顺序克隆并重写命中文本的 Form XObject，同时浅拷贝沿途的 Resources/XObject 字典，
+     * 避免直接修改可能被文档其他页面共享的 XObject 流或资源字典。
+     */
+    private static PdfDictionary applyFormReplacements(
+            PdfDocument document,
+            PdfPage page,
+            Map<PdfPageTextScanner.FormTarget, List<PdfPageTextScanner.Replacement>> formReplacements,
+            int fallbackEditIndex,
+            int pageIndex) {
+        var allTargets = new LinkedHashMap<PdfPageTextScanner.FormTarget, Boolean>();
+        for (PdfPageTextScanner.FormTarget target : formReplacements.keySet()) {
+            for (PdfPageTextScanner.FormTarget cur = target; cur != null; cur = cur.parent()) {
+                allTargets.putIfAbsent(cur, Boolean.TRUE);
+            }
+        }
+        List<PdfPageTextScanner.FormTarget> ordered = new ArrayList<>(allTargets.keySet());
+        ordered.sort(Comparator.comparingInt(PdfPageTextScanner.FormTarget::depth).reversed());
+
+        Map<PdfPageTextScanner.FormTarget, PdfStream> clonedByTarget = new LinkedHashMap<>();
+        Map<PdfPageTextScanner.FormTarget, List<XObjectUpdate>> childUpdates = new LinkedHashMap<>();
+        List<XObjectUpdate> pageUpdates = new ArrayList<>();
+
+        for (PdfPageTextScanner.FormTarget target : ordered) {
+            List<PdfPageTextScanner.Replacement> replacements = formReplacements.get(target);
+            byte[] nextBytes = target.rawBytes();
+            if (replacements != null && !replacements.isEmpty()) {
+                nextBytes = rewrite(target.rawBytes(), replacements);
+                if (nextBytes == null) {
+                    throw ambiguousText(fallbackEditIndex, pageIndex);
+                }
+            }
+            PdfStream cloned = new PdfStream(nextBytes);
+            PdfDictionary sourceDict = target.stream();
+            for (PdfName key : sourceDict.keySet()) {
+                if (SKIPPED_STREAM_KEYS.contains(key)) {
+                    continue;
+                }
+                PdfObject value = sourceDict.get(key, false);
+                if (value != null) {
+                    cloned.put(key, value);
+                }
+            }
+            List<XObjectUpdate> nested = childUpdates.get(target);
+            if (nested != null && !nested.isEmpty()) {
+                PdfDictionary baseResources = inheritedResourcesDict(target, page);
+                replaceXObjects(cloned, baseResources, nested);
+            }
+            cloned.makeIndirect(document);
+            cloned.setModified();
+            clonedByTarget.put(target, cloned);
+
+            var update = new XObjectUpdate(target.xobjectName(), cloned);
+            if (target.parent() == null) {
+                pageUpdates.add(update);
+            } else {
+                childUpdates.computeIfAbsent(target.parent(), k -> new ArrayList<>()).add(update);
+            }
+        }
+
+        if (pageUpdates.isEmpty()) {
+            return null;
+        }
+        PdfDictionary pageBaseRes = page.getPdfObject().getAsDictionary(PdfName.Resources);
+        return replaceXObjects(page.getPdfObject(), pageBaseRes, pageUpdates);
+    }
+
+    private static PdfDictionary inheritedResourcesDict(PdfPageTextScanner.FormTarget target, PdfPage page) {
+        for (PdfPageTextScanner.FormTarget cur = target; cur != null; cur = cur.parent()) {
+            PdfDictionary res = cur.stream().getAsDictionary(PdfName.Resources);
+            if (res != null) {
+                return res;
+            }
+        }
+        return page.getPdfObject().getAsDictionary(PdfName.Resources);
+    }
+
+    private static PdfDictionary replaceXObjects(
+            PdfDictionary ownerDict,
+            PdfDictionary baseResources,
+            List<XObjectUpdate> updates) {
+        PdfDictionary newRes = baseResources != null ? shallowCopyDict(baseResources) : new PdfDictionary();
+        PdfDictionary oldXObj = baseResources != null ? baseResources.getAsDictionary(PdfName.XObject) : null;
+        PdfDictionary newXObj = oldXObj != null ? shallowCopyDict(oldXObj) : new PdfDictionary();
+        for (XObjectUpdate update : updates) {
+            newXObj.put(new PdfName(update.name()), update.stream().getIndirectReference());
+        }
+        newRes.put(PdfName.XObject, newXObj);
+        ownerDict.put(PdfName.Resources, newRes);
+        ownerDict.setModified();
+        return newRes;
+    }
+
+    private static PdfDictionary shallowCopyDict(PdfDictionary source) {
+        PdfDictionary copy = new PdfDictionary();
+        for (PdfName key : source.keySet()) {
+            PdfObject value = source.get(key, false);
+            if (value != null) {
+                copy.put(key, value);
+            }
+        }
+        return copy;
     }
 
     /**
@@ -237,7 +372,7 @@ public class PdfTextEditor {
         if (size <= 0) {
             size = DEFAULT_FONT_SIZE;
         }
-        PdfFont font = draw.command == null ? null : fontFor(fonts, resources, draw.command.fontName());
+        PdfFont font = resolveOriginalFont(fonts, resources, draw.command);
         if (font == null || !canReuseFont(font, normalizedText)) {
             font = fallbackFont(fonts, normalizedText, stats);
         }
@@ -395,23 +530,41 @@ public class PdfTextEditor {
     }
 
 
-    private PdfFont fontFor(FontScope fonts, PdfResources resources, String name) {
-        if (name == null) {
+    private PdfFont resolveOriginalFont(FontScope fonts, PdfResources pageResources,
+            PdfPageTextScanner.TextCommand command) {
+        if (command == null || command.fontName() == null) {
             return null;
         }
-        if (fonts.byName.containsKey(name)) {
-            return fonts.byName.get(name);
+        for (PdfPageTextScanner.FormTarget cur = command.formTarget(); cur != null; cur = cur.parent()) {
+            PdfDictionary resDict = cur.stream().getAsDictionary(PdfName.Resources);
+            if (resDict != null) {
+                PdfFont found = fontFor(fonts, new PdfResources(resDict), command.fontName());
+                if (found != null) {
+                    return found;
+                }
+            }
         }
-        PdfFont resolved = null;
+        return fontFor(fonts, pageResources, command.fontName());
+    }
+
+    private PdfFont fontFor(FontScope fonts, PdfResources resources, String name) {
+        if (name == null || resources == null) {
+            return null;
+        }
         try {
             PdfObject resource = resources.getResourceObject(PdfName.Font, new PdfName(name));
-            PdfDictionary dictionary = resource instanceof PdfDictionary dict ? dict : null;
-            resolved = dictionary == null ? null : PdfFontFactory.createFont(dictionary);
+            if (!(resource instanceof PdfDictionary dict)) {
+                return null;
+            }
+            if (fonts.byDict.containsKey(dict)) {
+                return fonts.byDict.get(dict);
+            }
+            PdfFont resolved = PdfFontFactory.createFont(dict);
+            fonts.byDict.put(dict, resolved);
+            return resolved;
         } catch (RuntimeException e) {
-            resolved = null;
+            return null;
         }
-        fonts.byName.put(name, resolved);
-        return resolved;
     }
 
     private PdfFont fallbackFont(FontScope fonts, String text, Stats stats) {
@@ -461,7 +614,7 @@ public class PdfTextEditor {
 
     /** 单次请求内的字体缓存，避免把绑定到某个 PdfDocument 的字体对象泄漏到下一个请求。 */
     private static final class FontScope {
-        private final Map<String, PdfFont> byName = new LinkedHashMap<>();
+        private final Map<PdfDictionary, PdfFont> byDict = new IdentityHashMap<>();
         private PdfFont configuredFallback;
         private PdfFont latinFallback;
         private PdfFont cjkFallback;

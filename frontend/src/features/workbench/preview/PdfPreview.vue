@@ -32,6 +32,7 @@ import type {
   XRayOptions,
 } from "../api";
 import type { TextEditing } from "../edit/useTextEditing";
+import { extractTextBlocks } from "../edit/textBlocks";
 import type { XfaPageField } from "../xfaLocate";
 import PdfDocumentInfoDrawer from "./PdfDocumentInfoDrawer.vue";
 import PdfPageView from "./PdfPageView.vue";
@@ -286,6 +287,34 @@ const {
 });
 
 defineExpose({ locateXfaField, locateXfaTemplateField });
+
+watch(
+  [() => pdfDocument.value, () => props.snapshotKey, () => props.textEdit.enabled.value],
+  ([doc, snapshotKey, enabled], _prev, onCleanup) => {
+    if (!doc || !enabled || doc.isPureXfa) {
+      props.textEdit.registerDocumentLoader(null);
+      return;
+    }
+    let cancelled = false;
+    onCleanup(() => {
+      cancelled = true;
+      props.textEdit.registerDocumentLoader(null);
+    });
+    props.textEdit.registerDocumentLoader(async () => {
+      for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
+        if (cancelled || props.snapshotKey !== snapshotKey) return;
+        const pageIndex = pageNum - 1;
+        if (props.textEdit.blocks.has(pageIndex)) continue;
+        const pdfPage = await doc.getPage(pageNum);
+        if (cancelled || props.snapshotKey !== snapshotKey) return;
+        const content = await pdfPage.getTextContent();
+        if (cancelled || props.snapshotKey !== snapshotKey) return;
+        props.textEdit.registerBlocks(pageIndex, extractTextBlocks(pageIndex, content.items));
+      }
+    });
+  },
+  { immediate: true },
+);
 
 provide(PREVIEW_OVERLAY_KEY, {
   activeField: computed(() => props.activeField),

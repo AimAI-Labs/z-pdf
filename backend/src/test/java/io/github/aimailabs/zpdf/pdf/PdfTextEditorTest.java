@@ -15,11 +15,13 @@ import java.util.Set;
 
 import com.itextpdf.io.font.constants.StandardFonts;
 import com.itextpdf.kernel.font.PdfFontFactory;
+import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfPage;
 import com.itextpdf.kernel.pdf.PdfStream;
 import com.itextpdf.kernel.pdf.PdfWriter;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
+import com.itextpdf.kernel.pdf.xobject.PdfFormXObject;
 import com.itextpdf.kernel.pdf.canvas.parser.EventType;
 import com.itextpdf.kernel.pdf.canvas.parser.PdfCanvasProcessor;
 import com.itextpdf.kernel.pdf.canvas.parser.PdfTextExtractor;
@@ -355,5 +357,101 @@ class PdfTextEditorTest {
         assertThat(textOf(target)).contains("Rotated90").doesNotContain("Vertical");
         assertThat(angles).isNotEmpty();
         assertThat(angles.getFirst()).isBetween(89f, 91f);
+    }
+
+    @Test
+    void erasesTextAfterInlineImageWithoutFallingBackToCover() throws IOException {
+        Path source = tempDir.resolve("inline-image.pdf");
+        try (var document = new PdfDocument(new PdfWriter(Files.newOutputStream(source)))) {
+            PdfPage page = document.addNewPage();
+            var font = PdfFontFactory.createFont(StandardFonts.HELVETICA);
+            page.getResources().addFont(document, font);
+            String fontName = page.getResources().getResourceName(font).getValue();
+            String raw = """
+                    q
+                    BI /W 1 /H 1 /CS /G /BPC 8 ID \u0000 EI
+                    Q
+                    BT /%s 12 Tf 1 0 0 1 72 720 Tm (AfterBI) Tj ET
+                    """.formatted(fontName);
+            page.getPdfObject().put(com.itextpdf.kernel.pdf.PdfName.Contents,
+                    new PdfStream(raw.getBytes(StandardCharsets.ISO_8859_1)));
+        }
+
+        var editor = new PdfTextEditor(newInspection(), "");
+        Path target = tempDir.resolve("inline-image-edited.pdf");
+        try (var out = Files.newOutputStream(target)) {
+            var outcome = editor.apply(source, out, List.of(new PdfTextEditor.Change(
+                    0, List.of(new PdfTextEditor.Rect(71, 717, 130, 734)), "ReplacedBI", 72, 720, 12f, false,
+                    "AfterBI")));
+            assertThat(outcome.erased()).isEqualTo(1);
+            assertThat(outcome.covered()).isZero();
+        }
+        assertThat(textOf(target)).contains("ReplacedBI").doesNotContain("AfterBI");
+    }
+
+    @Test
+    void erasesInsideSingleUseFormXObjectAndKeepsSharedPagesIntact() throws IOException {
+        Path source = tempDir.resolve("shared-form.pdf");
+        try (var document = new PdfDocument(new PdfWriter(Files.newOutputStream(source)))) {
+            var font = PdfFontFactory.createFont(StandardFonts.HELVETICA);
+            var form = new PdfFormXObject(new Rectangle(0, 0, 300, 100));
+            new PdfCanvas(form, document)
+                    .beginText().setFontAndSize(font, 12).setTextMatrix(1, 0, 0, 1, 20, 40)
+                    .showText("SharedHeader").endText();
+
+            PdfPage p1 = document.addNewPage();
+            new PdfCanvas(p1).addXObjectAt(form, 50, 650);
+
+            PdfPage p2 = document.addNewPage();
+            new PdfCanvas(p2).addXObjectAt(form, 50, 650);
+        }
+
+        var editor = new PdfTextEditor(newInspection(), "");
+        Path target = tempDir.resolve("shared-form-edited.pdf");
+        try (var out = Files.newOutputStream(target)) {
+            var outcome = editor.apply(source, out, List.of(new PdfTextEditor.Change(
+                    0, List.of(new PdfTextEditor.Rect(69, 687, 160, 704)), "Page1Only", 70, 690, 12f, false,
+                    "SharedHeader")));
+            assertThat(outcome.erased()).isEqualTo(1);
+            assertThat(outcome.covered()).isZero();
+        }
+
+        newInspection().read(target, document -> {
+            assertThat(PdfTextExtractor.getTextFromPage(document.getPage(1)))
+                    .contains("Page1Only").doesNotContain("SharedHeader");
+            assertThat(PdfTextExtractor.getTextFromPage(document.getPage(2)))
+                    .contains("SharedHeader").doesNotContain("Page1Only");
+            return null;
+        });
+    }
+
+    @Test
+    void fallsBackToCoverWhenSameFormXObjectDrawnTwiceOnSamePage() throws IOException {
+        Path source = tempDir.resolve("twice-form.pdf");
+        try (var document = new PdfDocument(new PdfWriter(Files.newOutputStream(source)))) {
+            var font = PdfFontFactory.createFont(StandardFonts.HELVETICA);
+            var form = new PdfFormXObject(new Rectangle(0, 0, 200, 50));
+            new PdfCanvas(form, document)
+                    .beginText().setFontAndSize(font, 12).setTextMatrix(1, 0, 0, 1, 10, 20)
+                    .showText("StampItem").endText();
+
+            PdfPage page = document.addNewPage();
+            new PdfCanvas(page)
+                    .addXObjectAt(form, 50, 700)
+                    .addXObjectAt(form, 50, 600);
+        }
+
+        var editor = new PdfTextEditor(newInspection(), "");
+        Path target = tempDir.resolve("twice-form-edited.pdf");
+        try (var out = Files.newOutputStream(target)) {
+            var outcome = editor.apply(source, out, List.of(new PdfTextEditor.Change(
+                    0, List.of(new PdfTextEditor.Rect(59, 717, 140, 734)), "UpperChanged", 60, 720, 12f, false,
+                    "StampItem")));
+            assertThat(outcome.erased()).isZero();
+            assertThat(outcome.covered()).isEqualTo(1);
+            assertThat(outcome.coverFallback()).isTrue();
+        }
+        String text = textOf(target);
+        assertThat(text).contains("UpperChanged").contains("StampItem");
     }
 }
