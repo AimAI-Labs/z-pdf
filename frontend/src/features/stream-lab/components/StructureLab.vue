@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight, GitBranch, Pause, Play, RotateCcw } from "@lucide/vue";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { DICT_KEY_COMMENTS } from "@/features/workbench/pdfStreamSyntax";
 import {
@@ -36,6 +36,25 @@ const activeTrace = computed(() => doc.value.traceSteps[activeTraceIndex.value])
 
 const selectedSegment = computed<PdfPhysicalSegment | undefined>(() =>
   doc.value.segments.find((s) => s.id === selectedSegmentId.value),
+);
+
+const barTrack = useTemplateRef<HTMLDivElement>("barTrack");
+
+watch(
+  selectedSegmentId,
+  (id) => {
+    const track = barTrack.value;
+    if (!track || track.scrollWidth <= track.clientWidth) return;
+    const target = track.querySelector<HTMLElement>(`button[data-segment-id="${CSS.escape(id)}"]`);
+    if (!target) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({
+      behavior: reducedMotion ? "auto" : "smooth",
+      block: "nearest",
+      inline: "nearest",
+    });
+  },
+  { flush: "post" },
 );
 
 watch(
@@ -100,18 +119,21 @@ function resetTrace() {
 
 function segmentBarClasses(seg: PdfPhysicalSegment, selected: boolean): string {
   if (selected) {
-    return "bg-primary text-primary-foreground font-semibold opacity-100";
+    return "bg-[#0066cc] text-white font-semibold ring-1 ring-inset ring-[#004c99]/35 dark:bg-[#0071e3] dark:text-white dark:ring-white/25";
   }
   if (seg.revision === 2) {
-    return "border-t-2 border-t-primary bg-primary/[0.12] text-primary hover:bg-primary/[0.18] dark:bg-primary/[0.2] dark:text-[#409cff]";
+    if (seg.kind === "xref" || seg.kind === "trailer" || seg.kind === "eof") {
+      return "bg-[#0066cc]/[0.18] text-[#004494] ring-1 ring-inset ring-[#0066cc]/40 hover:bg-[#0066cc]/[0.25] dark:bg-[#0a84ff]/[0.28] dark:text-[#a6d1ff] dark:ring-[#64b0ff]/45 dark:hover:bg-[#0a84ff]/[0.36]";
+    }
+    return "bg-[#0066cc]/[0.10] text-[#0055b3] ring-1 ring-inset ring-[#0066cc]/25 hover:bg-[#0066cc]/[0.16] dark:bg-[#0a84ff]/[0.16] dark:text-[#7ab8ff] dark:ring-[#409cff]/35 dark:hover:bg-[#0a84ff]/[0.24]";
   }
   if (seg.kind === "xref" || seg.kind === "trailer" || seg.kind === "eof") {
-    return "bg-[#1d1d1f]/85 text-white hover:bg-[#1d1d1f] dark:bg-[#e5e5ea]/85 dark:text-[#1d1d1f]";
+    return "bg-[#2c2c2e] text-[#f5f5f7] ring-1 ring-inset ring-black/15 hover:bg-[#1d1d1f] dark:bg-[#48484d] dark:text-white dark:ring-white/[0.18] dark:hover:bg-[#56565c]";
   }
   if (seg.kind === "stream-object") {
-    return "bg-[#dcdce3] text-[#1d1d1f] hover:bg-[#d2d2db] dark:bg-[#3a3a3e] dark:text-[#f5f5f7]";
+    return "bg-[#e5e5ea] text-[#1d1d1f] ring-1 ring-inset ring-black/[0.08] hover:bg-[#dadce2] dark:bg-[#323236] dark:text-[#f5f5f7] dark:ring-white/[0.11] dark:hover:bg-[#3d3d42]";
   }
-  return "bg-[#ececf0] text-[#1d1d1f] hover:bg-[#e2e2e8] dark:bg-[#2c2c2e] dark:text-[#f5f5f7]";
+  return "bg-white text-[#1d1d1f] ring-1 ring-inset ring-black/[0.07] hover:bg-[#eaeaef] dark:bg-[#262629] dark:text-[#ebebf0] dark:ring-white/[0.08] dark:hover:bg-[#323236]";
 }
 </script>
 
@@ -256,40 +278,62 @@ function segmentBarClasses(seg: PdfPhysicalSegment, selected: boolean): string {
         </span>
         <div class="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
           <span class="inline-flex items-center gap-1.5">
-            <span class="size-2 rounded-full bg-[#dcdce3] dark:bg-[#3a3a3e]" aria-hidden="true" />
+            <span
+              class="size-2.5 rounded-full bg-white ring-1 ring-inset ring-black/20 dark:bg-[#323236] dark:ring-white/25"
+              aria-hidden="true"
+            />
             Rev 1 对象
           </span>
           <span class="inline-flex items-center gap-1.5">
             <span
-              class="size-2 rounded-full bg-[#1d1d1f]/85 dark:bg-[#e5e5ea]/85"
+              class="size-2.5 rounded-full bg-[#2c2c2e] dark:bg-[#56565c] dark:ring-1 dark:ring-inset dark:ring-white/25"
               aria-hidden="true"
             />
             索引尾 (xref / EOF)
           </span>
           <span v-if="mode === 'incremental'" class="inline-flex items-center gap-1.5">
-            <span class="size-2 rounded-full bg-primary/35" aria-hidden="true" />
+            <span
+              class="size-2.5 rounded-full bg-[#0066cc]/20 ring-1 ring-inset ring-[#0066cc]/45 dark:bg-[#0a84ff]/30 dark:ring-[#64b0ff]/60"
+              aria-hidden="true"
+            />
             Rev 2 增量追加
           </span>
-          <span class="inline-flex items-center gap-1.5 text-primary">
-            <span class="size-2 rounded-full bg-primary" aria-hidden="true" />
+          <span
+            class="inline-flex items-center gap-1.5 font-medium text-[#0066cc] dark:text-[#5eacff]"
+          >
+            <span
+              class="size-2.5 rounded-full bg-[#0066cc] dark:bg-[#0071e3] dark:ring-1 dark:ring-inset dark:ring-white/25"
+              aria-hidden="true"
+            />
             当前聚焦
           </span>
         </div>
       </div>
 
-      <div class="flex min-h-11 w-full gap-1 overflow-x-auto rounded-md bg-background/70 p-1.5">
+      <div
+        ref="barTrack"
+        class="byte-layout-track flex min-h-11 w-full gap-1.5 overflow-x-auto scroll-px-6 rounded-md bg-[#f2f2f5] p-1.5 ring-1 ring-inset ring-black/[0.05] dark:bg-[#121214] dark:ring-white/[0.06]"
+      >
         <button
           v-for="seg in doc.segments"
           :key="seg.id"
+          :data-segment-id="seg.id"
           type="button"
-          class="group relative flex min-w-[48px] flex-col items-center justify-center rounded-[6px] px-2 py-1.5 text-center text-[11px] leading-tight transition-all duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring motion-reduce:active:scale-100"
-          :style="{ flexGrow: Math.max(seg.byteLength, 32), flexBasis: '0px' }"
+          class="group relative flex min-w-max flex-col items-center justify-center rounded-[6px] px-2 py-1.5 text-center text-[11px] leading-tight transition-[background-color,color,transform] duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring motion-reduce:active:scale-100"
+          :style="{ flexGrow: seg.byteLength, flexShrink: 0, flexBasis: 'auto' }"
           :class="segmentBarClasses(seg, selectedSegmentId === seg.id)"
+          :title="`${seg.label} · Rev ${seg.revision} · 偏移 ${seg.byteOffset} B · 长度 ${seg.byteLength} B`"
+          :aria-label="`${seg.label}，Rev ${seg.revision}，偏移 ${seg.byteOffset} 字节，长度 ${seg.byteLength} 字节`"
           :aria-pressed="selectedSegmentId === seg.id"
           @click="handleExternalSelect(seg.id)"
         >
-          <span class="w-full truncate font-semibold">{{ seg.shortLabel }}</span>
-          <span class="mt-0.5 tabular-nums opacity-80">{{ seg.byteLength }}B</span>
+          <span class="whitespace-nowrap font-semibold">{{ seg.shortLabel }}</span>
+          <span
+            class="mt-0.5 whitespace-nowrap text-[10px] tabular-nums"
+            :class="selectedSegmentId === seg.id ? 'text-white/85' : 'opacity-75'"
+          >
+            {{ seg.byteLength }}B
+          </span>
         </button>
       </div>
     </section>
@@ -365,3 +409,55 @@ function segmentBarClasses(seg: PdfPhysicalSegment, selected: boolean): string {
     </div>
   </div>
 </template>
+
+<style>
+@property --byte-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --byte-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@supports (animation-timeline: scroll()) {
+  .byte-layout-track {
+    --byte-fade-size: 1.5rem;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--byte-fade-start) 100% no-repeat
+        no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--byte-fade-end) 100% no-repeat
+        no-clip;
+    animation:
+      byte-fade-reveal-start linear both,
+      byte-fade-hide-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0 var(--byte-fade-size),
+      calc(100% - var(--byte-fade-size)) 100%;
+  }
+}
+
+@keyframes byte-fade-reveal-start {
+  to {
+    --byte-fade-start: var(--byte-fade-size);
+  }
+}
+
+@keyframes byte-fade-hide-end {
+  from {
+    --byte-fade-end: var(--byte-fade-size);
+  }
+}
+
+@media (forced-colors: active) {
+  .byte-layout-track button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}
+</style>
