@@ -522,6 +522,7 @@ public class PdfWorkbenchService {
             if (resultMeta.pageCount() != metadata.pageCount()) {
                 throw PdfInspection.invalid();
             }
+            transformService.confirm(result.path(), options);
             boolean resultCached = cacheStore.put(result);
             String suffix = options != null && options.flattenForm() ? "flattened" : "sanitized";
             log.info("pdf_op action=TRANSFORM result=SUCCEEDED traceId={} bytes={} pages={} flatten={} "

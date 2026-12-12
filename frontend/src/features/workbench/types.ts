@@ -713,7 +713,7 @@ export interface PdfTransformOptions {
   stripXmp: boolean;
   stripJavaScriptAndActions: boolean;
   stripAnnotations: boolean;
-  flattenRevisions: boolean;
+  flattenRevisions: true;
   allowInvalidateSignature: boolean;
 }
 

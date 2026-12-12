@@ -594,12 +594,24 @@ public class PdfInspection {
         acquire();
         long started = System.nanoTime();
         long deadline = started + parseTimeNanos;
+        boolean validated = false;
         try (PdfReader reader = reader(path)) {
             var writer = new PdfWriter(output);
             try (PdfDocument document = appendMode
                     ? new PdfDocument(reader, writer, new StampingProperties().useAppendMode())
-                    : new PdfDocument(reader, writer)) {
+                    : new PdfDocument(reader, writer) {
+                        @Override
+                        protected void updateXmpMetadata() {
+                            // A full rewrite must not regenerate a removed XMP stream on close.
+                            if (!getCatalog().getPdfObject().containsKey(PdfName.Metadata)) {
+                                setXmpMetadata((byte[]) null);
+                            } else {
+                                super.updateXmpMetadata();
+                            }
+                        }
+                    }) {
                 checkDocument(reader, document, deadline);
+                validated = true;
                 action.accept(document);
                 if (reader.hasFixedXref()) {
                     throw invalidXref();
@@ -622,6 +634,11 @@ public class PdfInspection {
                             elapsedMs(System.nanoTime() - started));
                     throw io;
                 }
+            }
+            if (validated && !(e instanceof com.itextpdf.kernel.exceptions.PdfException)) {
+                log.error("pdf_write result=FAILED reason=PROCESSING type={}", e.getClass().getSimpleName());
+                throw new ApiProblem(HttpStatus.INTERNAL_SERVER_ERROR, "PDF_WRITE_FAILED",
+                        "The PDF could not be rewritten.");
             }
             log.warn("pdf_write result=FAILED reason=INVALID type={} durationMs={}", e.getClass().getSimpleName(),
                     elapsedMs(System.nanoTime() - started));

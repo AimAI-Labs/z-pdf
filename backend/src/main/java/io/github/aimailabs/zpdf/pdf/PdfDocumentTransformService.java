@@ -9,7 +9,6 @@ import com.itextpdf.forms.PdfAcroForm;
 import com.itextpdf.kernel.pdf.PdfArray;
 import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfDocument;
-import com.itextpdf.kernel.pdf.PdfDocumentInfo;
 import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfPage;
 import io.github.aimailabs.zpdf.error.ApiProblem;
@@ -43,6 +42,9 @@ public class PdfDocumentTransformService {
         if (options == null || !options.hasAnyAction()) {
             throw ApiProblem.badRequest("Select at least one flatten or sanitize option.");
         }
+        if (Boolean.FALSE.equals(options.flattenRevisions())) {
+            throw ApiProblem.badRequest("Document cleanup requires rewriting the PDF into a single revision.");
+        }
         boolean isXfa = metadata.format() == PdfInspection.Format.XFA
                 || metadata.format() == PdfInspection.Format.HYBRID_XFA;
         if (options.flattenForm() && isXfa) {
@@ -54,6 +56,10 @@ public class PdfDocumentTransformService {
                     "Signed PDF requires explicit confirmation before flattening or sanitizing.");
         }
 
+        List<PdfName> infoKeys = options.stripInfo() ? inspection.read(sourcePath, document -> {
+            PdfDictionary info = document.getTrailer().getAsDictionary(PdfName.Info);
+            return info == null ? List.<PdfName>of() : List.copyOf(info.keySet());
+        }) : List.of();
         inspection.rewrite(sourcePath, output, document -> {
             if (metadata.hasSignature()) {
                 stripSignatureDictionaries(document);
@@ -62,7 +68,7 @@ public class PdfDocumentTransformService {
                 flattenForm(document, options.flattenFieldNames());
             }
             if (options.stripInfo()) {
-                clearDocumentInfo(document);
+                clearDocumentInfo(document, infoKeys);
             }
             if (options.stripXmp()) {
                 document.getCatalog().getPdfObject().remove(PdfName.Metadata);
@@ -108,20 +114,34 @@ public class PdfDocumentTransformService {
         }
     }
 
-    private static void clearDocumentInfo(PdfDocument document) {
-        PdfDictionary trailer = document.getTrailer();
-        if (trailer != null) {
-            trailer.remove(PdfName.Info);
+    private static void clearDocumentInfo(PdfDocument document, List<PdfName> originalKeys) {
+        // In stamping mode iText owns the Info dictionary until close. setMoreInfo removes a key
+        // when passed null, unlike the typed setters which construct a PdfString.
+        var info = document.getDocumentInfo();
+        for (PdfName key : originalKeys) {
+            info.setMoreInfo(key.getValue(), null);
         }
-        PdfDocumentInfo info = document.getDocumentInfo();
-        if (info != null) {
-            info.setTitle(null);
-            info.setAuthor(null);
-            info.setSubject(null);
-            info.setKeywords(null);
-            info.setCreator(null);
-            info.setProducer(null);
+        for (String key : List.of("Title", "Author", "Subject", "Keywords", "Creator", "Producer",
+                "CreationDate", "ModDate", "Trapped")) {
+            info.setMoreInfo(key, null);
         }
+    }
+
+    public void confirm(Path result, TransformOptions options) {
+        inspection.read(result, document -> {
+            var trailer = document.getTrailer();
+            var info = trailer.getAsDictionary(PdfName.Info);
+            // The writer may add its own producer and timestamps when closing.
+            boolean retainedInfo = options.stripInfo() && info != null && info.keySet().stream()
+                    .anyMatch(key -> !PdfName.Producer.equals(key) && !PdfName.ModDate.equals(key)
+                            && !PdfName.CreationDate.equals(key));
+            if (retainedInfo || trailer.containsKey(PdfName.Prev)
+                    || (options.stripXmp() && document.getCatalog().getPdfObject().containsKey(PdfName.Metadata))) {
+                throw new ApiProblem(HttpStatus.INTERNAL_SERVER_ERROR, "PDF_WRITE_FAILED",
+                        "The rewritten PDF did not pass cleanup checks.");
+            }
+            return null;
+        });
     }
 
     private static void stripScriptsAndActions(PdfDocument document) {
@@ -191,11 +211,11 @@ public class PdfDocumentTransformService {
             boolean stripXmp,
             boolean stripJavaScriptAndActions,
             boolean stripAnnotations,
-            boolean flattenRevisions,
+            Boolean flattenRevisions,
             boolean allowInvalidateSignature) {
         public boolean hasAnyAction() {
             return flattenForm || stripInfo || stripXmp || stripJavaScriptAndActions
-                    || stripAnnotations || flattenRevisions;
+                    || stripAnnotations || Boolean.TRUE.equals(flattenRevisions);
         }
     }
 }

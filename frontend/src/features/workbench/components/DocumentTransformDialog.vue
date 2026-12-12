@@ -30,7 +30,6 @@ const stripInfo = ref(false);
 const stripXmp = ref(false);
 const stripJavaScriptAndActions = ref(true);
 const stripAnnotations = ref(false);
-const flattenRevisions = ref(true);
 const confirmSignatureInvalidation = ref(false);
 
 const isXfa = computed(
@@ -53,23 +52,12 @@ watch(
     stripXmp.value = false;
     stripJavaScriptAndActions.value = true;
     stripAnnotations.value = false;
-    flattenRevisions.value = true;
     confirmSignatureInvalidation.value = false;
   },
 );
 
-const hasAnyAction = computed(
-  () =>
-    flattenForm.value ||
-    stripInfo.value ||
-    stripXmp.value ||
-    stripJavaScriptAndActions.value ||
-    stripAnnotations.value ||
-    flattenRevisions.value,
-);
-
 const canSubmit = computed(() => {
-  if (props.busy || !hasAnyAction.value) return false;
+  if (props.busy) return false;
   if (
     flattenForm.value &&
     flattenScope.value === "selected" &&
@@ -99,7 +87,7 @@ function handleSubmit() {
     stripXmp: stripXmp.value,
     stripJavaScriptAndActions: stripJavaScriptAndActions.value,
     stripAnnotations: stripAnnotations.value,
-    flattenRevisions: flattenRevisions.value,
+    flattenRevisions: true,
     allowInvalidateSignature: hasSignature.value && confirmSignatureInvalidation.value,
   });
 }
@@ -124,7 +112,7 @@ function handleSubmit() {
               AcroForm 展平与文档清洗净化
             </DialogTitle>
             <DialogDescription class="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
-              在请求级临时区无状态重写 PDF，输出干净单层文档。
+              确认后将整份重写 PDF，历史修订会合并为一层。即使不勾选其他选项，也会合并历史修订。
             </DialogDescription>
           </div>
         </div>
@@ -235,7 +223,9 @@ function handleSubmit() {
             </label>
             <label class="flex cursor-pointer items-center gap-2.5">
               <input v-model="stripInfo" type="checkbox" class="size-3.5 shrink-0 accent-primary" />
-              <span>清除 Info 元信息（Title / Author / Producer / Creator 等）</span>
+              <span
+                >清除原有 Info 元数据。写出时可能生成新的制作工具和时间信息，XMP 需单独勾选</span
+              >
             </label>
             <label class="flex cursor-pointer items-center gap-2.5">
               <input v-model="stripXmp" type="checkbox" class="size-3.5 shrink-0 accent-primary" />
@@ -248,14 +238,6 @@ function handleSubmit() {
                 class="size-3.5 shrink-0 accent-primary"
               />
               <span>移除非控件批注（批注、链接框、手绘标注）</span>
-            </label>
-            <label class="flex cursor-pointer items-center gap-2.5">
-              <input
-                v-model="flattenRevisions"
-                type="checkbox"
-                class="size-3.5 shrink-0 accent-primary"
-              />
-              <span>非增量重写并压扁历史修订增量层（输出单层干净 PDF）</span>
             </label>
           </div>
         </section>
