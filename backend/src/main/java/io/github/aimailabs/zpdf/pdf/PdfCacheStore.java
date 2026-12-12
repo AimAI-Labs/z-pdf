@@ -11,9 +11,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -47,6 +49,9 @@ public class PdfCacheStore {
     private final long maxTotalBytes;
     private final long minFreeBytes;
     final PdfCacheAccess access = new PdfCacheAccess();
+    // Only put takes a stripe, always before the store monitor. Copies run outside the monitor.
+    private final Set<Path> pending = new HashSet<>();
+    private long reservedBytes;
     private final Object[] keyLocks = new Object[KEY_LOCKS];
     private final ConcurrentHashMap<String, Integer> activeLeases = new ConcurrentHashMap<>();
     private final AtomicLong cachedEntries = new AtomicLong();
@@ -131,48 +136,62 @@ public class PdfCacheStore {
 
         String key = captured.sha256();
         Path target = targetPath(key);
-        synchronized (lockFor(key)) {
-            if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
-                touchQuietly(target);
-                return true;
-            }
-        }
-
-        try {
-            if (!ensureCapacity(captured.size())) {
-                return false;
-            }
-        } catch (IOException | RuntimeException e) {
-            log.warn("pdf_cache action=PUT result=FAILED keyPrefix={} type={}",
-                    key.substring(0, 8), e.getClass().getSimpleName());
-            return false;
-        }
-
+        long size = captured.size();
+        if (size <= 0) return false;
         synchronized (lockFor(key)) {
             try {
-                if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
-                    touchQuietly(target);
-                    return true;
-                }
                 Path part = root.resolve("." + key + "-" + UUID.randomUUID() + ".part");
-                try {
-                    try (var in = Files.newInputStream(captured.path());
-                         var out = Files.newOutputStream(part)) {
-                        in.transferTo(out);
+                synchronized (this) {
+                    if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                        if (Files.size(target) != size) return false;
+                        touchQuietly(target);
+                        return true;
                     }
-                    touchQuietly(part);
-                    moveReplacing(part, target);
-                    refreshStats();
-                    return true;
+                    if (leaseCount(key) != 0 || !reserve(size, part)) return false;
+                }
+                try {
+                    Files.copy(captured.path(), part);
+                    if (Files.size(part) != size) return false;
+                    synchronized (this) {
+                        moveReplacing(part, target);
+                        releaseReservation(part, size);
+                        cachedBytes.addAndGet(size);
+                        cachedEntries.incrementAndGet();
+                        return true;
+                    }
                 } finally {
-                    Files.deleteIfExists(part);
+                    try {
+                        Files.deleteIfExists(part);
+                    } finally {
+                        releaseReservation(part, size);
+                    }
                 }
             } catch (IOException | RuntimeException e) {
-                log.warn("pdf_cache action=PUT result=FAILED keyPrefix={} type={}",
-                        key.substring(0, 8), e.getClass().getSimpleName());
+                log.warn("pdf_cache action=PUT result=FAILED type={}", e.getClass().getSimpleName());
                 return false;
             }
         }
+    }
+
+    private synchronized void releaseReservation(Path part, long size) {
+        if (pending.remove(part)) reservedBytes -= size;
+    }
+
+    private boolean reserve(long size, Path part) throws IOException {
+        long available = maxTotalBytes > 0 ? maxTotalBytes - reservedBytes : Long.MAX_VALUE;
+        if (size > available) return false;
+        long budget = available - size;
+        if (cachedBytes.get() > budget || !hasFreeSpace(size)) {
+            cleanup(budget);
+            if (cachedBytes.get() > budget || !hasFreeSpace(size)) return false;
+        }
+        reservedBytes += size;
+        pending.add(part);
+        return true;
+    }
+
+    private boolean hasFreeSpace(long size) throws IOException {
+        return Files.getFileStore(root).getUsableSpace() - minFreeBytes - reservedBytes >= size;
     }
 
     public Optional<CachedFile> acquire(String sha256) {
@@ -181,7 +200,7 @@ public class PdfCacheStore {
             return Optional.empty();
         }
         Path target = targetPath(sha256);
-        synchronized (lockFor(sha256)) {
+        synchronized (this) {
             try {
                 if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
                     misses.increment();
@@ -189,21 +208,13 @@ public class PdfCacheStore {
                 }
                 Instant now = Instant.now();
                 FileTime lastModified = Files.getLastModifiedTime(target, LinkOption.NOFOLLOW_LINKS);
-                if (isExpired(lastModified.toInstant(), now)) {
-                    if (leaseCount(sha256) == 0 && Files.deleteIfExists(target)) {
-                        access.revoke(sha256);
-                        evictions.increment();
-                        refreshStats();
-                    }
-                    misses.increment();
-                    return Optional.empty();
-                }
                 long size = Files.size(target);
-                if (size <= 0) {
+                if (size <= 0 || isExpired(lastModified.toInstant(), now)) {
                     if (leaseCount(sha256) == 0 && Files.deleteIfExists(target)) {
                         access.revoke(sha256);
                         evictions.increment();
-                        refreshStats();
+                        cachedBytes.addAndGet(-size);
+                        cachedEntries.decrementAndGet();
                     }
                     misses.increment();
                     return Optional.empty();
@@ -235,10 +246,14 @@ public class PdfCacheStore {
         }
     }
 
-    public CleanupResult evictExpired() throws IOException {
+    public synchronized CleanupResult evictExpired() throws IOException {
         if (!enabled || root == null) {
             return new CleanupResult(0, 0, 0L);
         }
+        return cleanup(maxTotalBytes > 0 ? maxTotalBytes - reservedBytes : Long.MAX_VALUE);
+    }
+
+    private CleanupResult cleanup(long budget) throws IOException {
         Instant now = Instant.now();
         int evicted = 0;
         List<CacheEntry> surviving = new ArrayList<>();
@@ -251,6 +266,7 @@ public class PdfCacheStore {
                 }
                 String name = entry.getFileName().toString();
                 if (name.endsWith(".part")) {
+                    if (pending.contains(entry)) continue;
                     FileTime modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS);
                     if (!modified.toInstant().plus(STALE_PART_AGE).isAfter(now)) {
                         Files.deleteIfExists(entry);
@@ -266,40 +282,28 @@ public class PdfCacheStore {
                 if (key == null) {
                     continue;
                 }
-                synchronized (lockFor(key)) {
-                    if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
-                        continue;
-                    }
-                    Instant modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant();
-                    if (isExpired(modified, now)) {
-                        if (leaseCount(key) == 0 && Files.deleteIfExists(entry)) {
-                            access.revoke(key);
-                            evicted++;
-                            evictions.increment();
-                            continue;
-                        }
-                    }
-                    long size = Files.size(entry);
-                    surviving.add(new CacheEntry(key, entry, size, modified));
+                Instant modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant();
+                if (isExpired(modified, now) && leaseCount(key) == 0 && Files.deleteIfExists(entry)) {
+                    access.revoke(key);
+                    evicted++;
+                    evictions.increment();
+                    continue;
                 }
+                surviving.add(new CacheEntry(key, entry, Files.size(entry), modified));
             }
         }
 
         long totalBytes = surviving.stream().mapToLong(CacheEntry::size).sum();
-        if (maxTotalBytes > 0 && totalBytes > maxTotalBytes) {
+        if (totalBytes > budget) {
             surviving.sort(Comparator.comparing(CacheEntry::lastModified));
             List<CacheEntry> kept = new ArrayList<>(surviving.size());
             for (CacheEntry item : surviving) {
-                if (totalBytes > maxTotalBytes && leaseCount(item.key()) == 0) {
-                    synchronized (lockFor(item.key())) {
-                        if (leaseCount(item.key()) == 0 && Files.deleteIfExists(item.path())) {
-                            access.revoke(item.key());
-                            totalBytes -= item.size();
-                            evicted++;
-                            evictions.increment();
-                            continue;
-                        }
-                    }
+                if (totalBytes > budget && leaseCount(item.key()) == 0 && Files.deleteIfExists(item.path())) {
+                    access.revoke(item.key());
+                    totalBytes -= item.size();
+                    evicted++;
+                    evictions.increment();
+                    continue;
                 }
                 kept.add(item);
             }
@@ -313,95 +317,6 @@ public class PdfCacheStore {
                     evicted, surviving.size(), totalBytes);
         }
         return new CleanupResult(evicted, surviving.size(), totalBytes);
-    }
-
-    private boolean ensureCapacity(long incomingBytes) throws IOException {
-        long usable = Files.getFileStore(root).getUsableSpace();
-        if (usable - minFreeBytes < incomingBytes) {
-            evictExpired();
-            usable = Files.getFileStore(root).getUsableSpace();
-            if (usable - minFreeBytes < incomingBytes) {
-                log.warn("pdf_cache action=PUT result=SKIPPED reason=INSUFFICIENT_DISK_SPACE incomingBytes={} usableBytes={} reserveBytes={}",
-                        incomingBytes, usable, minFreeBytes);
-                return false;
-            }
-        }
-
-        if (maxTotalBytes <= 0) {
-            return true;
-        }
-        long projected = cachedBytes.get() + incomingBytes;
-        if (projected <= maxTotalBytes) {
-            return true;
-        }
-
-        evictExpired();
-        if (cachedBytes.get() + incomingBytes <= maxTotalBytes) {
-            return true;
-        }
-
-        List<CacheEntry> entries = scanEntries();
-        entries.sort(Comparator.comparing(CacheEntry::lastModified));
-        long currentTotal = entries.stream().mapToLong(CacheEntry::size).sum();
-        for (CacheEntry entry : entries) {
-            if (currentTotal + incomingBytes <= maxTotalBytes) {
-                break;
-            }
-            if (leaseCount(entry.key()) != 0) {
-                continue;
-            }
-            synchronized (lockFor(entry.key())) {
-                if (leaseCount(entry.key()) == 0 && Files.deleteIfExists(entry.path())) {
-                    access.revoke(entry.key());
-                    currentTotal -= entry.size();
-                    evictions.increment();
-                }
-            }
-        }
-        if (currentTotal + incomingBytes > maxTotalBytes) {
-            log.warn("pdf_cache action=PUT result=SKIPPED reason=QUOTA_EXCEEDED incomingBytes={} currentBytes={} maxTotalBytes={}",
-                    incomingBytes, currentTotal, maxTotalBytes);
-            refreshStats();
-            return false;
-        }
-        return true;
-    }
-
-    private List<CacheEntry> scanEntries() throws IOException {
-        List<CacheEntry> entries = new ArrayList<>();
-        try (var stream = Files.list(root)) {
-            for (Path path : stream.toList()) {
-                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                String key = extractKey(path.getFileName().toString());
-                if (key == null) {
-                    continue;
-                }
-                long size = Files.size(path);
-                Instant modified = Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS).toInstant();
-                entries.add(new CacheEntry(key, path, size, modified));
-            }
-        }
-        return entries;
-    }
-
-    private void refreshStats() throws IOException {
-        long count = 0;
-        long bytes = 0;
-        try (var stream = Files.list(root)) {
-            for (Path path : stream.toList()) {
-                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                if (extractKey(path.getFileName().toString()) != null) {
-                    count++;
-                    bytes += Files.size(path);
-                }
-            }
-        }
-        cachedEntries.set(count);
-        cachedBytes.set(bytes);
     }
 
     private boolean accessible() {
