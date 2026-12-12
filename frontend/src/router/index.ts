@@ -20,6 +20,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: "表单控件拼装器" },
   },
   {
+    path: "/stream-lab",
+    name: "stream-lab",
+    component: () => import("../features/stream-lab/StreamLabView.vue"),
+    meta: { title: "PDF 流交互实验室" },
+  },
+  {
     path: "/tools/base64",
     redirect: { name: "workbench", query: { tool: "base64" } },
   },

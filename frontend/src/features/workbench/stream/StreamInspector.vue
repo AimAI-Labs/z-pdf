@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   AlertTriangle,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Code2,
@@ -9,6 +10,7 @@ import {
   RefreshCw,
 } from "@lucide/vue";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
+import { RouterLink } from "vue-router";
 import InfoNotice from "@/components/ui/InfoNotice.vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -325,20 +327,31 @@ async function jumpToMatch(index: number) {
       class="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5"
       @update:model-value="subTab = String($event)"
     >
-      <TabsList aria-label="数据流视图" class="shrink-0 overflow-x-auto">
-        <TabsTrigger value="events" class="px-1.5 text-[12px]">
-          <Layers class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
-          页面对象
-        </TabsTrigger>
-        <TabsTrigger value="raw" class="px-1.5 text-[12px]">
-          <Code2 class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
-          原始 Content Stream
-        </TabsTrigger>
-        <TabsTrigger value="cos" class="px-1.5 text-[12px]">
-          <Network class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
-          COS 对象树
-        </TabsTrigger>
-      </TabsList>
+      <div class="flex shrink-0 items-center justify-between gap-2">
+        <TabsList aria-label="数据流视图" class="min-w-0 flex-1 overflow-x-auto">
+          <TabsTrigger value="events" class="px-1.5 text-[12px]">
+            <Layers class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
+            页面对象
+          </TabsTrigger>
+          <TabsTrigger value="raw" class="px-1.5 text-[12px]">
+            <Code2 class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
+            原始 Content Stream
+          </TabsTrigger>
+          <TabsTrigger value="cos" class="px-1.5 text-[12px]">
+            <Network class="hidden size-3.5 shrink-0 @min-[22rem]:block" />
+            COS 对象树
+          </TabsTrigger>
+        </TabsList>
+        <Button as-child variant="outline" size="xs" class="shrink-0">
+          <RouterLink
+            :to="{ name: 'stream-lab', query: { tab: 'content-stream' } }"
+            title="打开 PDF 流原理交互实验室对照学习"
+          >
+            <BookOpen class="size-3" aria-hidden="true" />
+            流实验室
+          </RouterLink>
+        </Button>
+      </div>
 
       <template v-if="subTab !== 'cos'">
         <InfoNotice

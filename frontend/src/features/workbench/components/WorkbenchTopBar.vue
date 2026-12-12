@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   ArrowLeftRight,
+  BookOpen,
   Download,
   FileSearch,
   FolderOpen,
@@ -115,6 +116,15 @@ const emit = defineEmits<{
       <Button as-child variant="outline" size="icon">
         <RouterLink :to="{ name: 'composer' }" aria-label="表单拼装器" title="表单拼装器">
           <LayoutGrid aria-hidden="true" />
+        </RouterLink>
+      </Button>
+      <Button as-child variant="outline" size="icon">
+        <RouterLink
+          :to="{ name: 'stream-lab' }"
+          aria-label="PDF 流交互实验室"
+          title="PDF 流交互实验室"
+        >
+          <BookOpen aria-hidden="true" />
         </RouterLink>
       </Button>
       <Button
@@ -236,7 +246,21 @@ const emit = defineEmits<{
         ZPDF 工作台
       </span>
     </template>
-    <template v-if="recentPdfs.length > 0 || health?.features.canOpenCacheDir" #right>
+    <template #right>
+      <Button as-child variant="outline" size="icon">
+        <RouterLink :to="{ name: 'composer' }" aria-label="表单拼装器" title="表单拼装器">
+          <LayoutGrid aria-hidden="true" />
+        </RouterLink>
+      </Button>
+      <Button as-child variant="outline" size="icon">
+        <RouterLink
+          :to="{ name: 'stream-lab' }"
+          aria-label="PDF 流交互实验室"
+          title="PDF 流交互实验室"
+        >
+          <BookOpen aria-hidden="true" />
+        </RouterLink>
+      </Button>
       <Button
         v-if="health?.features.canOpenCacheDir"
         type="button"

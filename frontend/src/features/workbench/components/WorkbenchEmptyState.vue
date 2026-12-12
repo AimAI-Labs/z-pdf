@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeftRight, FileText, LayoutGrid, Stamp, Upload } from "@lucide/vue";
+import { ArrowLeftRight, BookOpen, FileText, LayoutGrid, Stamp, Upload } from "@lucide/vue";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import ShapeGrid from "@/components/bits/ShapeGrid.vue";
@@ -133,6 +133,12 @@ const gridTheme = computed(() =>
           <RouterLink :to="{ name: 'composer' }">
             <LayoutGrid class="size-4" />
             表单控件拼装器
+          </RouterLink>
+        </Button>
+        <Button as-child variant="outline" size="lg" class="rounded-full">
+          <RouterLink :to="{ name: 'stream-lab' }">
+            <BookOpen class="size-4" />
+            PDF 流实验室
           </RouterLink>
         </Button>
       </div>
