@@ -8,7 +8,7 @@
 2. **本地内存、浏览器存储与坐标约定**：
    - **工作台（`/`）**：PDF 二进制字节与字段/XFA 绑定草稿仅保存在当前页面内存中，严禁写入 `localStorage` / `IndexedDB` / 日志；传给 PDF.js 时必须传入 `Uint8Array` 副本（`bytes.slice()`，避免 Worker transfer 导致缓冲区 detach），并通过 `enqueuePdfDestroy` 串行销毁加载任务。
    - **表单拼装器（`/composer`）**：仅允许将用户主动保存的项目文件夹与可复用表单控件结构元数据（PDF `pt` 坐标与属性）持久化到浏览器 `IndexedDB`（`zpdf-form-composer`，并提供清空数据库能力），严禁将完整 PDF 二进制或屏幕像素写入 `IndexedDB`。
-   - **UI 偏好**：`localStorage` 仅用于轻量界面偏好（主题模式 `zpdf.theme`、工作台侧栏宽度 `zpdf.workbench.sidebarWidth`），不得存储业务数据或文档坐标。
+   - **UI 偏好**：`localStorage` 仅用于轻量界面偏好（主题模式 `zpdf.theme`、工作台侧栏宽度 `zpdf.workbench.sidebarWidth`、文本预览抽屉宽度 `reka:zpdf.workbench.codePreviewWidth`），不得存储业务数据或文档坐标。
    - 屏幕像素不得持久化；使用同一 `page.getViewport` 在 PDF 坐标与 CSS 坐标之间双向换算。
    - 预览、字段编辑、XFA/数据流检查与签章面板必须绑定明确的本地快照键（`snapshotKey`），防止异步切换竞态。
 3. **本地 Base64 抽屉**：

@@ -52,7 +52,11 @@ const drawerBody = useTemplateRef<HTMLDivElement>("drawerBody");
         :aria-describedby="undefined"
         class="group/drawer pointer-events-none! fixed inset-0 z-50 outline-none motion-safe:data-[state=closed]:animate-out motion-safe:fade-out-0 motion-safe:duration-200"
       >
-        <SplitterGroup direction="horizontal" class="h-full">
+        <SplitterGroup
+          direction="horizontal"
+          auto-save-id="zpdf.workbench.codePreviewWidth"
+          class="h-full"
+        >
           <SplitterPanel :default-size="65" :min-size="5" :max-size="65" class="max-md:hidden" />
           <SplitterResizeHandle
             aria-label="调整文本抽屉宽度"
