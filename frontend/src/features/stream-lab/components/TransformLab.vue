@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeftRight, RotateCcw } from "@lucide/vue";
 import { computed, ref } from "vue";
+import { Switch } from "@/components/ui/switch";
 import {
   applyMatrixToPoint,
   fmtNum,
@@ -12,6 +13,10 @@ import {
   pdfMatrixToSvgTransform,
   pdfPointToSvg,
 } from "../engine/contentStreamInterpreter";
+import LabPdfCanvasStage, {
+  type CanvasAnchorPoint,
+  type CanvasGuidePoint,
+} from "./LabPdfCanvasStage.vue";
 
 type CombineOrder = "T_THEN_R" | "R_THEN_T";
 type PresetId = "reset" | "stamp" | "mirror-x" | "screen-y-flip" | "skew" | "";
@@ -26,7 +31,8 @@ const combineOrder = ref<CombineOrder>("T_THEN_R");
 const activePreset = ref<PresetId>("stamp");
 
 const hoveredMatrixCell = ref<number | null>(null);
-const cursorSvg = ref<{ x: number; y: number } | null>(null);
+const guidePoint = ref<CanvasGuidePoint | null>(null);
+const showCrosshair = ref(true);
 
 function degToRad(deg: number): number {
   return (deg * Math.PI) / 180;
@@ -74,32 +80,38 @@ const localYAxisEndSvg = computed(() => transformPt(0, 68));
 const textAnchorSvg = computed(() => transformPt(10, 18));
 const textSvgMatrix = computed(() => pdfMatrixToSvgTransform(ctm.value));
 
-const cursorReadout = computed(() => {
-  if (!cursorSvg.value) return null;
-  const cssX = Math.round(cursorSvg.value.x);
-  const cssY = Math.round(cursorSvg.value.y);
-  const pdfX = cursorSvg.value.x;
-  const pdfY = LAB_PAGE_HEIGHT - cursorSvg.value.y;
-  const inv = inverseCtm.value;
-  const localPt = inv ? applyMatrixToPoint(inv, pdfX, pdfY) : null;
+const ctmOriginAnchor = computed<CanvasAnchorPoint>(() => {
+  const origin = applyMatrixToPoint(ctm.value, 0, 0);
   return {
-    cssX,
-    cssY,
-    pdfX: Math.round(pdfX * 10) / 10,
-    pdfY: Math.round(pdfY * 10) / 10,
-    localPt,
+    x: origin.x,
+    y: origin.y,
+    label: "CTM 原点",
   };
 });
 
-function handleSvgMove(event: PointerEvent) {
-  const svg = event.currentTarget as SVGSVGElement;
-  const rect = svg.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
-  cursorSvg.value = {
-    x: ((event.clientX - rect.left) / rect.width) * LAB_PAGE_WIDTH,
-    y: ((event.clientY - rect.top) / rect.height) * LAB_PAGE_HEIGHT,
-  };
+function formatTransformReadout(pt: { x: number; y: number }): string {
+  const inv = inverseCtm.value;
+  if (!inv) {
+    return `PDF (${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}) · 不可逆`;
+  }
+  const local = applyMatrixToPoint(inv, pt.x, pt.y);
+  return `PDF (${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}) · 局部 (${local.x.toFixed(1)}, ${local.y.toFixed(1)})`;
 }
+
+const cursorReadout = computed(() => {
+  const pt = guidePoint.value;
+  if (!pt) return null;
+  const inv = inverseCtm.value;
+  const localPt = inv ? applyMatrixToPoint(inv, pt.x, pt.y) : null;
+  return {
+    cssX: Math.round(pt.svgX),
+    cssY: Math.round(pt.svgY),
+    pdfX: pt.x,
+    pdfY: pt.y,
+    localPt,
+    pinned: pt.pinned,
+  };
+});
 
 function applyPreset(name: Exclude<PresetId, "">) {
   activePreset.value = name;
@@ -425,134 +437,140 @@ const matrixHints: readonly string[] = [
               <span class="h-0.5 w-3 bg-[#0066cc]" aria-hidden="true" />
               局部 Y' 轴
             </span>
+            <label class="inline-flex cursor-pointer items-center gap-1.5 text-foreground">
+              <Switch v-model="showCrosshair" aria-label="显示坐标标尺与十字定位" />
+              <span>标尺与十字定位</span>
+            </label>
           </div>
         </div>
 
-        <div
-          class="flex flex-1 items-center justify-center rounded-md bg-background p-5 sm:p-8 dark:bg-[#141416]"
+        <LabPdfCanvasStage
+          max-width-class="max-w-[580px]"
+          :show-rulers="showCrosshair"
+          :show-crosshair="showCrosshair"
+          :anchor-point="ctmOriginAnchor"
+          :format-readout="formatTransformReadout"
+          stage-label="PDF CTM 变换画布与坐标标尺"
+          @pointer-point="guidePoint = $event"
         >
-          <div
-            class="apple-product-shadow w-full max-w-[580px] overflow-hidden rounded-[2px] bg-white"
+          <svg
+            role="img"
+            aria-label="PDF CTM 仿射变换与局部坐标轴可视化画布"
+            :viewBox="`0 0 ${LAB_PAGE_WIDTH} ${LAB_PAGE_HEIGHT}`"
+            class="block h-auto w-full select-none bg-white text-[#1d1d1f]"
           >
-            <svg
-              role="img"
-              aria-label="PDF CTM 仿射变换与局部坐标轴可视化画布"
-              :viewBox="`0 0 ${LAB_PAGE_WIDTH} ${LAB_PAGE_HEIGHT}`"
-              class="block h-auto w-full select-none bg-white text-[#1d1d1f]"
-              @pointermove="handleSvgMove"
-              @pointerleave="cursorSvg = null"
-            >
-              <!-- 全局网格 -->
-              <g stroke="#ececf1" stroke-width="0.7">
-                <line
-                  v-for="x in [60, 120, 180, 240, 300]"
-                  :key="`gx-${x}`"
-                  :x1="x"
-                  y1="0"
-                  :x2="x"
-                  :y2="LAB_PAGE_HEIGHT"
-                />
-                <line
-                  v-for="y in [60, 120, 180, 240]"
-                  :key="`gy-${y}`"
-                  x1="0"
-                  :y1="LAB_PAGE_HEIGHT - y"
-                  :x2="LAB_PAGE_WIDTH"
-                  :y2="LAB_PAGE_HEIGHT - y"
-                />
-              </g>
-
-              <!-- 原始参考轮廓（在全局原点 0,0 绘制的 76x48 矩形） -->
-              <g>
-                <rect
-                  x="0"
-                  :y="LAB_PAGE_HEIGHT - 48"
-                  width="76"
-                  height="48"
-                  fill="none"
-                  stroke="#98989d"
-                  stroke-width="1"
-                  stroke-dasharray="3 3"
-                />
-                <text
-                  x="6"
-                  :y="LAB_PAGE_HEIGHT - 16"
-                  font-size="9"
-                  fill="#7a7a7a"
-                  font-family="Helvetica, Arial, sans-serif"
-                >
-                  Origin Box
-                </text>
-              </g>
-
-              <!-- 变换后的图形实体 -->
-              <polygon
-                :points="stampCornerPoints"
-                fill="rgba(0, 102, 204, 0.12)"
-                stroke="#0066cc"
-                stroke-width="1.8"
-              />
-              <g :transform="`translate(${fmtNum(textAnchorSvg.x)} ${fmtNum(textAnchorSvg.y)})`">
-                <text
-                  x="0"
-                  y="0"
-                  :transform="textSvgMatrix"
-                  font-size="13"
-                  font-weight="600"
-                  fill="#0066cc"
-                  font-family="Helvetica, Arial, sans-serif"
-                >
-                  PDF Box
-                </text>
-              </g>
-
-              <!-- 局部坐标轴 X'（红）与 Y'（蓝） -->
+            <!-- 全局网格 -->
+            <g stroke="#ececf1" stroke-width="0.7">
               <line
-                :x1="localOriginSvg.x"
-                :y1="localOriginSvg.y"
-                :x2="localXAxisEndSvg.x"
-                :y2="localXAxisEndSvg.y"
-                stroke="#d70015"
-                stroke-width="1.8"
+                v-for="x in [60, 120, 180, 240, 300]"
+                :key="`gx-${x}`"
+                :x1="x"
+                y1="0"
+                :x2="x"
+                :y2="LAB_PAGE_HEIGHT"
+              />
+              <line
+                v-for="y in [60, 120, 180, 240]"
+                :key="`gy-${y}`"
+                x1="0"
+                :y1="LAB_PAGE_HEIGHT - y"
+                :x2="LAB_PAGE_WIDTH"
+                :y2="LAB_PAGE_HEIGHT - y"
+              />
+            </g>
+
+            <!-- 原始参考轮廓（在全局原点 0,0 绘制的 76x48 矩形） -->
+            <g>
+              <rect
+                x="0"
+                :y="LAB_PAGE_HEIGHT - 48"
+                width="76"
+                height="48"
+                fill="none"
+                stroke="#98989d"
+                stroke-width="1"
+                stroke-dasharray="3 3"
               />
               <text
-                :x="localXAxisEndSvg.x + 4"
-                :y="localXAxisEndSvg.y + 3"
+                x="6"
+                :y="LAB_PAGE_HEIGHT - 16"
                 font-size="9"
-                font-weight="600"
-                fill="#d70015"
+                fill="#7a7a7a"
+                font-family="Helvetica, Arial, sans-serif"
               >
-                X'
+                Origin Box
               </text>
+            </g>
 
-              <line
-                :x1="localOriginSvg.x"
-                :y1="localOriginSvg.y"
-                :x2="localYAxisEndSvg.x"
-                :y2="localYAxisEndSvg.y"
-                stroke="#0066cc"
-                stroke-width="1.8"
-              />
+            <!-- 变换后的图形实体 -->
+            <polygon
+              :points="stampCornerPoints"
+              fill="rgba(0, 102, 204, 0.12)"
+              stroke="#0066cc"
+              stroke-width="1.8"
+            />
+            <g :transform="`translate(${fmtNum(textAnchorSvg.x)} ${fmtNum(textAnchorSvg.y)})`">
               <text
-                :x="localYAxisEndSvg.x + 4"
-                :y="localYAxisEndSvg.y - 2"
-                font-size="9"
+                x="0"
+                y="0"
+                :transform="textSvgMatrix"
+                font-size="13"
                 font-weight="600"
                 fill="#0066cc"
+                font-family="Helvetica, Arial, sans-serif"
               >
-                Y'
+                PDF Box
               </text>
-              <circle :cx="localOriginSvg.x" :cy="localOriginSvg.y" r="3" fill="#1d1d1f" />
-            </svg>
-          </div>
-        </div>
+            </g>
+
+            <!-- 局部坐标轴 X'（红）与 Y'（蓝） -->
+            <line
+              :x1="localOriginSvg.x"
+              :y1="localOriginSvg.y"
+              :x2="localXAxisEndSvg.x"
+              :y2="localXAxisEndSvg.y"
+              stroke="#d70015"
+              stroke-width="1.8"
+            />
+            <text
+              :x="localXAxisEndSvg.x + 4"
+              :y="localXAxisEndSvg.y + 3"
+              font-size="9"
+              font-weight="600"
+              fill="#d70015"
+            >
+              X'
+            </text>
+
+            <line
+              :x1="localOriginSvg.x"
+              :y1="localOriginSvg.y"
+              :x2="localYAxisEndSvg.x"
+              :y2="localYAxisEndSvg.y"
+              stroke="#0066cc"
+              stroke-width="1.8"
+            />
+            <text
+              :x="localYAxisEndSvg.x + 4"
+              :y="localYAxisEndSvg.y - 2"
+              font-size="9"
+              font-weight="600"
+              fill="#0066cc"
+            >
+              Y'
+            </text>
+            <circle :cx="localOriginSvg.x" :cy="localOriginSvg.y" r="3" fill="#1d1d1f" />
+          </svg>
+        </LabPdfCanvasStage>
 
         <!-- 三坐标实时换算条（无冗余外框，发丝分割） -->
         <div
           class="grid divide-y divide-foreground/[0.08] rounded-md bg-background/70 text-[12px] sm:grid-cols-3 sm:divide-x sm:divide-y-0"
         >
           <div class="px-3.5 py-2.5">
-            <div class="text-[11px] text-muted-foreground">屏幕画布坐标 (左上原点)</div>
+            <div class="text-[11px] text-muted-foreground">
+              屏幕画布坐标 (左上原点{{ cursorReadout?.pinned ? " · 已钉住" : "" }})
+            </div>
             <div class="mt-0.5 font-mono font-semibold tabular-nums text-foreground">
               {{
                 cursorReadout

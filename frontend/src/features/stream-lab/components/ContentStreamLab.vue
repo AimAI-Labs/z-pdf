@@ -20,6 +20,10 @@ import {
   LAB_PAGE_HEIGHT,
   LAB_PAGE_WIDTH,
 } from "../engine/contentStreamInterpreter";
+import LabPdfCanvasStage, {
+  type CanvasAnchorPoint,
+  type CanvasGuidePoint,
+} from "./LabPdfCanvasStage.vue";
 
 const props = defineProps<{
   incomingSnippet?: { title: string; code: string; token: number };
@@ -33,12 +37,13 @@ const leftMode = ref<"step" | "edit">("step");
 const showGrid = ref(true);
 const showAxes = ref(true);
 const showPendingPath = ref(true);
+const showCrosshair = ref(true);
 
 const fullEvaluation = computed(() => evaluateContentStream(codeText.value));
 const totalSteps = computed(() => fullEvaluation.value.instructions.length);
 const stepCursor = ref(totalSteps.value);
 const playing = ref(false);
-const hoverCoords = ref<{ x: number; y: number } | null>(null);
+const activeGuidePoint = ref<CanvasGuidePoint | null>(null);
 
 let playTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -120,17 +125,27 @@ function togglePlayback() {
   }, 550);
 }
 
-function handleSvgPointerMove(event: PointerEvent) {
-  const svg = event.currentTarget as SVGSVGElement;
-  const rect = svg.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
-  const svgX = ((event.clientX - rect.left) / rect.width) * LAB_PAGE_WIDTH;
-  const svgY = ((event.clientY - rect.top) / rect.height) * LAB_PAGE_HEIGHT;
-  hoverCoords.value = {
-    x: Math.round(svgX),
-    y: Math.round(LAB_PAGE_HEIGHT - svgY),
-  };
-}
+const activeAnchorPoint = computed<CanvasAnchorPoint | null>(() => {
+  const pending = currentEvaluation.value.pendingPoints;
+  if (pending.length > 0) {
+    const pt = pending[pending.length - 1]!;
+    return {
+      x: pt.x,
+      y: LAB_PAGE_HEIGHT - pt.y,
+      label: "当前画笔",
+    };
+  }
+  const primitives = currentEvaluation.value.primitives;
+  const last = primitives[primitives.length - 1];
+  if (last?.kind === "text") {
+    return {
+      x: last.svgX,
+      y: LAB_PAGE_HEIGHT - last.svgY,
+      label: "当前文本",
+    };
+  }
+  return null;
+});
 
 function buildClipWrapperProps(clipIds: string[]) {
   if (clipIds.length === 0) return undefined;
@@ -413,144 +428,149 @@ const yGridLines = [60, 120, 180, 240];
               <Switch v-model="showPendingPath" aria-label="显示构建中但尚未落墨的路径" />
               <span>待绘制路径</span>
             </label>
+            <label class="inline-flex cursor-pointer items-center gap-1.5">
+              <Switch v-model="showCrosshair" aria-label="显示坐标标尺与实时十字定位线" />
+              <span>十字定位</span>
+            </label>
           </div>
           <span class="text-[12px] tabular-nums text-muted-foreground">
             360 × 260 pt
-            <template v-if="hoverCoords">
-              · 光标 ({{ hoverCoords.x }}, {{ hoverCoords.y }})
+            <template v-if="activeGuidePoint">
+              · {{ activeGuidePoint.pinned ? "已钉住" : "光标" }} ({{
+                activeGuidePoint.x.toFixed(1)
+              }}, {{ activeGuidePoint.y.toFixed(1) }})
             </template>
           </span>
         </div>
 
-        <!-- 模拟白纸画廊展台（Product Pedestal） -->
-        <div
-          class="flex flex-1 items-center justify-center rounded-md bg-background p-5 sm:p-8 dark:bg-[#141416]"
+        <!-- 模拟白纸画廊展台（带坐标标尺与实时十字定位） -->
+        <LabPdfCanvasStage
+          :show-rulers="showCrosshair"
+          :show-crosshair="showCrosshair"
+          :anchor-point="activeAnchorPoint"
+          stage-label="PDF 内容流画布与坐标标尺"
+          @pointer-point="activeGuidePoint = $event"
         >
-          <div
-            class="apple-product-shadow w-full max-w-[560px] overflow-hidden rounded-[2px] bg-white"
+          <svg
+            role="img"
+            aria-label="PDF 内容流实时矢量渲染画布"
+            :viewBox="`0 0 ${LAB_PAGE_WIDTH} ${LAB_PAGE_HEIGHT}`"
+            class="block h-auto w-full select-none bg-white text-[#1d1d1f]"
           >
-            <svg
-              role="img"
-              aria-label="PDF 内容流实时矢量渲染画布"
-              :viewBox="`0 0 ${LAB_PAGE_WIDTH} ${LAB_PAGE_HEIGHT}`"
-              class="block h-auto w-full select-none bg-white text-[#1d1d1f]"
-              @pointermove="handleSvgPointerMove"
-              @pointerleave="hoverCoords = null"
-            >
-              <defs>
-                <clipPath v-for="clip in currentEvaluation.clipDefs" :id="clip.id" :key="clip.id">
-                  <path :d="clip.d" :clip-rule="clip.fillRule" />
-                </clipPath>
-              </defs>
+            <defs>
+              <clipPath v-for="clip in currentEvaluation.clipDefs" :id="clip.id" :key="clip.id">
+                <path :d="clip.d" :clip-rule="clip.fillRule" />
+              </clipPath>
+            </defs>
 
-              <!-- 坐标网格 -->
-              <g v-if="showGrid" stroke="#ececf1" stroke-width="0.7">
-                <line
-                  v-for="x in xGridLines"
-                  :key="`gx-${x}`"
-                  :x1="x"
-                  y1="0"
-                  :x2="x"
-                  :y2="LAB_PAGE_HEIGHT"
-                />
-                <line
-                  v-for="y in yGridLines"
-                  :key="`gy-${y}`"
-                  x1="0"
-                  :y1="LAB_PAGE_HEIGHT - y"
-                  :x2="LAB_PAGE_WIDTH"
-                  :y2="LAB_PAGE_HEIGHT - y"
-                />
-              </g>
+            <!-- 坐标网格 -->
+            <g v-if="showGrid" stroke="#ececf1" stroke-width="0.7">
+              <line
+                v-for="x in xGridLines"
+                :key="`gx-${x}`"
+                :x1="x"
+                y1="0"
+                :x2="x"
+                :y2="LAB_PAGE_HEIGHT"
+              />
+              <line
+                v-for="y in yGridLines"
+                :key="`gy-${y}`"
+                x1="0"
+                :y1="LAB_PAGE_HEIGHT - y"
+                :x2="LAB_PAGE_WIDTH"
+                :y2="LAB_PAGE_HEIGHT - y"
+              />
+            </g>
 
-              <!-- 坐标轴提示（原点位于左下角） -->
-              <g v-if="showAxes" class="text-[8px]" fill="#7a7a7a">
-                <line
-                  x1="2"
-                  :y1="LAB_PAGE_HEIGHT - 2"
-                  :x2="LAB_PAGE_WIDTH - 6"
-                  :y2="LAB_PAGE_HEIGHT - 2"
-                  stroke="#b0b0b8"
-                  stroke-width="1"
-                />
-                <line
-                  x1="2"
-                  :y1="LAB_PAGE_HEIGHT - 2"
-                  x2="2"
-                  y2="6"
-                  stroke="#b0b0b8"
-                  stroke-width="1"
-                />
-                <text x="6" :y="LAB_PAGE_HEIGHT - 6">(0, 0) 原点</text>
-                <text v-for="x in xGridLines" :key="`lx-${x}`" :x="x + 2" :y="LAB_PAGE_HEIGHT - 5">
-                  {{ x }}
-                </text>
-                <text v-for="y in yGridLines" :key="`ly-${y}`" x="5" :y="LAB_PAGE_HEIGHT - y - 3">
-                  {{ y }}
-                </text>
-              </g>
+            <!-- 坐标轴提示（原点位于左下角） -->
+            <g v-if="showAxes" class="text-[8px]" fill="#7a7a7a">
+              <line
+                x1="2"
+                :y1="LAB_PAGE_HEIGHT - 2"
+                :x2="LAB_PAGE_WIDTH - 6"
+                :y2="LAB_PAGE_HEIGHT - 2"
+                stroke="#b0b0b8"
+                stroke-width="1"
+              />
+              <line
+                x1="2"
+                :y1="LAB_PAGE_HEIGHT - 2"
+                x2="2"
+                y2="6"
+                stroke="#b0b0b8"
+                stroke-width="1"
+              />
+              <text x="6" :y="LAB_PAGE_HEIGHT - 6">(0, 0) 原点</text>
+              <text v-for="x in xGridLines" :key="`lx-${x}`" :x="x + 2" :y="LAB_PAGE_HEIGHT - 5">
+                {{ x }}
+              </text>
+              <text v-for="y in yGridLines" :key="`ly-${y}`" x="5" :y="LAB_PAGE_HEIGHT - y - 3">
+                {{ y }}
+              </text>
+            </g>
 
-              <!-- 已提交绘制图元 -->
-              <g v-for="prim in currentEvaluation.primitives" :key="prim.id">
-                <path
-                  v-if="prim.kind === 'path'"
-                  :d="prim.d"
+            <!-- 已提交绘制图元 -->
+            <g v-for="prim in currentEvaluation.primitives" :key="prim.id">
+              <path
+                v-if="prim.kind === 'path'"
+                :d="prim.d"
+                :fill="prim.fill ?? 'none'"
+                :fill-rule="prim.fillRule"
+                :stroke="prim.stroke ?? 'none'"
+                :stroke-width="prim.strokeWidth"
+                :stroke-linecap="prim.lineCap"
+                :stroke-linejoin="prim.lineJoin"
+                :stroke-dasharray="prim.dashArray"
+                :stroke-dashoffset="prim.dashOffset"
+                :clip-path="buildClipWrapperProps(prim.clipIds)"
+              />
+              <g
+                v-else
+                :clip-path="buildClipWrapperProps(prim.clipIds)"
+                :transform="`translate(${fmtNum(prim.svgX)} ${fmtNum(prim.svgY)})`"
+              >
+                <text
+                  x="0"
+                  y="0"
+                  :transform="prim.svgMatrix"
+                  :font-size="prim.fontSize"
+                  font-family="Helvetica, Arial, sans-serif"
                   :fill="prim.fill ?? 'none'"
-                  :fill-rule="prim.fillRule"
                   :stroke="prim.stroke ?? 'none'"
                   :stroke-width="prim.strokeWidth"
-                  :stroke-linecap="prim.lineCap"
-                  :stroke-linejoin="prim.lineJoin"
-                  :stroke-dasharray="prim.dashArray"
-                  :stroke-dashoffset="prim.dashOffset"
-                  :clip-path="buildClipWrapperProps(prim.clipIds)"
-                />
-                <g
-                  v-else
-                  :clip-path="buildClipWrapperProps(prim.clipIds)"
-                  :transform="`translate(${fmtNum(prim.svgX)} ${fmtNum(prim.svgY)})`"
                 >
-                  <text
-                    x="0"
-                    y="0"
-                    :transform="prim.svgMatrix"
-                    :font-size="prim.fontSize"
-                    font-family="Helvetica, Arial, sans-serif"
-                    :fill="prim.fill ?? 'none'"
-                    :stroke="prim.stroke ?? 'none'"
-                    :stroke-width="prim.strokeWidth"
-                  >
-                    {{ prim.text }}
-                  </text>
-                </g>
+                  {{ prim.text }}
+                </text>
               </g>
+            </g>
 
-              <!-- 处于构建阶段但尚未调用 S/f/B/n 的路径虚线预览 -->
-              <g v-if="showPendingPath && currentEvaluation.pendingPathD">
-                <path
-                  :d="currentEvaluation.pendingPathD"
-                  fill="none"
-                  stroke="#0066cc"
-                  stroke-width="1.4"
-                  stroke-dasharray="4 3"
-                />
-                <circle
-                  v-for="(pt, idx) in currentEvaluation.pendingPoints"
-                  :key="idx"
-                  :cx="pt.x"
-                  :cy="pt.y"
-                  r="2.4"
-                  fill="#0066cc"
-                />
-              </g>
-            </svg>
-          </div>
-        </div>
+            <!-- 处于构建阶段但尚未调用 S/f/B/n 的路径虚线预览 -->
+            <g v-if="showPendingPath && currentEvaluation.pendingPathD">
+              <path
+                :d="currentEvaluation.pendingPathD"
+                fill="none"
+                stroke="#0066cc"
+                stroke-width="1.4"
+                stroke-dasharray="4 3"
+              />
+              <circle
+                v-for="(pt, idx) in currentEvaluation.pendingPoints"
+                :key="idx"
+                :cx="pt.x"
+                :cy="pt.y"
+                r="2.4"
+                fill="#0066cc"
+              />
+            </g>
+          </svg>
+        </LabPdfCanvasStage>
 
         <p class="text-[12px] leading-relaxed text-muted-foreground">
           在 PDF 中
           <code class="font-mono text-foreground">m / l / re / c</code> 只在内存中构建路径轮廓，遇到
-          <code class="font-mono text-foreground">S / f / f* / B</code> 才落墨成图。
+          <code class="font-mono text-foreground">S / f / f* / B</code>
+          才落墨成图；移动光标实时十字测距，点击纸面可钉住参考坐标。
         </p>
       </section>
 
