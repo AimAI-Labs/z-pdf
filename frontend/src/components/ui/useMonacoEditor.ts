@@ -7,6 +7,7 @@ export type MonacoLanguage = "xml" | "plaintext";
 export interface UseMonacoEditorOptions {
   buildOptions: () => editor.IStandaloneEditorConstructionOptions;
   onUserChange?: (length: number) => void;
+  onMouseDown?: (event: editor.IEditorMouseEvent) => void;
 }
 
 const DEFAULT_EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
@@ -35,6 +36,7 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
   let model: editor.ITextModel | undefined;
   let decorations: editor.IEditorDecorationsCollection | undefined;
   let contentListener: { dispose: () => void } | undefined;
+  let mouseDownListener: { dispose: () => void } | undefined;
   let generation = 0;
   let applyingProgrammaticEdit = false;
 
@@ -78,6 +80,9 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
       });
       applyTheme();
       bindModelListener(model);
+      if (options.onMouseDown) {
+        mouseDownListener = instance.onMouseDown(options.onMouseDown);
+      }
       if (initial.resetScroll) {
         resetScrollPosition();
       }
@@ -95,6 +100,8 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
     generation++;
     contentListener?.dispose();
     contentListener = undefined;
+    mouseDownListener?.dispose();
+    mouseDownListener = undefined;
     instance?.dispose();
     instance = undefined;
     decorations = undefined;

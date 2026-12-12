@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight, GitBranch, Pause, Play, RotateCcw } from "@lucide/vue";
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { DICT_KEY_COMMENTS } from "@/features/workbench/pdfStreamSyntax";
 import {
   buildPdfStructureDocument,
-  type CosGraphNode,
   type PdfPhysicalSegment,
-  type PdfSourceLine,
   type StructureMode,
 } from "../engine/pdfStructureModel";
+import CosTopologyGraph from "./CosTopologyGraph.vue";
+import StructureSourceMonaco from "./StructureSourceMonaco.vue";
 
 const mode = ref<StructureMode>("incremental");
 const doc = computed(() => buildPdfStructureDocument(mode.value));
@@ -17,7 +17,6 @@ const doc = computed(() => buildPdfStructureDocument(mode.value));
 const selectedSegmentId = ref<string>("eof-2");
 const activeTraceIndex = ref<number>(0);
 const playing = ref(false);
-const sourceContainer = useTemplateRef<HTMLDivElement>("sourceContainer");
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -52,19 +51,17 @@ watch(
   { immediate: true },
 );
 
-async function selectSegment(segmentId: string) {
+function selectSegment(segmentId: string) {
   selectedSegmentId.value = segmentId;
   const traceIdx = doc.value.traceSteps.findIndex((t) => t.segmentId === segmentId);
   if (traceIdx >= 0) {
     activeTraceIndex.value = traceIdx;
   }
-  await nextTick();
-  const seg = doc.value.segments.find((s) => s.id === segmentId);
-  if (!seg || !sourceContainer.value) return;
-  const targetLine = sourceContainer.value.querySelector<HTMLElement>(
-    `[data-line-number="${seg.lineStart}"]`,
-  );
-  targetLine?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function handleExternalSelect(segmentId: string) {
+  stopPlayback();
+  selectSegment(segmentId);
 }
 
 function goTrace(idx: number) {
@@ -74,7 +71,7 @@ function goTrace(idx: number) {
   activeTraceIndex.value = clamped;
   const step = list[clamped];
   if (step) {
-    void selectSegment(step.segmentId);
+    selectSegment(step.segmentId);
   }
 }
 
@@ -115,49 +112,6 @@ function segmentBarClasses(seg: PdfPhysicalSegment, selected: boolean): string {
     return "bg-[#dcdce3] text-[#1d1d1f] hover:bg-[#d2d2db] dark:bg-[#3a3a3e] dark:text-[#f5f5f7]";
   }
   return "bg-[#ececf0] text-[#1d1d1f] hover:bg-[#e2e2e8] dark:bg-[#2c2c2e] dark:text-[#f5f5f7]";
-}
-
-function splitLineTokens(line: PdfSourceLine): Array<{ text: string; targetSegmentId?: string }> {
-  if (line.refs.length === 0) {
-    return [{ text: line.text }];
-  }
-  const tokens: Array<{ text: string; targetSegmentId?: string }> = [];
-  const regex = /\b(\d+\s+0\s+R)\b/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null = regex.exec(line.text);
-  while (match) {
-    if (match.index > lastIndex) {
-      tokens.push({ text: line.text.slice(lastIndex, match.index) });
-    }
-    const foundRef = line.refs.find((r) => r.token === match![0]);
-    tokens.push({
-      text: match[0],
-      targetSegmentId: foundRef?.targetSegmentId,
-    });
-    lastIndex = match.index + match[0].length;
-    match = regex.exec(line.text);
-  }
-  if (lastIndex < line.text.length) {
-    tokens.push({ text: line.text.slice(lastIndex) });
-  }
-  return tokens;
-}
-
-function nodeBoxClasses(node: CosGraphNode, selected: boolean): string {
-  if (selected) {
-    return "fill-primary/10 stroke-primary stroke-[2]";
-  }
-  if (node.role === "superseded") {
-    return "fill-muted/70 stroke-muted-foreground/35 stroke-1";
-  }
-  if (node.revision === 2) {
-    return "fill-card stroke-foreground/45 stroke-[1.5]";
-  }
-  return "fill-card stroke-foreground/25 stroke-[1.25]";
-}
-
-function findNode(id: string) {
-  return doc.value.nodes.find((n) => n.id === id);
 }
 </script>
 
@@ -332,10 +286,7 @@ function findNode(id: string) {
           :style="{ flexGrow: Math.max(seg.byteLength, 32), flexBasis: '0px' }"
           :class="segmentBarClasses(seg, selectedSegmentId === seg.id)"
           :aria-pressed="selectedSegmentId === seg.id"
-          @click="
-            stopPlayback();
-            void selectSegment(seg.id);
-          "
+          @click="handleExternalSelect(seg.id)"
         >
           <span class="w-full truncate font-semibold">{{ seg.shortLabel }}</span>
           <span class="mt-0.5 tabular-nums opacity-80">{{ seg.byteLength }}B</span>
@@ -343,184 +294,23 @@ function findNode(id: string) {
       </div>
     </section>
 
-    <!-- 左右主工作区：Near-Black PDF 源码 vs COS 拓扑与结构剖析 -->
+    <!-- 左右主工作区：Monaco 物理源码 vs 可拖拽 COS 拓扑与结构剖析 -->
     <div class="grid gap-5 lg:grid-cols-[minmax(360px,1.15fr)_minmax(340px,1fr)]">
-      <!-- 左侧源码区（Apple Near-Black Tile） -->
-      <section
-        class="flex min-h-[460px] flex-col overflow-hidden rounded-lg bg-[#1d1d1f] text-[#f5f5f7] dark:bg-[#141416] dark:ring-1 dark:ring-white/[0.08]"
-      >
-        <div
-          class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3.5"
-        >
-          <h2 class="font-display text-[15px] font-semibold tracking-[-0.015em] text-white">
-            最小合法 PDF 物理源码（真实字节偏移）
-          </h2>
-          <span class="text-[12px] text-[#cccccc]">
-            点击 <code class="font-mono text-[#2997ff]">3 0 R</code> 跳转目标对象
-          </span>
-        </div>
+      <StructureSourceMonaco
+        :doc="doc"
+        :selected-segment-id="selectedSegmentId"
+        @select-segment="handleExternalSelect"
+      />
 
-        <div
-          ref="sourceContainer"
-          class="max-h-[580px] flex-1 overflow-auto p-3 font-mono text-[12px] leading-[1.65]"
-        >
-          <div
-            v-for="line in doc.lines"
-            :key="`${doc.mode}-${line.lineNumber}`"
-            :data-line-number="line.lineNumber"
-            role="button"
-            tabindex="0"
-            class="flex items-baseline gap-3 rounded-xs border-l-2 px-2.5 py-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-[#2997ff]"
-            :class="
-              line.segmentId === selectedSegmentId
-                ? 'border-l-[#2997ff] bg-[#2997ff]/16 text-white'
-                : 'border-l-transparent text-[#d2d2d7] hover:bg-white/[0.05]'
-            "
-            @click="
-              stopPlayback();
-              void selectSegment(line.segmentId);
-            "
-            @keydown.enter.prevent="
-              stopPlayback();
-              void selectSegment(line.segmentId);
-            "
-          >
-            <span
-              class="w-16 shrink-0 select-none text-right text-[11px] tabular-nums text-white/40"
-              title="十进制文件字节偏移"
-            >
-              +{{ String(line.byteOffset).padStart(4, "0") }}
-            </span>
-            <span class="min-w-0 flex-1 whitespace-pre-wrap break-all">
-              <template v-for="(part, idx) in splitLineTokens(line)" :key="idx">
-                <button
-                  v-if="part.targetSegmentId"
-                  type="button"
-                  class="mx-0.5 inline-flex items-center rounded-xs bg-[#2997ff]/15 px-1.5 font-semibold text-[#2997ff] underline decoration-[#2997ff]/40 underline-offset-2 hover:bg-[#2997ff]/25 focus-visible:outline-2 focus-visible:outline-[#2997ff]"
-                  @click.stop="
-                    stopPlayback();
-                    void selectSegment(part.targetSegmentId);
-                  "
-                >
-                  {{ part.text }}
-                </button>
-                <span v-else>{{ part.text }}</span>
-              </template>
-            </span>
-          </div>
-        </div>
-      </section>
-
-      <!-- 右侧合并卡片：COS 引用拓扑 + 当前区块详单 -->
+      <!-- 右侧合并卡片：可拖拽 COS 引用拓扑 + 当前区块详单 -->
       <section
         class="flex flex-col divide-y divide-foreground/[0.06] rounded-lg border border-foreground/[0.08] bg-card p-5 sm:p-6"
       >
-        <div class="space-y-3 pb-5">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="font-display text-[15px] font-semibold tracking-[-0.015em] text-foreground">
-              COS 对象引用拓扑图
-            </h2>
-            <span class="text-[12px] text-muted-foreground">
-              {{ mode === "incremental" ? "展示 Rev 2 增量覆盖 3 0 obj" : "标准间接引用树" }}
-            </span>
-          </div>
-
-          <div class="overflow-x-auto rounded-md bg-background/70 p-2.5 dark:bg-[#141416]">
-            <svg
-              role="img"
-              :aria-label="
-                mode === 'incremental'
-                  ? 'PDF 增量更新 COS 对象拓扑图'
-                  : 'PDF 标准结构 COS 对象拓扑图'
-              "
-              viewBox="0 0 545 340"
-              class="h-auto w-full min-w-[420px]"
-            >
-              <defs>
-                <marker
-                  id="cos-arrow"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" class="fill-muted-foreground/65" />
-                </marker>
-              </defs>
-
-              <!-- 有向连线 -->
-              <g v-for="(edge, idx) in doc.edges" :key="idx">
-                <template v-if="findNode(edge.from) && findNode(edge.to)">
-                  <line
-                    :x1="findNode(edge.from)!.x + 62"
-                    :y1="findNode(edge.from)!.y + 22"
-                    :x2="findNode(edge.to)!.x + 62"
-                    :y2="findNode(edge.to)!.y + 22"
-                    class="stroke-muted-foreground/45"
-                    stroke-width="1.35"
-                    :stroke-dasharray="edge.dashed ? '4 3' : undefined"
-                    marker-end="url(#cos-arrow)"
-                  />
-                  <text
-                    :x="(findNode(edge.from)!.x + findNode(edge.to)!.x) / 2 + 62"
-                    :y="(findNode(edge.from)!.y + findNode(edge.to)!.y) / 2 + 17"
-                    text-anchor="middle"
-                    class="fill-muted-foreground text-[10px] font-normal"
-                  >
-                    {{ edge.label }}
-                  </text>
-                </template>
-              </g>
-
-              <!-- 节点卡片 -->
-              <g
-                v-for="node in doc.nodes"
-                :key="node.id"
-                class="cursor-pointer"
-                tabindex="0"
-                role="button"
-                :aria-label="`定位对象 ${node.label} ${node.sublabel}`"
-                @click="
-                  stopPlayback();
-                  void selectSegment(node.segmentId);
-                "
-                @keydown.enter.prevent="
-                  stopPlayback();
-                  void selectSegment(node.segmentId);
-                "
-              >
-                <rect
-                  :x="node.x"
-                  :y="node.y"
-                  width="124"
-                  height="44"
-                  rx="8"
-                  :stroke-dasharray="node.role === 'superseded' ? '4 3' : undefined"
-                  :class="nodeBoxClasses(node, node.segmentId === selectedSegmentId)"
-                />
-                <text
-                  :x="node.x + 62"
-                  :y="node.y + 18"
-                  text-anchor="middle"
-                  class="text-[11px] font-semibold"
-                  :class="node.segmentId === selectedSegmentId ? 'fill-primary' : 'fill-foreground'"
-                >
-                  {{ node.label }}
-                </text>
-                <text
-                  :x="node.x + 62"
-                  :y="node.y + 33"
-                  text-anchor="middle"
-                  class="fill-muted-foreground text-[10px]"
-                >
-                  {{ node.sublabel }}
-                </text>
-              </g>
-            </svg>
-          </div>
-        </div>
+        <CosTopologyGraph
+          :doc="doc"
+          :selected-segment-id="selectedSegmentId"
+          @select-segment="handleExternalSelect"
+        />
 
         <!-- 当前选中区段详单 -->
         <div v-if="selectedSegment" class="space-y-3 pt-5">
@@ -547,10 +337,7 @@ function findNode(id: string) {
               type="button"
               size="xs"
               variant="outline"
-              @click="
-                stopPlayback();
-                void selectSegment(selectedSegment.overriddenBy!);
-              "
+              @click="handleExternalSelect(selectedSegment.overriddenBy!)"
             >
               查看新版对象
             </Button>
