@@ -67,48 +67,52 @@ function setExpanded(open: boolean) {
 
 <template>
   <Collapsible :open="expanded" class="grid" @update:open="setExpanded">
-    <div
-      class="flex items-start gap-1 rounded-[6px] px-1.5 py-1 text-[11px] transition-colors hover:bg-foreground/[0.04]"
-      :style="{ paddingLeft: `${6 + level * 14}px` }"
-    >
-      <CollapsibleTrigger
-        v-if="hasChildren"
-        class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.92] motion-reduce:active:scale-100"
-        :aria-label="entry.key"
+    <div class="flex rounded-[6px] transition-colors hover:bg-foreground/[0.04]">
+      <component
+        :is="hasChildren ? CollapsibleTrigger : 'div'"
+        class="flex min-w-0 flex-1 items-start gap-1 rounded-[6px] px-1.5 py-1 text-left text-[11px]"
+        :class="{
+          'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring':
+            hasChildren,
+        }"
+        :style="{ paddingLeft: `${6 + level * 14}px` }"
       >
-        <ChevronRight
-          class="size-3 motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out"
-          :class="{ 'rotate-90': expanded }"
-          aria-hidden="true"
-        />
-      </CollapsibleTrigger>
-      <span v-else class="inline-block w-4 shrink-0" aria-hidden="true" />
-
-      <div class="min-w-0 flex-1 break-all font-mono leading-relaxed">
-        <span class="font-semibold text-foreground">{{ entry.key }}</span>
-        <span class="mx-1 text-muted-foreground">:</span>
-        <CollapsibleTrigger
-          v-if="entry.refObjNum !== null && hasChildren"
-          class="text-left text-primary hover:underline motion-safe:transition-transform motion-safe:active:scale-[0.98]"
-        >
-          {{ entry.summary }}
-        </CollapsibleTrigger>
-        <span v-else :class="isCycle ? 'text-primary/60' : 'text-muted-foreground'">
-          {{ entry.summary }}
-        </span>
-
         <span
-          v-if="isCycle"
-          class="ml-1.5 rounded-full border border-amber-600/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-800 dark:text-amber-200"
+          class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+          aria-hidden="true"
         >
-          循环引用
+          <ChevronRight
+            v-if="hasChildren"
+            class="size-3 motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out"
+            :class="{ 'rotate-90': expanded }"
+          />
         </span>
-      </div>
+
+        <span class="min-w-0 flex-1 break-all font-mono leading-relaxed">
+          <span class="font-semibold text-foreground">{{ entry.key }}</span>
+          <span class="mx-1 text-muted-foreground">:</span>
+          <span
+            :class="[
+              entry.refObjNum === null ? 'text-muted-foreground' : 'text-primary',
+              { 'opacity-60': isCycle },
+            ]"
+          >
+            {{ entry.summary }}
+          </span>
+
+          <span
+            v-if="isCycle"
+            class="ml-1.5 rounded-full border border-amber-600/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-800 dark:text-amber-200"
+          >
+            循环引用
+          </span>
+        </span>
+      </component>
 
       <button
         v-if="entry.refObjNum !== null && isStreamTarget"
         type="button"
-        class="inline-flex shrink-0 items-center gap-0.5 rounded-[6px] border border-foreground/[0.1] bg-card px-1.5 py-0.5 text-[10px] text-primary transition-[background-color,transform] duration-150 ease-out hover:bg-primary/[0.08] active:scale-[0.95] motion-reduce:active:scale-100"
+        class="mt-1 mr-1.5 inline-flex shrink-0 items-center gap-0.5 self-start rounded-[6px] border border-foreground/[0.1] bg-card px-1.5 py-0.5 text-[10px] text-primary transition-[background-color,transform] duration-150 ease-out hover:bg-primary/[0.08] active:scale-[0.95] motion-reduce:active:scale-100"
         title="加载并查看该流对象的内容"
         @click="emit('inspect-stream', entry.refObjNum, entry.refGenNum ?? 0)"
       >
