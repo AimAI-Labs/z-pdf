@@ -380,6 +380,7 @@ export async function mockStampPdf(
   const rawPage = Number.parseInt(response.headers.get("X-Pdf-Stamp-Page") ?? "", 10);
   return {
     ...base,
+    signatureAdded: response.headers.get("X-Pdf-Signature-Added") === "true",
     stampMode: response.headers.get("X-Pdf-Stamp-Mode"),
     stampPage: Number.isFinite(rawPage) && rawPage > 0 ? rawPage : null,
     allPages: response.headers.get("X-Pdf-Stamp-All-Pages") === "true",

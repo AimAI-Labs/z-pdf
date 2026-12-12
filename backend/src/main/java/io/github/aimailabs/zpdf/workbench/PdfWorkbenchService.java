@@ -275,6 +275,7 @@ public class PdfWorkbenchService {
                     stamped.targetPageNumber(), stamped.allPages(), lease.fromCache(), resultCached,
                     elapsedMs(started));
             Map<String, String> headers = Map.of(
+                    "X-Pdf-Signature-Added", Boolean.toString(stamped.signatureAdded()),
                     "X-Pdf-Stamp-Mode", stamped.resolvedMode(),
                     "X-Pdf-Stamp-Page", Integer.toString(stamped.targetPageNumber()),
                     "X-Pdf-Stamp-All-Pages", Boolean.toString(stamped.allPages()));

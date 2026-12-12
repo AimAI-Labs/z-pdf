@@ -165,7 +165,7 @@ public class MockStampService {
                 traceId, target.resolvedMode(), target.pageNumber(), allPages, attachSignature,
                 hasCustomImage, resultMeta.pageCount(), captured.size(), durationMs);
 
-        return new StampResult(captured, resultMeta.pageCount(), signatureState, target.resolvedMode(),
+        return new StampResult(captured, resultMeta.pageCount(), attachSignature, signatureState, target.resolvedMode(),
                 target.pageNumber(), allPages);
     }
 
@@ -814,6 +814,7 @@ public class MockStampService {
     public record StampResult(
             PdfTempWorkspace.Captured captured,
             int pageCount,
+            boolean signatureAdded,
             SigningService.VerificationState signatureState,
             String resolvedMode,
             int targetPageNumber,

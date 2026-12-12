@@ -85,6 +85,7 @@ class MockStampTests {
 						.part(new MockPart("options", options.getBytes(StandardCharsets.UTF_8))))
 				.andExpect(status().isOk())
 				.andExpect(content().contentType(MediaType.APPLICATION_PDF))
+				.andExpect(header().string("X-Pdf-Signature-Added", "true"))
 				.andExpect(header().string("X-Pdf-Signature-State", "INTEGRITY_ONLY"))
 				.andExpect(header().string("X-Pdf-Stamp-Mode", "KEYWORD"))
 				.andExpect(header().string("X-Pdf-Stamp-Page", "2"))
@@ -104,6 +105,15 @@ class MockStampTests {
 				.andExpect(jsonPath("$.signatures[0].signerName").value("Mock Tester"));
 
 		assertSealImageInsideAppearanceBox(stamped, 2);
+
+		for (boolean attach : new boolean[] { false, true }) {
+			String nextOptions = "{\"attachSignature\":" + attach + "}";
+			mockMvc.perform(multipart("/api/v1/pdf/mock-stamp").file(stampedFile)
+							.part(new MockPart("options", nextOptions.getBytes(StandardCharsets.UTF_8))))
+					.andExpect(status().isOk())
+					.andExpect(header().string("X-Pdf-Signature-Added", Boolean.toString(attach)))
+					.andExpect(header().exists("X-Pdf-Signature-State"));
+		}
 
 		try (var entries = Files.list(workspace.root())) {
 			assertThat(entries.toList()).isEmpty();
@@ -169,6 +179,7 @@ class MockStampTests {
 						.part(new MockPart("options", visualOnly.getBytes(StandardCharsets.UTF_8))))
 				.andExpect(status().isOk())
 				.andExpect(header().string("X-Pdf-Stamp-Mode", "PLACEMENT"))
+				.andExpect(header().string("X-Pdf-Signature-Added", "false"))
 				.andExpect(header().doesNotExist("X-Pdf-Signature-State"))
 				.andReturn()
 				.getResponse()

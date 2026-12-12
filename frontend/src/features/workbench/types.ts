@@ -556,6 +556,7 @@ export interface TextEditResult extends BinaryPdfResult {
 }
 
 export interface MockStampResult extends BinaryPdfResult {
+  signatureAdded: boolean;
   stampMode: string | null;
   stampPage: number | null;
   allPages: boolean;

@@ -8,6 +8,7 @@ import {
   type BinaryPdfResult,
   type SigningRequest,
 } from "../api";
+import { VERIFICATION_LABELS } from "../signing/verificationLabels";
 import type { PdfSnapshot, useWorkbenchSnapshot } from "./useWorkbenchSnapshot";
 
 const stampModeLabel: Record<string, string> = {
@@ -109,11 +110,15 @@ export function useWorkbenchActions(session: Workflow, signal: AbortSignal, page
           : result.stampPage
             ? `第 ${result.stampPage} 页`
             : "目标页";
-        const sigDesc = result.signatureState ? "已写入模拟数字签名" : "纯可视化印章";
+        const sigDesc = result.signatureAdded ? "已新增模拟数字签名" : "仅盖视觉章，未新增数字签名";
+        const verification = result.signatureState
+          ? VERIFICATION_LABELS[result.signatureState]
+          : undefined;
+        const status = verification ? ` · 结果文件${verification.text}` : "";
         const hitSuffix = result.cacheHit || updated.cacheHit ? " · 已读取服务端缓存" : "";
-        toast.success(
-          `模拟盖章完成（${modeDesc} · ${scopeDesc} · ${sigDesc}${hitSuffix}），可检查签名或下载。`,
-        );
+        const message = `模拟盖章完成（${modeDesc} · ${scopeDesc} · ${sigDesc}${status}${hitSuffix}）。`;
+        if (verification?.tone === "warn") toast.warning(message);
+        else toast.success(message);
       },
     );
   }
