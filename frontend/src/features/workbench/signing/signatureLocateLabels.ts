@@ -31,8 +31,10 @@ const FALLBACK_METHOD_META: LocateMethodMeta = {
 };
 
 export function getLocateMethodMeta(method: string): LocateMethodMeta {
-  return (SIGNATURE_LOCATE_METHOD_META as Record<string, LocateMethodMeta | undefined>)[method] ??
-    FALLBACK_METHOD_META;
+  return (
+    (SIGNATURE_LOCATE_METHOD_META as Record<string, LocateMethodMeta | undefined>)[method] ??
+    FALLBACK_METHOD_META
+  );
 }
 
 export const SIGNATURE_KIND_LABELS: Record<SignatureKind, string> = {

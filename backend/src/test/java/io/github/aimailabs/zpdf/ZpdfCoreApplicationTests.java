@@ -168,12 +168,14 @@ class ZpdfCoreApplicationTests {
 				.andExpect(jsonPath("$.hasSignature").value(false))
 				.andExpect(jsonPath("$.state").value("UNSIGNED"));
 
-		var signed = new MockMultipartFile("file", "signed.pdf", MediaType.APPLICATION_PDF_VALUE, sampleSignedPdf());
-		mockMvc.perform(multipart("/api/v1/pdf/verify").file(signed))
+		var signatureMarker = new MockMultipartFile(
+				"file", "signature-marker.pdf", MediaType.APPLICATION_PDF_VALUE, sampleSignatureMarkerPdf());
+		mockMvc.perform(multipart("/api/v1/pdf/verify").file(signatureMarker))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.hasSignature").value(true))
 				.andExpect(jsonPath("$.mode").value("LOCAL"))
-				.andExpect(jsonPath("$.state").value("REJECTED"));
+				.andExpect(jsonPath("$.state").value("SIGNATURE_DETECTED"))
+				.andExpect(jsonPath("$.signatures", hasSize(0)));
 
 		mockMvc.perform(multipart("/api/v1/pdf/sign").file(unsigned))
 				.andExpect(status().isServiceUnavailable())
@@ -297,7 +299,7 @@ class ZpdfCoreApplicationTests {
 		return (header + obj1 + obj2 + obj3 + obj4 + xref).getBytes(StandardCharsets.ISO_8859_1);
 	}
 
-	static byte[] sampleSignedPdf() throws Exception {
+	static byte[] sampleSignatureMarkerPdf() throws Exception {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		try (PdfDocument document = new PdfDocument(new PdfWriter(out))) {
 			var page = document.addNewPage();

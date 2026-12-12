@@ -25,9 +25,9 @@ const menuContainer = useTemplateRef<HTMLElement>("menuContainer");
 
 function menuItems(): HTMLButtonElement[] {
   if (!menuContainer.value) return [];
-  return [...menuContainer.value.querySelectorAll<HTMLButtonElement>("button[data-recent-item]")].filter(
-    (item) => !item.disabled,
-  );
+  return [
+    ...menuContainer.value.querySelectorAll<HTMLButtonElement>("button[data-recent-item]"),
+  ].filter((item) => !item.disabled);
 }
 
 function focusInitialItem(event: Event): void {
@@ -105,11 +105,7 @@ function handleMenuKeydown(event: KeyboardEvent): void {
       </Button>
     </PopoverTrigger>
 
-    <PopoverContent
-      align="end"
-      class="w-80 p-1.5 sm:w-96"
-      @open-auto-focus="focusInitialItem"
-    >
+    <PopoverContent align="end" class="w-80 p-1.5 sm:w-96" @open-auto-focus="focusInitialItem">
       <div
         ref="menuContainer"
         role="menu"
@@ -117,7 +113,9 @@ function handleMenuKeydown(event: KeyboardEvent): void {
         class="grid grid-cols-1 gap-1 outline-none"
         @keydown="handleMenuKeydown"
       >
-        <div class="flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-muted-foreground">
+        <div
+          class="flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-muted-foreground"
+        >
           <span class="font-medium text-foreground">最近解析的 PDF</span>
           <span aria-hidden="true">↑↓ 选择 · 1-{{ recentPdfs.length }} 直达</span>
         </div>
@@ -149,7 +147,9 @@ function handleMenuKeydown(event: KeyboardEvent): void {
                     class="min-w-0 flex-1 font-medium text-foreground"
                   />
                 </div>
-                <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                <div
+                  class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground"
+                >
                   <span class="tabular-nums">{{ pdf.pageCount }} 页 · {{ pdf.format }}</span>
                   <span
                     v-for="tag in formatRecentSignatureTags(pdf)"
