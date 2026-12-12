@@ -51,11 +51,16 @@ public class PdfController {
     private static final int MAX_TEXT_EDIT_JSON_BYTES = 512 * 1024;
 
     private final PdfWorkbenchService service;
+    private final PdfDocumentOperations documents;
+    private final PdfSigningOperations signatures;
     private final ObjectMapper json;
     private final Semaphore transferSlots;
     private final int transferLimit;
 
-    public PdfController(PdfWorkbenchService service, ObjectMapper json, WorkbenchProperties properties) {
+    public PdfController(PdfWorkbenchService service, PdfDocumentOperations documents,
+            PdfSigningOperations signatures, ObjectMapper json, WorkbenchProperties properties) {
+        this.documents = documents;
+        this.signatures = signatures;
         this.service = service;
         this.json = json;
         int limit = properties.limits().maxConcurrentRequests();
@@ -238,7 +243,7 @@ public class PdfController {
             throw ApiProblem.badRequest("XFA binding changes payload is required.");
         }
         withResolvedInput(file, cacheKey, filename, input -> {
-            service.editXfaTemplate(input, payload.changes(), ApiRequest.traceId(request),
+            documents.editXfaTemplate(input, payload.changes(), ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
             return null;
         });
@@ -256,7 +261,7 @@ public class PdfController {
             throw ApiProblem.badRequest("Field changes payload is required.");
         }
         withResolvedInput(file, cacheKey, filename, input -> {
-            service.edit(input, payload.changes(), ApiRequest.traceId(request),
+            documents.edit(input, payload.changes(), ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
             return null;
         });
@@ -272,7 +277,7 @@ public class PdfController {
         PdfDocumentTransformService.TransformOptions options = readJsonPart(
                 request, "options", PdfDocumentTransformService.TransformOptions.class, true);
         withResolvedInput(file, cacheKey, filename, input -> {
-            service.transform(input, options, ApiRequest.traceId(request),
+            documents.transform(input, options, ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
             return null;
         });
@@ -288,7 +293,7 @@ public class PdfController {
         PdfPageSurgeryService.PageOperateRequest payload = readJsonPart(
                 request, "request", PdfPageSurgeryService.PageOperateRequest.class, true);
         withResolvedInput(file, cacheKey, filename, input -> {
-            service.operatePages(input, payload, ApiRequest.traceId(request),
+            documents.operatePages(input, payload, ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
             return null;
         });
@@ -314,7 +319,7 @@ public class PdfController {
                 openedStreams.add(in);
                 inputs.add(PdfInput.uploaded(mf.getOriginalFilename(), in));
             }
-            service.mergePages(inputs, ApiRequest.traceId(request), result -> writePdfResponse(result, response));
+            documents.mergePages(inputs, ApiRequest.traceId(request), result -> writePdfResponse(result, response));
         } finally {
             for (InputStream in : openedStreams) {
                 try {
@@ -340,7 +345,7 @@ public class PdfController {
             throw ApiProblem.badRequest("Text edit payload is required.");
         }
         withResolvedInput(file, cacheKey, filename, input -> {
-            service.textEdit(input, payload.edits(), ApiRequest.traceId(request),
+            documents.textEdit(input, payload.edits(), ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
             return null;
         });
@@ -355,7 +360,7 @@ public class PdfController {
         SigningService.PlacementInput placement = readJsonPart(request, "placement",
                 SigningService.PlacementInput.class, false);
         withResolvedInput(file, cacheKey, filename, input -> {
-            service.sign(input, placement, ApiRequest.traceId(request),
+            signatures.sign(input, placement, ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
             return null;
         });
@@ -372,7 +377,7 @@ public class PdfController {
                 MockStampService.StampOptions.class, false);
         byte[] sealImage = readOptionalBinaryPart(request, "sealImage", MAX_SEAL_IMAGE_BYTES);
         withResolvedInput(file, cacheKey, filename, input -> {
-            service.mockStamp(input, options, sealImage, ApiRequest.traceId(request),
+            signatures.mockStamp(input, options, sealImage, ApiRequest.traceId(request),
                     result -> writePdfResponse(result, response));
             return null;
         });
@@ -387,7 +392,7 @@ public class PdfController {
             HttpServletRequest request,
             HttpServletResponse response) throws IOException {
         return withResolvedInput(file, cacheKey, filename, input -> {
-            var result = service.verify(input, ApiRequest.traceId(request));
+            var result = signatures.verify(input, ApiRequest.traceId(request));
             response.setHeader("X-Pdf-Cache-Hit", Boolean.toString(input.stream() == null));
             return result;
         });
