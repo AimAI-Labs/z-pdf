@@ -6,7 +6,7 @@ ZPDF is a stateless workbench for inspecting, editing, and signing PDFs and buil
 
 ## Run ZPDF
 
-With Java 25 installed, run `java -jar zpdf-core.jar` and open `http://127.0.0.1:8080/`. On Windows x64, extract the portable ZIP and launch `z-pdf.exe`. The portable package bundles its own Java runtime. The workbench UI is in Simplified Chinese. Both artifacts are produced by the [release workflow](.github/workflows/build.yml).
+With Java 25 installed, run `java -jar zpdf-core.jar` and open `http://127.0.0.1:8080/`. On Windows x64, extract the portable ZIP and launch `z-pdf.exe`. The portable package bundles its own Java runtime. The workbench UI is in Simplified Chinese. Both artifacts are produced by the [release workflow](.github/workflows/release.yml).
 
 ## What you can do
 
@@ -94,4 +94,12 @@ mise exec -- sh deploy/verify-jar.sh backend/target/zpdf-core.jar backend/target
 
 - **Single JAR.** Run `backend/target/zpdf-core.jar` with Java 25. A [server environment example](deploy/app.env.example) and [systemd unit](deploy/zpdf-core.service) are included.
 - **Windows x64.** Run `mise exec -- powershell -NoProfile -File deploy/package-win.ps1` to create a portable ZIP in `dist/win/`. The default package opens the local UI in the default browser on startup. See the [packaging script](deploy/package-win.ps1) for options.
-- **Docker.** The [Dockerfile](Dockerfile) packages the same JAR. The supplied [Compose file](docker-compose.yml) expects an existing `1panel-network` and binds to host loopback on port 8080 by default. Its settings are documented in the [Compose environment example](.env.example).
+
+### Docker deployment
+
+Copy [.env.example](.env.example) to `.env`. Both options use the existing `1panel-network` and bind to host loopback on port 8080 by default.
+
+- **Build locally with mirrors.** Run `docker compose up -d --build`. The default [Compose file](docker-compose.yml) builds the [Dockerfile](Dockerfile) using the configured Debian, npm, and Maven mirrors. The environment example also shows how to configure a base image registry, a PDF.js download mirror, and build proxies.
+- **Deploy from GHCR.** Set `COMPOSE_FILE=docker-compose.ghcr.yml` in `.env`. Set `ZPDF_VERSION` to a published tag such as `v1.2.3`, then run `docker compose up -d --pull always`. The default image repository is `ghcr.io/aimai-labs/z-pdf`. For a private package, sign in with `docker login ghcr.io` before pulling.
+
+Pushing a Git tag triggers the [release workflow](.github/workflows/release.yml). It publishes the JAR and Windows portable ZIP to GitHub Releases and packages the same verified JAR into a GHCR image with [Dockerfile.ghcr](Dockerfile.ghcr).

@@ -6,7 +6,7 @@ ZPDF 是一个无状态 PDF 工作台，支持检查、编辑和签署 PDF，以
 
 ## 启动 ZPDF
 
-安装 Java 25 后，运行 `java -jar zpdf-core.jar`，再打开 `http://127.0.0.1:8080/`。Windows x64 用户可解压便携 ZIP 并启动 `z-pdf.exe`，便携包自带 Java 运行时。工作台界面使用简体中文。两种产物均由[发布工作流](.github/workflows/build.yml)生成。
+安装 Java 25 后，运行 `java -jar zpdf-core.jar`，再打开 `http://127.0.0.1:8080/`。Windows x64 用户可解压便携 ZIP 并启动 `z-pdf.exe`，便携包自带 Java 运行时。工作台界面使用简体中文。两种产物均由[发布工作流](.github/workflows/release.yml)生成。
 
 ## 核心功能
 
@@ -94,4 +94,12 @@ mise exec -- sh deploy/verify-jar.sh backend/target/zpdf-core.jar backend/target
 
 - **单 JAR**。使用 Java 25 运行 `backend/target/zpdf-core.jar`。仓库提供[服务端环境变量样例](deploy/app.env.example)与 [systemd 单元](deploy/zpdf-core.service)。
 - **Windows x64**。运行 `mise exec -- powershell -NoProfile -File deploy/package-win.ps1` 可在 `dist/win/` 生成便携 ZIP。默认打包产物启动时会在默认浏览器打开本地界面。参数见[打包脚本](deploy/package-win.ps1)。
-- **Docker**。[Dockerfile](Dockerfile) 打包同一个 JAR。仓库提供的 [Compose 文件](docker-compose.yml)要求 `1panel-network` 已存在，默认绑定宿主机回环地址的 8080 端口。可用配置见 [Compose 环境变量样例](.env.example)。
+
+### Docker 部署
+
+将 [.env.example](.env.example) 复制为 `.env`。两种方式均需要已有的 `1panel-network`，默认绑定宿主机回环地址的 8080 端口。
+
+- **使用国内镜像自建**。运行 `docker compose up -d --build`。[默认 Compose 文件](docker-compose.yml) 使用 [Dockerfile](Dockerfile) 构建，默认走 Debian、npm 和 Maven 的国内镜像。也可在 `.env` 中配置基础镜像仓库、PDF.js 下载镜像和构建代理。
+- **从 GHCR 部署**。在 `.env` 设置 `COMPOSE_FILE=docker-compose.ghcr.yml`，将 `ZPDF_VERSION` 设为已发布的 tag（例如 `v1.2.3`），再运行 `docker compose up -d --pull always`。默认镜像仓库为 `ghcr.io/aimai-labs/z-pdf`。若镜像包为私有，先执行 `docker login ghcr.io`。
+
+推送 Git tag 后，[发布工作流](.github/workflows/release.yml)会将 JAR 和 Windows 便携 ZIP 发布到 GitHub Releases，并用 [Dockerfile.ghcr](Dockerfile.ghcr) 将同一个已验证的 JAR 打包发布到 GHCR。

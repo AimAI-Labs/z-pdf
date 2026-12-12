@@ -1,12 +1,13 @@
-FROM node:24-bookworm-slim AS frontend-builder
+ARG DOCKER_HUB_PREFIX=
+FROM ${DOCKER_HUB_PREFIX}node:24-bookworm-slim AS frontend-builder
 
 ARG PNPM_VERSION=12.26.0
 ARG APT_MIRROR=mirrors.aliyun.com
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ENV NODE_USE_ENV_PROXY=1 \
     NODE_OPTIONS="--max-old-space-size=1024" \
-    npm_config_registry="${NPM_REGISTRY}" \
-    COREPACK_NPM_REGISTRY="${NPM_REGISTRY}" \
+    npm_config_registry="${NPM_REGISTRY:-https://registry.npmjs.org}" \
+    COREPACK_NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmjs.org}" \
     CI=true
 
 WORKDIR /workspace
@@ -30,13 +31,14 @@ RUN --mount=type=cache,id=zpdf-pnpm,target=/root/.local/share/pnpm/store \
 COPY frontend/vendor/pdfjs.release.json ./frontend/vendor/pdfjs.release.json
 COPY frontend/scripts/fetch-pdfjs.mjs ./frontend/scripts/fetch-pdfjs.mjs
 
+ARG PDFJS_DOWNLOAD_URL
 RUN pnpm prepare:pdfjs
 
 COPY frontend/ ./frontend/
 
 RUN pnpm build:frontend
 
-FROM maven:3.9-eclipse-temurin-25 AS backend-builder
+FROM ${DOCKER_HUB_PREFIX}maven:3.9-eclipse-temurin-25 AS backend-builder
 
 ARG ZPDF_BUILD_REVISION=unrecorded
 ARG MAVEN_MIRROR_URL=https://maven.aliyun.com/repository/public
@@ -109,7 +111,7 @@ RUN --mount=type=cache,id=zpdf-m2,target=/root/.m2/repository \
     sh deploy/verify-jar.sh backend/target/zpdf-core.jar; \
     rm -f /tmp/maven-settings.xml
 
-FROM eclipse-temurin:25-jre-noble AS runtime
+FROM ${DOCKER_HUB_PREFIX}eclipse-temurin:25-jre-noble AS runtime
 
 WORKDIR /app
 

@@ -25,7 +25,9 @@ backend/src/main/resources/application-local.*
 .env
 .env.*
 Dockerfile
+Dockerfile.ghcr
 docker-compose.yml
+docker-compose.ghcr.yml
 compose.yaml
 deploy/app.env
 mise.local.toml

@@ -3,9 +3,9 @@ name: Build workbench
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -46,12 +46,12 @@ jobs:
       - name: Build the single JAR
         working-directory: backend
         shell: bash
-        run: mise exec -- mvnd "-Dmvnd.threads=1" -Pdist -DskipTests "-Dzpdf.build.revision=$GITHUB_SHA" clean verify
+        run: mise exec -- mvnd "-Dmvnd.threads=1" -Pdist -DskipTests "-Dzpdf.build.revision=$(git rev-parse HEAD)" clean verify
       - name: Check JAR layout and write release manifest
         if: runner.os == 'Linux'
+        working-directory: backend/target
         shell: bash
-        run: |
-          mise exec -- deploy/verify-jar.sh backend/target/zpdf-core.jar backend/target/zpdf-core.release.txt > backend/target/zpdf-core.jar.sha256
+        run: mise exec -- ../../deploy/verify-jar.sh zpdf-core.jar zpdf-core.release.txt > zpdf-core.jar.sha256
       - uses: actions/upload-artifact@v7
         if: runner.os == 'Linux'
         with:
@@ -62,6 +62,7 @@ jobs:
             backend/target/zpdf-core.release.txt
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
       - name: Package Windows portable executable ZIP
         if: runner.os == 'Windows'
         shell: pwsh
@@ -74,8 +75,7 @@ jobs:
             "-SkipBackend",
             "-OutputDir", "dist/win"
           )
-          $refName = "${{ github.ref_name }}"
-          if ("${{ github.ref_type }}" -eq "tag" -and $refName -match '^v(\d+\.\d+\.\d+.*)$') {
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+.*)$') {
             $argsList += @("-AppVersion", $Matches[1])
           }
           mise exec -- pwsh @argsList
@@ -88,81 +88,4 @@ jobs:
             dist/win/*.zip.sha256
           if-no-files-found: error
           compression-level: 0
-
-  docker:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@v3
-      - name: Log in to GitHub Container Registry
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Extract Docker metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
-      - name: Build and push GHCR image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            ZPDF_BUILD_REVISION=${{ github.sha }}
-            APT_MIRROR=
-            NPM_REGISTRY=https://registry.npmjs.org
-            MAVEN_MIRROR_URL=
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, docker]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: zpdf-core-${{ github.sha }}
-          path: release-assets/core
-      - uses: actions/download-artifact@v7
-        with:
-          name: z-pdf-win-x64-${{ github.sha }}
-          path: release-assets/win
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          shopt -s nullglob
-          assets=(
-            release-assets/core/*
-            release-assets/win/*
-          )
-          if [ "${#assets[@]}" -eq 0 ]; then
-            echo "No release assets found" >&2
-            exit 1
-          fi
-          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
-          else
-            gh release create "${GITHUB_REF_NAME}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --title "${GITHUB_REF_NAME}" --generate-notes
-          fi
+          overwrite: true

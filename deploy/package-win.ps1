@@ -346,7 +346,7 @@ try {
             )
 
             $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            Set-Content -LiteralPath $shaPath -Value "$hash  $zipName" -Encoding Ascii
+            Set-Content -LiteralPath $shaPath -Value "$hash  $zipName`n" -Encoding Ascii -NoNewline
 
             $zipSizeMb = [math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 2)
             Write-Host "    Portable ZIP: $zipPath ($zipSizeMb MB)" -ForegroundColor Green
