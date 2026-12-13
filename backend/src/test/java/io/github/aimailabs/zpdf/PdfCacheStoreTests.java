@@ -1,6 +1,7 @@
 package io.github.aimailabs.zpdf;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -28,8 +29,11 @@ import com.itextpdf.forms.fields.TextFormFieldBuilder;
 import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfWriter;
+import io.github.aimailabs.zpdf.config.PdfCacheProperties;
+import io.github.aimailabs.zpdf.config.WorkbenchProperties;
 import io.github.aimailabs.zpdf.pdf.PdfCacheStore;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -115,6 +119,37 @@ class PdfCacheStoreTests {
 			form.addField(field);
 		}
 		return out.toByteArray();
+	}
+
+	@Test
+	void rejectsUnlimitedCapacityWhenCachingIsEnabled() {
+		var config = new PdfCacheProperties(true, tempRoot.toString(), null, "-", 0);
+		var workbench = new WorkbenchProperties(new WorkbenchProperties.Temp(null, 0), null, null);
+		var meters = new SimpleMeterRegistry();
+		try {
+			assertThatThrownBy(() -> new PdfCacheStore(config, workbench, meters, json))
+					.isInstanceOf(IllegalStateException.class).hasMessageContaining("maxTotalBytes");
+		} finally {
+			meters.close();
+		}
+	}
+
+	@Test
+	void onlyRemovesStaleCacheParts() throws Exception {
+		String prefix = "." + "a".repeat(64) + "-";
+		String suffix = java.util.UUID.randomUUID() + ".part";
+		Path pdf = cacheStore.root().resolve(prefix + suffix);
+		Path meta = cacheStore.root().resolve(prefix + "meta-" + suffix);
+		Path other = cacheStore.root().resolve("incoming.part");
+		Path fresh = Files.createFile(cacheStore.root().resolve(prefix + java.util.UUID.randomUUID() + ".part"));
+		for (Path part : List.of(pdf, meta, other)) {
+			Files.setLastModifiedTime(Files.createFile(part), FileTime.from(Instant.now().minus(1, ChronoUnit.HOURS)));
+		}
+		cacheStore.evictExpired();
+		assertThat(pdf).doesNotExist();
+		assertThat(meta).doesNotExist();
+		assertThat(other).exists();
+		assertThat(fresh).exists();
 	}
 
 	@Test
