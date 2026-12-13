@@ -39,6 +39,7 @@ export interface PdfSnapshot {
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_IN_MEMORY_SNAPSHOTS = 5;
+const MAX_RECENT_BYTES = 50 * 1024 * 1024;
 const recentPdfs = shallowRef<readonly RecentPdf[]>([]);
 const recentSnapshots = new Map<string, PdfSnapshot>();
 // Shared with the list so older responses cannot undo a refresh or local change.
@@ -65,13 +66,22 @@ function rememberParsedPdf(snapshot: PdfSnapshot, result: InspectResult): void {
   const sha256 = result.sha256;
   recentSnapshots.delete(sha256);
   recentSnapshots.set(sha256, snapshot);
-  while (recentSnapshots.size > MAX_IN_MEMORY_SNAPSHOTS) {
-    const oldestKey = recentSnapshots.keys().next().value;
-    if (oldestKey === undefined) break;
-    recentSnapshots.delete(oldestKey);
+  let retainedBytes = 0;
+  for (const item of recentSnapshots.values()) retainedBytes += item.bytes.buffer.byteLength;
+  const evictedLocal = new Set<string>();
+  for (const [key, oldest] of recentSnapshots) {
+    if (recentSnapshots.size <= MAX_IN_MEMORY_SNAPSHOTS && retainedBytes <= MAX_RECENT_BYTES) break;
+    retainedBytes -= oldest.bytes.buffer.byteLength;
+    recentSnapshots.delete(key);
+    if (!oldest.cacheKey) evictedLocal.add(key);
   }
   const entry = toRecentEntry(snapshot, result);
-  recentPdfs.value = [entry, ...recentPdfs.value.filter((recent) => recent.sha256 !== sha256)];
+  recentPdfs.value = [
+    entry,
+    ...recentPdfs.value.filter(
+      (recent) => recent.sha256 !== sha256 && !evictedLocal.has(recent.sha256),
+    ),
+  ];
 }
 
 function forgetRecentPdf(sha256: string): void {
