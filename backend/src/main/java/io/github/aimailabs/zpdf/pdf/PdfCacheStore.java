@@ -78,8 +78,8 @@ public class PdfCacheStore {
             throw new IllegalStateException("PDF cache TTL must not be negative");
         }
         this.maxTotalBytes = cacheProperties.maxTotalBytes();
-        if (this.maxTotalBytes < 0) {
-            throw new IllegalStateException("PDF cache maxTotalBytes must not be negative");
+        if (this.maxTotalBytes < 0 || (enabled && this.maxTotalBytes == 0)) {
+            throw new IllegalStateException("PDF cache maxTotalBytes must be positive when enabled and never negative");
         }
         this.minFreeBytes = workbenchProperties.temp().minFreeBytes();
         if (this.minFreeBytes < 0) {
@@ -138,7 +138,7 @@ public class PdfCacheStore {
         if (!enabled || ttl.isZero() || captured == null || !isValidKey(captured.sha256())) {
             return false;
         }
-        if (maxTotalBytes > 0 && captured.size() > maxTotalBytes) {
+        if (captured.size() > maxTotalBytes) {
             log.warn("pdf_cache action=PUT result=SKIPPED reason=EXCEEDS_MAX_TOTAL_BYTES bytes={} maxTotalBytes={}",
                     captured.size(), maxTotalBytes);
             return false;
@@ -188,7 +188,7 @@ public class PdfCacheStore {
     }
 
     private boolean reserve(long size, Path part) throws IOException {
-        long available = maxTotalBytes > 0 ? maxTotalBytes - reservedBytes : Long.MAX_VALUE;
+        long available = maxTotalBytes - reservedBytes;
         if (size > available) return false;
         long budget = available - size;
         if (cachedBytes.get() > budget || !hasFreeSpace(size)) {
@@ -485,7 +485,7 @@ public class PdfCacheStore {
         if (!enabled || root == null) {
             return new CleanupResult(0, 0, 0L);
         }
-        return cleanup(maxTotalBytes > 0 ? maxTotalBytes - reservedBytes : Long.MAX_VALUE);
+        return cleanup(maxTotalBytes - reservedBytes);
     }
 
     private CleanupResult cleanup(long budget) throws IOException {
