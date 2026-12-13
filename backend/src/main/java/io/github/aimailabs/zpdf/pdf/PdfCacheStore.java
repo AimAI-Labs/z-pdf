@@ -43,6 +43,8 @@ public class PdfCacheStore {
     private static final Duration STALE_PART_AGE = Duration.ofMinutes(10);
     private static final String META_SUFFIX = ".meta.json";
     private static final Pattern SHA256_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
+    private static final Pattern CACHE_PART = Pattern.compile(
+            "\\.[0-9a-f]{64}-(?:meta-)?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\\.part");
     private static final int KEY_LOCKS = 64;
 
     private final boolean enabled;
@@ -499,7 +501,7 @@ public class PdfCacheStore {
                     continue;
                 }
                 String name = entry.getFileName().toString();
-                if (name.endsWith(".part")) {
+                if (CACHE_PART.matcher(name).matches()) {
                     if (pending.contains(entry)) continue;
                     FileTime modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS);
                     if (!modified.toInstant().plus(STALE_PART_AGE).isAfter(now)) {
