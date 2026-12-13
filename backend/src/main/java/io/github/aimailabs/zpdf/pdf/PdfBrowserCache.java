@@ -47,7 +47,11 @@ public class PdfBrowserCache {
     }
 
     public boolean put(PdfTempWorkspace.Captured captured) {
-        if (!store.put(captured)) return false;
+        return put(captured, true);
+    }
+
+    public boolean put(PdfTempWorkspace.Captured captured, boolean recordRecent) {
+        if (!store.put(captured, recordRecent)) return false;
         if (browser == null) {
             browser = UUID.randomUUID().toString();
             var cookie = new Cookie(COOKIE_NAME, browser);

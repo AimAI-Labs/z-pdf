@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
@@ -135,6 +136,10 @@ public class PdfCacheStore {
     }
 
     public boolean put(PdfTempWorkspace.Captured captured) {
+        return put(captured, true);
+    }
+
+    boolean put(PdfTempWorkspace.Captured captured, boolean recordRecent) {
         if (!enabled || ttl.isZero() || captured == null || !isValidKey(captured.sha256())) {
             return false;
         }
@@ -163,7 +168,17 @@ public class PdfCacheStore {
                     Files.copy(captured.path(), part);
                     if (Files.size(part) != size) return false;
                     synchronized (this) {
-                        moveReplacing(part, target);
+                        // JSON null suppresses the legacy bare-file listing until an explicit
+                        // inspection replaces it. Never overwrite a pre-existing recent entry.
+                        if (!recordRecent) {
+                            Files.writeString(metaPath(key), "null", StandardOpenOption.CREATE_NEW);
+                        }
+                        try {
+                            moveReplacing(part, target);
+                        } catch (IOException | RuntimeException e) {
+                            if (!recordRecent) deleteMetaQuietly(key);
+                            throw e;
+                        }
                         releaseReservation(part, size);
                         cachedBytes.addAndGet(size);
                         cachedEntries.incrementAndGet();
@@ -291,7 +306,7 @@ public class PdfCacheStore {
                                         meta.signatureLocateMethods())
                                 : meta;
                         candidates.add(new RecentCandidate(resolved, sortTime));
-                    } else {
+                    } else if (Files.notExists(metaPath(key), LinkOption.NOFOLLOW_LINKS)) {
                         candidates.add(new RecentCandidate(
                                 new CachedMetadata(key, fallbackName(key), size, 0, null, lastModified, false, List.of()),
                                 lastModified));

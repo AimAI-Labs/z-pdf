@@ -108,7 +108,7 @@ public class PdfWorkbenchService {
                             .orElseGet(() -> PdfCacheStore.fallbackName(captured.sha256()))
                     : input.filename();
             String name = PdfWorkbenchFiles.displayName(resolvedFilename);
-            boolean cached = lease.cacheIfUploaded();
+            boolean cached = lease.fromCache() || cacheStore.put(captured, recordRecent);
             if (cached && recordRecent) {
                 cacheStore.saveMetadata(new PdfCacheStore.CachedMetadata(
                         captured.sha256(),

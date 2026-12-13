@@ -118,6 +118,25 @@ class PdfCacheStoreTests {
 	}
 
 	@Test
+	void previewStaysOutOfRecentUntilExplicitlyOpened() throws Exception {
+		var file = new MockMultipartFile("file", "history.pdf", MediaType.APPLICATION_PDF_VALUE,
+				sampleAcroFormWithTitle("History"));
+		var response = mockMvc.perform(multipart("/api/v1/pdf/inspect").file(file).param("recordRecent", "false"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.cached").value(true)).andReturn().getResponse();
+		String key = json.readTree(response.getContentAsString()).get("sha256").asString();
+		mockMvc.perform(get("/api/v1/pdf/recent")).andExpect(jsonPath("$.items", hasSize(0)));
+		mockMvc.perform(multipart("/api/v1/pdf/layers").param("cacheKey", key)).andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/pdf/recent")).andExpect(jsonPath("$.items", hasSize(0)));
+		mockMvc.perform(multipart("/api/v1/pdf/inspect").file(file)).andExpect(status().isOk());
+		mockMvc.perform(multipart("/api/v1/pdf/inspect").file(file).param("recordRecent", "false"))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/pdf/recent"))
+				.andExpect(jsonPath("$.items", hasSize(1)))
+				.andExpect(jsonPath("$.items[0].name").value("history.pdf"));
+	}
+
+	@Test
 	void remoteAndProxiedRequestsStayScopedToBrowserSessionAndShowAllSessionEntries() throws Exception {
 		RequestPostProcessor remote = remoteClient("203.0.113.10");
 		RequestPostProcessor proxied = proxiedLocalClient();
