@@ -41,6 +41,8 @@ const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_IN_MEMORY_SNAPSHOTS = 5;
 const recentPdfs = shallowRef<readonly RecentPdf[]>([]);
 const recentSnapshots = new Map<string, PdfSnapshot>();
+// Shared with the list so older responses cannot undo a refresh or local change.
+let recentVersion = 0;
 
 function toRecentEntry(snapshot: PdfSnapshot, result: InspectResult): RecentPdf {
   const signatureLocateMethods = [
@@ -59,6 +61,7 @@ function toRecentEntry(snapshot: PdfSnapshot, result: InspectResult): RecentPdf 
 }
 
 function rememberParsedPdf(snapshot: PdfSnapshot, result: InspectResult): void {
+  recentVersion += 1;
   const sha256 = result.sha256;
   recentSnapshots.delete(sha256);
   recentSnapshots.set(sha256, snapshot);
@@ -72,6 +75,7 @@ function rememberParsedPdf(snapshot: PdfSnapshot, result: InspectResult): void {
 }
 
 function forgetRecentPdf(sha256: string): void {
+  recentVersion += 1;
   recentSnapshots.delete(sha256);
   recentPdfs.value = recentPdfs.value.filter((recent) => recent.sha256 !== sha256);
 }
@@ -175,9 +179,10 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
   }
 
   async function loadRecentPdfs(): Promise<void> {
+    const version = ++recentVersion;
     try {
       const serverItems = await fetchRecentPdfs(undefined, options.lifetimeSignal);
-      if (options.lifetimeSignal.aborted) return;
+      if (options.lifetimeSignal.aborted || version !== recentVersion) return;
       const seen = new Set(serverItems.map((item) => item.sha256));
       const localOnly = recentPdfs.value.filter(
         (item) => !seen.has(item.sha256) && recentSnapshots.has(item.sha256),
@@ -189,7 +194,14 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
   }
 
   async function performOpenRecentPdf(sha256: string): Promise<void> {
-    if (busy.value || inspecting.value) return;
+    if (
+      busy.value ||
+      inspecting.value ||
+      clearingCache.value ||
+      deletingCacheKeys.value.has(sha256)
+    ) {
+      return;
+    }
     const cached = recentSnapshots.get(sha256);
     if (cached?.inspected) {
       rememberParsedPdf(cached, cached.inspected);
@@ -306,7 +318,13 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
   }
 
   async function clearRecentPdfs(): Promise<void> {
-    if (busy.value || inspecting.value || clearingCache.value || recentPdfs.value.length === 0) {
+    if (
+      busy.value ||
+      inspecting.value ||
+      clearingCache.value ||
+      deletingCacheKeys.value.size > 0 ||
+      recentPdfs.value.length === 0
+    ) {
       return;
     }
     clearingCache.value = true;
@@ -316,6 +334,7 @@ export function useWorkbenchSnapshot(options: UseWorkbenchSnapshotOptions) {
           ? await clearCachedPdfs(options.lifetimeSignal)
           : { deleted: recentPdfs.value.length, skipped: 0 };
       if (options.lifetimeSignal.aborted) return;
+      recentVersion += 1;
       recentSnapshots.clear();
       clearSnapshotCacheKey();
       if (result.skipped > 0) {
