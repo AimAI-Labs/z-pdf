@@ -582,7 +582,6 @@ public class PdfInspection {
         } catch (IOException | RuntimeException e) {
             log.warn("pdf_parse result=FAILED reason=INVALID type={} durationMs={}", e.getClass().getSimpleName(),
                     elapsedMs(System.nanoTime() - started));
-            log.debug("PDF parse failure detail", e);
             throw invalid();
         } finally {
             slots.release();
@@ -651,7 +650,6 @@ public class PdfInspection {
             }
             log.warn("pdf_write result=FAILED reason=INVALID type={} durationMs={}", e.getClass().getSimpleName(),
                     elapsedMs(System.nanoTime() - started));
-            log.debug("PDF write failure detail", e);
             throw invalid();
         } finally {
             slots.release();

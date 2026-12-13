@@ -176,7 +176,7 @@ public class PdfFields {
             }
             return PdfFontFactory.createFont(fontPath, PdfEncodings.IDENTITY_H, PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED);
         } catch (IOException | RuntimeException e) {
-            log.error("pdf_font result=FAILED reason=UNAVAILABLE type={}", e.getClass().getSimpleName(), e);
+            log.error("pdf_font result=FAILED reason=UNAVAILABLE type={}", e.getClass().getSimpleName());
             throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "PDF_FONT_UNAVAILABLE",
                     "The configured PDF appearance font is unavailable.");
         }

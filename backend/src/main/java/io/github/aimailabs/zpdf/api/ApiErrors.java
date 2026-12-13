@@ -44,7 +44,6 @@ public class ApiErrors {
     ProblemDetail ioFailure(Exception error, HttpServletRequest request) {
         log.warn("api_result result=FAILED status=503 code=DEPENDENCY_UNAVAILABLE endpoint={} type={}",
                 endpoint(request), error.getClass().getSimpleName());
-        log.debug("API I/O failure detail", error);
         return trace(ApiProblem.unavailable().detail(), request);
     }
 
@@ -69,7 +68,7 @@ public class ApiErrors {
         }
 
         log.error("api_result result=FAILED status=500 code=INTERNAL_ERROR endpoint={} type={}",
-                endpoint(request), error.getClass().getSimpleName(), error);
+                endpoint(request), error.getClass().getSimpleName());
         return known(new ApiProblem(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
                 "The request could not be completed."), request);
     }

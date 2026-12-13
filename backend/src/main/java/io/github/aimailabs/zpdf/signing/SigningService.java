@@ -89,7 +89,6 @@ public class SigningService {
         } catch (IOException | RuntimeException e) {
             log.warn("Signing dispatch failed traceId={} provider={} providerRef={} type={}", traceId, gateway.key(),
                     requestId, e.getClass().getSimpleName());
-            log.debug("Signing dispatch failure detail", e);
             throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGN_PROVIDER_UNAVAILABLE",
                     "The signing platform is temporarily unavailable.");
         }
@@ -165,7 +164,6 @@ public class SigningService {
                 } catch (IOException | RuntimeException e) {
                     log.warn("Signing verification error traceId={} provider={} providerRef={} type={}", traceId,
                             gateway.key(), requestId, e.getClass().getSimpleName());
-                    log.debug("Signing verification failure detail", e);
                     throw new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "SIGN_VERIFIER_UNAVAILABLE",
                             "The designated signature verifier is temporarily unavailable.");
                 }
@@ -222,7 +220,6 @@ public class SigningService {
                     VerificationMode.EXTERNAL, details, checkedAt);
         } catch (IOException | RuntimeException e) {
             log.warn("Standalone verification error traceId={} type={}", traceId, e.getClass().getSimpleName());
-            log.debug("Standalone verification failure detail", e);
             return new VerifyResult(source.sha256(), metadata.pageCount(), true,
                     VerificationState.VERIFIER_UNAVAILABLE, VerificationMode.EXTERNAL, details, checkedAt);
         }
