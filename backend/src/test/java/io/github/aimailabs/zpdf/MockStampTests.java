@@ -28,6 +28,8 @@ import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfReader;
 import com.itextpdf.kernel.pdf.PdfStream;
 import com.itextpdf.kernel.pdf.PdfWriter;
+import com.itextpdf.kernel.pdf.StampingProperties;
+import com.itextpdf.kernel.pdf.annot.PdfTextAnnotation;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
 import org.junit.jupiter.api.Test;
@@ -63,6 +65,40 @@ class MockStampTests {
 
 	@Autowired
 	private PdfTempWorkspace workspace;
+
+	@Test
+	void detectsReplacedPageStreamAndMovedAnnotationWithoutCountChanges() throws Exception {
+		var original = new ByteArrayOutputStream();
+		try (var doc = new PdfDocument(new PdfWriter(original))) {
+			var page = doc.addNewPage();
+			new PdfCanvas(page).rectangle(10, 10, 20, 20).stroke();
+			page.addAnnotation(new PdfTextAnnotation(new Rectangle(10, 10, 20, 20)));
+		}
+		byte[] bytes = original.toByteArray();
+		for (int revision = 1; revision <= 2; revision++) {
+			var output = new ByteArrayOutputStream();
+			try (var doc = new PdfDocument(new PdfReader(new ByteArrayInputStream(bytes)),
+					new PdfWriter(output), new StampingProperties().useAppendMode())) {
+				var page = doc.getFirstPage();
+				if (revision == 1) {
+					var stream = page.getContentStream(0);
+					stream.setData("30 30 20 20 re S".getBytes(StandardCharsets.US_ASCII));
+					stream.setModified();
+				} else {
+					var note = page.getAnnotations().getFirst();
+					note.setRectangle(new PdfArray(new Rectangle(100, 100, 20, 20)));
+					note.getPdfObject().setModified();
+				}
+			}
+			bytes = output.toByteArray();
+		}
+		var file = new MockMultipartFile("file", "updates.pdf", MediaType.APPLICATION_PDF_VALUE, bytes);
+		mockMvc.perform(multipart("/api/v1/pdf/layers").file(file))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.revisionCount").value(3))
+				.andExpect(jsonPath("$.revisions[1].kind").value("CONTENT_UPDATE"))
+				.andExpect(jsonPath("$.revisions[2].kind").value("CONTENT_UPDATE"));
+	}
 
 	@Test
 	void mockStampWithKeywordAllPagesAndCmsSignatureVerifiesLocally() throws Exception {

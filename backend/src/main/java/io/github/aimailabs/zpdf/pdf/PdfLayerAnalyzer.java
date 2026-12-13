@@ -1,10 +1,13 @@
 package io.github.aimailabs.zpdf.pdf;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,7 +33,6 @@ import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfIndirectReference;
 import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfObject;
-import com.itextpdf.kernel.pdf.PdfPage;
 import com.itextpdf.kernel.pdf.PdfReader;
 import com.itextpdf.kernel.pdf.PdfStream;
 import com.itextpdf.signatures.PdfPKCS7;
@@ -103,8 +105,7 @@ public class PdfLayerAnalyzer {
             boolean dssAdded = curr.hasDss() && (prev == null || !prev.hasDss());
             boolean formChanged = prev != null && !Objects.equals(prev.formValues(), curr.formValues());
             boolean contentOrAnnotChanged = prev != null && (prev.pageCount() != curr.pageCount()
-                    || prev.totalContentStreams() != curr.totalContentStreams()
-                    || prev.totalAnnotations() != curr.totalAnnotations());
+                    || !Arrays.equals(prev.pageObjects(), curr.pageObjects()));
 
             Classification classification = baseline
                     ? new Classification("BASELINE", "可用历史起点", "更早修订未解析，无法计算此层差异。")
@@ -153,15 +154,13 @@ public class PdfLayerAnalyzer {
         PdfDictionary catalog = doc.getCatalog().getPdfObject();
         boolean hasDss = catalog.containsKey(DSS);
 
-        int totalContentStreams = 0;
-        int totalAnnotations = 0;
+        MessageDigest pageObjects = PdfTempWorkspace.sha256();
         for (int p = 1; p <= pageCount; p++) {
-            PdfPage page = doc.getPage(p);
-            totalContentStreams += page.getContentStreamCount();
-            PdfArray annots = page.getPdfObject().getAsArray(PdfName.Annots);
-            if (annots != null) {
-                totalAnnotations += annots.size();
-            }
+            PdfDictionary page = doc.getPage(p).getPdfObject();
+            pageObjects.update((byte) 'C');
+            fingerprintObjects(pageObjects, page.get(PdfName.Contents));
+            pageObjects.update((byte) 'A');
+            fingerprintObjects(pageObjects, page.get(PdfName.Annots));
         }
 
         Map<String, RevisionSignature> signatures = extractSignatures(doc);
@@ -177,11 +176,42 @@ public class PdfLayerAnalyzer {
                 pdfVersion,
                 xrefType,
                 hasDss,
-                totalContentStreams,
-                totalAnnotations,
+                pageObjects.digest(),
                 signatures,
                 formValues,
                 objectKinds);
+    }
+
+    private static void fingerprintObjects(MessageDigest digest, PdfObject objects) {
+        if (objects instanceof PdfArray array) {
+            for (int i = 0; i < array.size(); i++) {
+                fingerprintObject(digest, array.get(i, false));
+            }
+        } else if (objects != null) {
+            fingerprintObject(digest, objects);
+        }
+    }
+
+    // In an incremental PDF, a replacement has a new xref offset even if the
+    // object number stays the same. No need to inflate page streams to compare them.
+    private static void fingerprintObject(MessageDigest digest, PdfObject object) {
+        PdfIndirectReference ref = object instanceof PdfIndirectReference indirect
+                ? indirect : object.getIndirectReference();
+        if (ref == null) {
+            digest.update(object.toString().getBytes(StandardCharsets.UTF_8));
+        } else {
+            int container = ref.getObjStreamNumber();
+            long offset = ref.getOffset();
+            if (container > 0) {
+                PdfObject stream = ref.getDocument().getPdfObject(container);
+                if (stream != null && stream.getIndirectReference() != null) {
+                    offset = stream.getIndirectReference().getOffset();
+                }
+            }
+            String version = ref.getObjNumber() + ":" + ref.getGenNumber() + ":" + container + ":" + offset;
+            digest.update(version.getBytes(StandardCharsets.US_ASCII));
+        }
+        digest.update((byte) 0);
     }
 
     private static Map<String, RevisionSignature> extractSignatures(PdfDocument doc) {
@@ -586,8 +616,7 @@ public class PdfLayerAnalyzer {
             String pdfVersion,
             String xrefType,
             boolean hasDss,
-            int totalContentStreams,
-            int totalAnnotations,
+            byte[] pageObjects,
             Map<String, RevisionSignature> signatures,
             Map<String, String> formValues,
             Map<Integer, String> objectKinds) {
