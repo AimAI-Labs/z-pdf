@@ -1,7 +1,6 @@
 package io.github.aimailabs.zpdf.pdf;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
@@ -68,8 +67,7 @@ public class PdfLayerAnalyzer {
 
     public Analysis analyze(Path pdfPath) throws IOException {
         PdfRevisionPrefixes prefixes = PdfRevisionPrefixes.read(pdfPath);
-        byte[] rawBytes = prefixes.bytes();
-        long totalBytes = rawBytes.length;
+        long totalBytes = prefixes.size();
 
         var current = inspection.read(pdfPath, doc ->
                 new CurrentRevision(snapshotDocument(doc, totalBytes), extractOcgLayers(doc)));
@@ -113,9 +111,9 @@ public class PdfLayerAnalyzer {
                     : classifyRevision(i, curr.pageCount(), deltaBytes, addedSignatures, dssAdded,
                             formChanged, contentOrAnnotChanged);
 
-            DeltaObjects deltaObjects = baseline ? new DeltaObjects(0, List.of())
-                    : extractDeltaObjects(rawBytes, byteStart, byteEnd, curr.objectKinds());
-            String deltaPreview = baseline ? "" : buildDeltaPreview(rawBytes, byteStart, byteEnd);
+            String delta = baseline ? "" : prefixes.readDelta(byteStart, byteEnd, MAX_DELTA_SCAN_BYTES);
+            DeltaObjects deltaObjects = extractDeltaObjects(delta, curr.objectKinds());
+            String deltaPreview = buildDeltaPreview(delta, deltaBytes);
 
             layers.add(new RevisionLayer(
                     i + 1,
@@ -356,18 +354,7 @@ public class PdfLayerAnalyzer {
         return new Classification("INCREMENTAL_UPDATE", "增量更新", "PDF 增量保存（更新对象或交叉引用）");
     }
 
-    private static DeltaObjects extractDeltaObjects(
-            byte[] rawBytes,
-            long byteStart,
-            long byteEnd,
-            Map<Integer, String> objectKinds) {
-        int start = (int) Math.max(0L, Math.min(byteStart, rawBytes.length));
-        int end = (int) Math.max(start, Math.min(byteEnd, rawBytes.length));
-        int scanEnd = Math.min(end, start + MAX_DELTA_SCAN_BYTES);
-        if (scanEnd <= start) {
-            return new DeltaObjects(0, List.of());
-        }
-        String slice = new String(rawBytes, start, scanEnd - start, StandardCharsets.ISO_8859_1);
+    private static DeltaObjects extractDeltaObjects(String slice, Map<Integer, String> objectKinds) {
         Matcher matcher = OBJ_HEADER_PATTERN.matcher(slice);
         List<RevisionObject> items = new ArrayList<>();
         int count = 0;
@@ -383,14 +370,9 @@ public class PdfLayerAnalyzer {
         return new DeltaObjects(count, List.copyOf(items));
     }
 
-    private static String buildDeltaPreview(byte[] rawBytes, long byteStart, long byteEnd) {
-        int start = (int) Math.max(0L, Math.min(byteStart, rawBytes.length));
-        int end = (int) Math.max(start, Math.min(byteEnd, rawBytes.length));
-        int scanLen = Math.min(end - start, 256 * 1024);
-        if (scanLen <= 0) {
-            return "";
-        }
-        String text = new String(rawBytes, start, scanLen, StandardCharsets.ISO_8859_1);
+    private static String buildDeltaPreview(String delta, long deltaBytes) {
+        int scanLen = Math.min(delta.length(), 256 * 1024);
+        String text = delta.substring(0, scanLen);
         StringBuilder out = new StringBuilder(Math.min(scanLen, MAX_DELTA_PREVIEW_CHARS));
         int cursor = 0;
         while (cursor < text.length() && out.length() < MAX_DELTA_PREVIEW_CHARS) {
@@ -424,7 +406,7 @@ public class PdfLayerAnalyzer {
             out.append("\n<stream ").append(streamByteLen).append(" bytes>\nendstream");
             cursor = endStreamIdx + "endstream".length();
         }
-        if (end - start > scanLen || out.length() >= MAX_DELTA_PREVIEW_CHARS) {
+        if (deltaBytes > scanLen || out.length() >= MAX_DELTA_PREVIEW_CHARS) {
             if (out.length() > MAX_DELTA_PREVIEW_CHARS - 20) {
                 out.setLength(MAX_DELTA_PREVIEW_CHARS - 20);
             }

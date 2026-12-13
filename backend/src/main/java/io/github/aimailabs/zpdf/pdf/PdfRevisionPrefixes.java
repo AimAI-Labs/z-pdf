@@ -1,54 +1,85 @@
 package io.github.aimailabs.zpdf.pdf;
 
 import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
+import com.itextpdf.io.source.GetBufferedRandomAccessSource;
 import com.itextpdf.io.source.RandomAccessSourceFactory;
+import com.itextpdf.io.source.WindowRandomAccessSource;
 import com.itextpdf.kernel.pdf.MemoryLimitsAwareHandler;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfReader;
 import com.itextpdf.kernel.pdf.ReaderProperties;
 
 /** Candidate revision ends and bounded access to the corresponding PDF prefixes. */
-final class PdfRevisionPrefixes {
-    private final byte[] bytes;
-    private final List<Long> eofOffsets;
-
-    private PdfRevisionPrefixes(byte[] bytes) {
-        this.bytes = bytes;
-        this.eofOffsets = List.copyOf(scanEofOffsets(bytes));
-    }
+record PdfRevisionPrefixes(Path path, long size, List<Long> eofOffsets) {
+    private static final int MAX_CANDIDATES = 256;
+    private static final String EOF = "%%EOF";
 
     static PdfRevisionPrefixes read(Path path) throws IOException {
-        return new PdfRevisionPrefixes(Files.readAllBytes(path));
+        // Only the most recent candidates are needed for history and signature probes.
+        long[] ends = new long[MAX_CANDIDATES];
+        int count = 0;
+        long position = 0;
+        int matched = 0;
+        byte[] block = new byte[64 * 1024];
+        try (var input = Files.newInputStream(path)) {
+            for (int n; (n = input.read(block)) != -1;) {
+                for (int i = 0; i < n; i++, position++) {
+                    int b = block[i];
+                    if (b == '\r' || b == '\n') {
+                        if (matched >= EOF.length()) {
+                            matched = EOF.length() + 1; // Include all trailing line breaks.
+                        } else {
+                            matched = 0;
+                        }
+                        continue;
+                    }
+                    if (matched >= EOF.length()) {
+                        boolean newLine = matched > EOF.length();
+                        if (newLine || b == ' ') ends[count++ % MAX_CANDIDATES] = position;
+                        matched = newLine ? 0 : -1;
+                    }
+                    matched = matched >= 0 && b == EOF.charAt(matched) ? matched + 1 : -1;
+                }
+            }
+        }
+        if (matched >= EOF.length()) ends[count++ % MAX_CANDIDATES] = position;
+        List<Long> offsets = new ArrayList<>(Math.min(count, MAX_CANDIDATES));
+        for (int i = Math.max(0, count - MAX_CANDIDATES); i < count; i++) {
+            offsets.add(ends[i % MAX_CANDIDATES]);
+        }
+        return new PdfRevisionPrefixes(path, position, List.copyOf(offsets));
     }
 
-    byte[] bytes() {
-        return bytes;
-    }
-
-    List<Long> eofOffsets() {
-        return eofOffsets;
+    String readDelta(long start, long end, int limit) throws IOException {
+        byte[] bytes = new byte[(int) Math.min(end - start, limit)];
+        try (var file = new RandomAccessFile(path.toFile(), "r")) {
+            file.seek(start);
+            file.readFully(bytes);
+        }
+        return new String(bytes, StandardCharsets.ISO_8859_1);
     }
 
     <T> T probe(long endOffset, boolean memorySaving, Function<PdfDocument, T> inspect) {
-        int length = (int) Math.min(endOffset, bytes.length);
+        long length = Math.min(endOffset, size);
         if (length <= 0) {
             return null;
         }
-        byte[] prefix = length == bytes.length ? bytes : Arrays.copyOf(bytes, length);
         var memory = new MemoryLimitsAwareHandler()
                 .setMaxSizeOfSingleDecompressedPdfStream(16 * 1024 * 1024)
                 .setMaxSizeOfDecompressedPdfStreamsSum(64L * 1024 * 1024);
         memory.setMaxNumberOfElementsInXrefStructure(250_000);
-        try (PdfReader reader = new PdfReader(
-                new RandomAccessSourceFactory().createSource(prefix),
-                new ReaderProperties().setMemoryLimitsAwareHandler(memory))) {
+        try (var file = new RandomAccessFile(path.toFile(), "r");
+                PdfReader reader = new PdfReader(new GetBufferedRandomAccessSource(
+                        new WindowRandomAccessSource(new RandomAccessSourceFactory().createSource(file), 0, length)),
+                        new ReaderProperties().setMemoryLimitsAwareHandler(memory))) {
             reader.setMemorySavingMode(memorySaving);
             try (PdfDocument doc = new PdfDocument(reader)) {
                 if (reader.isEncrypted() || reader.hasRebuiltXref() || reader.hasFixedXref()) {
@@ -59,35 +90,5 @@ final class PdfRevisionPrefixes {
         } catch (IOException | RuntimeException ignored) {
             return null;
         }
-    }
-
-    private static List<Long> scanEofOffsets(byte[] bytes) {
-        byte[] marker = { '%', '%', 'E', 'O', 'F' };
-        List<Long> offsets = new ArrayList<>();
-        int limit = bytes.length - marker.length;
-        for (int i = 0; i <= limit; i++) {
-            if (bytes[i] != marker[0]
-                    || bytes[i + 1] != marker[1]
-                    || bytes[i + 2] != marker[2]
-                    || bytes[i + 3] != marker[3]
-                    || bytes[i + 4] != marker[4]) {
-                continue;
-            }
-            boolean validBefore = i == 0 || bytes[i - 1] == '\n' || bytes[i - 1] == '\r';
-            int after = i + marker.length;
-            boolean validAfter = after == bytes.length
-                    || bytes[after] == '\n'
-                    || bytes[after] == '\r'
-                    || bytes[after] == ' ';
-            if (!validBefore || !validAfter) {
-                continue;
-            }
-            int end = after;
-            while (end < bytes.length && (bytes[end] == '\r' || bytes[end] == '\n')) {
-                end++;
-            }
-            offsets.add((long) end);
-        }
-        return offsets;
     }
 }
