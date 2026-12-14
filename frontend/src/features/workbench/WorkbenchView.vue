@@ -20,6 +20,7 @@ import { useWorkbenchActions } from "./composables/useWorkbenchActions";
 import { toast } from "@/components/ui/toast";
 import { triggerPdfDownload } from "@/lib/download";
 import { useFileDrop } from "@/lib/fileDrop";
+import { formatBytes } from "@/lib/format";
 import { loadPdfModule } from "@/lib/pdfjs";
 import {
   api,
@@ -41,6 +42,7 @@ import {
 import WorkbenchEmptyState from "./components/WorkbenchEmptyState.vue";
 import WorkbenchLoadingSkeleton from "./components/WorkbenchLoadingSkeleton.vue";
 import WorkbenchTopBar from "./components/WorkbenchTopBar.vue";
+import { useClipboardPdfDetection } from "./composables/useClipboardPdfDetection";
 import { useDiscardGuard } from "./composables/useDiscardGuard";
 import { usePdfDiagnostics } from "./composables/usePdfDiagnostics";
 import { useResizableSidebar } from "./composables/useResizableSidebar";
@@ -310,6 +312,36 @@ function guardWrite(proceed: () => void) {
     },
   );
 }
+
+const clipboardPdfDetectionEnabled = computed(
+  () =>
+    !busy.value &&
+    !inspecting.value &&
+    !dirty.value &&
+    !confirmation.value &&
+    !base64Open.value &&
+    !textEditOpen.value &&
+    !transformDialogOpen.value &&
+    !cropDialogOpen.value &&
+    !mergeDialogOpen.value &&
+    !revisionPreview.value,
+);
+
+useClipboardPdfDetection({
+  enabled: () => clipboardPdfDetectionEnabled.value,
+  onDetected: (candidate) => {
+    openConfirm({
+      title: "检测到剪贴板中的 PDF Base64",
+      description: `剪贴板内容是一份约 ${formatBytes(candidate.size)} 的 PDF。确认后将解码载入工作台，并上传至本地服务解析字段与签章。`,
+      confirmText: "解析并载入",
+      cancelText: "忽略",
+      accept: () => {
+        loadLocalPreview({ bytes: candidate.bytes, filename: "clipboard.pdf" });
+        inspectDisplayedPdf();
+      },
+    });
+  },
+});
 
 resetEditingStateImpl = (options?: ResetEditingOptions) => {
   draft.value.clear();

@@ -1,6 +1,13 @@
 import { onBeforeUnmount, ref } from "vue";
 import { toast } from "@/components/ui/toast";
 
+let lastCopiedText: string | null = null;
+
+/** 最近一次由本应用写入剪贴板的文本，用于跳过对自身复制内容的重复识别。 */
+export function getLastCopiedText(): string | null {
+  return lastCopiedText;
+}
+
 export interface ClipboardCopyOptions {
   resetMs?: number;
   successMessage?: string;
@@ -40,6 +47,7 @@ export function useClipboardCopy(defaults: ClipboardCopyOptions = {}) {
   ): Promise<boolean> {
     try {
       await navigator.clipboard.writeText(text);
+      lastCopiedText = text;
       if (key) markCopied(key);
       if (overrideSuccessMessage ?? successMessage) {
         toast.success(overrideSuccessMessage ?? successMessage);
