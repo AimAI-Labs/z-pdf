@@ -30,6 +30,9 @@ const DEFAULT_EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
 export function useMonacoEditor(options: UseMonacoEditorOptions) {
   const ready = ref(false);
   const failed = ref(false);
+  /** 内容区左上角偏移与行高，供外部提示层与编辑器首行对齐。 */
+  const contentLeft = ref(0);
+  const lineHeight = ref(0);
 
   let editorApi: typeof editor | undefined;
   let instance: editor.IStandaloneCodeEditor | undefined;
@@ -37,11 +40,19 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
   let decorations: editor.IEditorDecorationsCollection | undefined;
   let contentListener: { dispose: () => void } | undefined;
   let mouseDownListener: { dispose: () => void } | undefined;
+  let layoutListener: { dispose: () => void } | undefined;
   let generation = 0;
   let applyingProgrammaticEdit = false;
 
   function applyTheme() {
     editorApi?.setTheme(resolvedTheme.value === "dark" ? "vs-dark" : "vs");
+  }
+
+  function syncLayoutInfo() {
+    if (!instance) return;
+    const info = instance.getLayoutInfo();
+    contentLeft.value = info.contentLeft;
+    lineHeight.value = editorApi ? instance.getOption(editorApi.EditorOption.lineHeight) : 0;
   }
 
   function resetScrollPosition() {
@@ -80,6 +91,8 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
       });
       applyTheme();
       bindModelListener(model);
+      syncLayoutInfo();
+      layoutListener = instance.onDidLayoutChange(syncLayoutInfo);
       if (options.onMouseDown) {
         mouseDownListener = instance.onMouseDown(options.onMouseDown);
       }
@@ -102,6 +115,8 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
     contentListener = undefined;
     mouseDownListener?.dispose();
     mouseDownListener = undefined;
+    layoutListener?.dispose();
+    layoutListener = undefined;
     instance?.dispose();
     instance = undefined;
     decorations = undefined;
@@ -178,6 +193,8 @@ export function useMonacoEditor(options: UseMonacoEditorOptions) {
   return {
     ready,
     failed,
+    contentLeft,
+    lineHeight,
     mount,
     dispose,
     setModel,

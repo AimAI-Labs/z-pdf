@@ -36,6 +36,8 @@ function resetCopyState() {
 const {
   ready: editorReady,
   failed: editorFailed,
+  contentLeft,
+  lineHeight,
   mount,
   dispose,
   setValue,
@@ -227,7 +229,11 @@ defineExpose({ getText, setText, clear, resetCopyState });
       </p>
       <p
         v-else-if="!hasText"
-        class="pointer-events-none absolute top-2 left-14 right-4 z-10 text-[12px] text-muted-foreground/80"
+        class="pointer-events-none absolute top-0 right-4 z-10 pr-1 text-[12px] text-muted-foreground/80"
+        :style="{
+          left: `${contentLeft}px`,
+          lineHeight: `${lineHeight || 18}px`,
+        }"
       >
         在此粘贴纯 Base64 或 data:application/pdf;base64,… 文本，或点击上方编码当前 PDF
       </p>
