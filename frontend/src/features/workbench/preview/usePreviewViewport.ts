@@ -8,6 +8,14 @@ const RAIL_WIDTH = 156;
 const RAIL_DURATION = 260;
 const RAIL_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
+interface ZoomAnchor {
+  page: HTMLElement;
+  ratioX: number;
+  ratioY: number;
+  clientX: number;
+  clientY: number;
+}
+
 interface ActiveRailTransition {
   originX: string;
   originY: number;
@@ -88,6 +96,46 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
     activeRailTransition = undefined;
     railAnimating.value = false;
     railClipX.value = false;
+  }
+
+  function captureZoomAnchor(clientX: number, clientY: number): ZoomAnchor | undefined {
+    let target: HTMLElement | undefined;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const slot of pageSlots.values()) {
+      const page = slot.querySelector<HTMLElement>(".preview-page");
+      if (!page) continue;
+      const rect = page.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      const dx =
+        clientX < rect.left ? rect.left - clientX : clientX > rect.right ? clientX - rect.right : 0;
+      const dy =
+        clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : 0;
+      const distance = dx * dx + dy * dy;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        target = page;
+      }
+    }
+    if (!target) return undefined;
+    const rect = target.getBoundingClientRect();
+    return {
+      page: target,
+      ratioX: Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)),
+      ratioY: Math.min(1, Math.max(0, (clientY - rect.top) / rect.height)),
+      clientX,
+      clientY,
+    };
+  }
+
+  /** 缩放后把鼠标下的同一页面位置移回鼠标下方，实现以光标为中心的滚轮缩放。 */
+  async function restoreZoomAnchor(container: HTMLElement, anchor: ZoomAnchor): Promise<void> {
+    await nextTick();
+    const rect = anchor.page.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const dx = rect.left + anchor.ratioX * rect.width - anchor.clientX;
+    const dy = rect.top + anchor.ratioY * rect.height - anchor.clientY;
+    if (Math.abs(dx) > 0.5) container.scrollLeft += dx;
+    if (Math.abs(dy) > 0.5) container.scrollTop += dy;
   }
 
   function resolveAnchorPage(): number {
@@ -444,7 +492,13 @@ export function usePreviewViewport(options: UsePreviewViewportOptions) {
         if (Math.abs(wheelDelta) < WHEEL_ZOOM_THRESHOLD) return;
         const direction = wheelDelta < 0 ? 1 : -1;
         wheelDelta = 0;
-        zoom.value = stepZoom(zoom.value, direction);
+        const nextZoom = stepZoom(zoom.value, direction);
+        if (nextZoom === zoom.value) return;
+        const anchor = railAnimating.value
+          ? undefined
+          : captureZoomAnchor(event.clientX, event.clientY);
+        zoom.value = nextZoom;
+        if (anchor) void restoreZoomAnchor(element, anchor);
       };
       element.addEventListener("wheel", handleWheel, { passive: false });
 
