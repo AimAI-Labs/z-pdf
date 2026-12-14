@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -37,6 +38,7 @@ const emit = defineEmits<{
   retry: [];
   "select-revision": [revision: number | null];
   "download-revision": [layer: PdfRevisionLayer];
+  "copy-revision-base64": [layer: PdfRevisionLayer];
   "toggle-ocg": [layer: PdfOcgLayer];
   "solo-ocg": [layer: PdfOcgLayer];
   "reset-ocg": [];
@@ -551,6 +553,15 @@ function formatDateTime(value: string | null) {
                 >
                   <Download class="size-3" />
                   下载此层
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  @click="emit('copy-revision-base64', selectedLayer)"
+                >
+                  <Copy class="size-3" />
+                  复制 Base64
                 </Button>
               </div>
             </div>

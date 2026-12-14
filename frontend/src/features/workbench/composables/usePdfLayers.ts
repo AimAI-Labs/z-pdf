@@ -1,6 +1,9 @@
 import { computed, shallowRef, watch, type Ref } from "vue";
 import { toast } from "@/components/ui/toast";
+import { encodePdf } from "@/features/base64/pdfBase64";
+import { useClipboardCopy } from "@/lib/clipboard";
 import { triggerPdfDownload } from "@/lib/download";
+import { formatBytes } from "@/lib/format";
 import {
   inspectPdf,
   inspectPdfLayers,
@@ -22,6 +25,7 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
   const documentOcgVisibility = shallowRef(new Map<string, boolean>());
   const revisionOcgVisibility = shallowRef(new Map<string, boolean>());
   const revisionInspectCache = new Map<string, InspectResult>();
+  const { copy } = useClipboardCopy({ errorMessage: "复制 Base64 失败，请改用下载此层。" });
 
   const {
     data: currentLayers,
@@ -141,6 +145,23 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
     triggerPdfDownload(snap.bytes.subarray(0, layer.byteEnd), revisionFilename(snap, layer));
   }
 
+  function copyRevisionBase64(layer: PdfRevisionLayer): void {
+    const snap = options.currentSnapshot.value;
+    if (!snap || !layer.extractable) return;
+    let text: string;
+    try {
+      text = encodePdf(snap.bytes.subarray(0, layer.byteEnd), false);
+    } catch {
+      toast.error("无法编码当前层的 Base64。");
+      return;
+    }
+    void copy(
+      text,
+      undefined,
+      `已复制第 ${layer.revision} 层 Base64（${formatBytes(layer.byteEnd)}）。`,
+    );
+  }
+
   function isOcgVisible(layer: PdfOcgLayer): boolean {
     const map = ocgVisibility.value;
     if (map.has(layer.id)) return map.get(layer.id) === true;
@@ -193,6 +214,7 @@ export function usePdfLayers(options: UsePdfLayersOptions) {
     resetLayersState,
     selectRevision,
     downloadRevision,
+    copyRevisionBase64,
     toggleOcgLayer,
     soloOcgLayer,
     resetOcgLayers,

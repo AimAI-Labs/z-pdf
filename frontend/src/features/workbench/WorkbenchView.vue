@@ -912,6 +912,7 @@ onBeforeUnmount(() => {
           @xfa-select="xfaWorkspace.handleCanvasXfaSelect"
           @exit-revision-preview="selectRevision(null)"
           @download-revision="pdfLayers.downloadRevision($event)"
+          @copy-revision-base64="pdfLayers.copyRevisionBase64($event)"
           @xray-need-stream="
             displayedSnapshot?.inspected && streamSync.loadStream(displayedSnapshot)
           "
@@ -1030,6 +1031,7 @@ onBeforeUnmount(() => {
           @layers-retry="pdfLayers.retryLayers"
           @layers-select-revision="selectRevision"
           @layers-download-revision="pdfLayers.downloadRevision"
+          @layers-copy-revision-base64="pdfLayers.copyRevisionBase64"
           @layers-toggle-ocg="pdfLayers.toggleOcgLayer"
           @layers-solo-ocg="pdfLayers.soloOcgLayer"
           @layers-reset-ocg="pdfLayers.resetOcgLayers"

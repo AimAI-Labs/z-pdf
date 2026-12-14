@@ -187,6 +187,7 @@ const emit = defineEmits<{
   "layers-retry": [];
   "layers-select-revision": [revision: number | null];
   "layers-download-revision": [layer: PdfRevisionLayer];
+  "layers-copy-revision-base64": [layer: PdfRevisionLayer];
   "layers-toggle-ocg": [layer: PdfOcgLayer];
   "layers-solo-ocg": [layer: PdfOcgLayer];
   "layers-reset-ocg": [];
@@ -421,6 +422,7 @@ defineExpose({ focusField });
             @retry="emit('layers-retry')"
             @select-revision="emit('layers-select-revision', $event)"
             @download-revision="emit('layers-download-revision', $event)"
+            @copy-revision-base64="emit('layers-copy-revision-base64', $event)"
             @toggle-ocg="emit('layers-toggle-ocg', $event)"
             @solo-ocg="emit('layers-solo-ocg', $event)"
             @reset-ocg="emit('layers-reset-ocg')"

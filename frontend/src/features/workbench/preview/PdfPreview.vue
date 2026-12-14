@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, Download, Layers, RotateCcw } from "@lucide/vue";
+import { ChevronDown, Copy, Download, Layers, RotateCcw } from "@lucide/vue";
 import {
   computed,
   nextTick,
@@ -94,6 +94,7 @@ const emit = defineEmits<{
   "xfa-select": [payload: { pageNumber: number; elementId: string; name: string; somPath: string }];
   "exit-revision-preview": [];
   "download-revision": [layer: PdfRevisionLayer];
+  "copy-revision-base64": [layer: PdfRevisionLayer];
   "xray-need-stream": [];
   "operate-pages": [request: PageOperateRequest];
   "open-crop": [selectedPages: number[]];
@@ -585,6 +586,15 @@ function toggleGuides() {
         >
           <Download class="size-3" />
           下载此层
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          @click="emit('copy-revision-base64', activeRevisionLayer)"
+        >
+          <Copy class="size-3" />
+          复制 Base64
         </Button>
         <Button type="button" variant="default" size="xs" @click="emit('exit-revision-preview')">
           <RotateCcw class="size-3" />
