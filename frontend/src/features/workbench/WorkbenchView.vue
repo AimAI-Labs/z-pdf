@@ -20,7 +20,6 @@ import { useWorkbenchActions } from "./composables/useWorkbenchActions";
 import { toast } from "@/components/ui/toast";
 import { triggerPdfDownload } from "@/lib/download";
 import { useFileDrop } from "@/lib/fileDrop";
-import { formatBytes } from "@/lib/format";
 import { loadPdfModule } from "@/lib/pdfjs";
 import {
   api,
@@ -39,10 +38,14 @@ import {
   type PdfTransformOptions,
   type SignaturePlacement,
 } from "./api";
+import ClipboardPdfPrompt from "./components/ClipboardPdfPrompt.vue";
 import WorkbenchEmptyState from "./components/WorkbenchEmptyState.vue";
 import WorkbenchLoadingSkeleton from "./components/WorkbenchLoadingSkeleton.vue";
 import WorkbenchTopBar from "./components/WorkbenchTopBar.vue";
-import { useClipboardPdfDetection } from "./composables/useClipboardPdfDetection";
+import {
+  useClipboardPdfDetection,
+  type ClipboardPdfCandidate,
+} from "./composables/useClipboardPdfDetection";
 import { useDiscardGuard } from "./composables/useDiscardGuard";
 import { usePdfDiagnostics } from "./composables/usePdfDiagnostics";
 import { useResizableSidebar } from "./composables/useResizableSidebar";
@@ -80,6 +83,7 @@ const tab = ref("fields");
 const streamSubTab = ref("events");
 const diagnosticsSubTab = ref("preflight");
 const base64Open = ref(false);
+const clipboardPdfCandidate = shallowRef<ClipboardPdfCandidate>();
 const textEditOpen = ref(false);
 const transformDialogOpen = ref(false);
 const cropDialogOpen = ref(false);
@@ -319,6 +323,7 @@ const clipboardPdfDetectionEnabled = computed(
     !inspecting.value &&
     !dirty.value &&
     !confirmation.value &&
+    !clipboardPdfCandidate.value &&
     !base64Open.value &&
     !textEditOpen.value &&
     !transformDialogOpen.value &&
@@ -330,18 +335,21 @@ const clipboardPdfDetectionEnabled = computed(
 useClipboardPdfDetection({
   enabled: () => clipboardPdfDetectionEnabled.value,
   onDetected: (candidate) => {
-    openConfirm({
-      title: "检测到剪贴板中的 PDF Base64",
-      description: `剪贴板内容是一份约 ${formatBytes(candidate.size)} 的 PDF。确认后将解码载入工作台，并上传至本地服务解析字段与签章。`,
-      confirmText: "解析并载入",
-      cancelText: "忽略",
-      accept: () => {
-        loadLocalPreview({ bytes: candidate.bytes, filename: "clipboard.pdf" });
-        inspectDisplayedPdf();
-      },
-    });
+    clipboardPdfCandidate.value = candidate;
   },
 });
+
+function acceptClipboardPdf(): void {
+  const candidate = clipboardPdfCandidate.value;
+  if (!candidate) return;
+  clipboardPdfCandidate.value = undefined;
+  loadLocalPreview({ bytes: candidate.bytes, filename: "clipboard.pdf" });
+  inspectDisplayedPdf();
+}
+
+function handleClipboardPdfOpen(open: boolean): void {
+  if (!open) clipboardPdfCandidate.value = undefined;
+}
 
 resetEditingStateImpl = (options?: ResetEditingOptions) => {
   draft.value.clear();
@@ -1101,6 +1109,13 @@ onBeforeUnmount(() => {
       @loaded-local="loadLocalPreview"
       @inspect="inspectDisplayedPdf"
       @download="downloadDisplayedPdf"
+    />
+
+    <ClipboardPdfPrompt
+      :open="Boolean(clipboardPdfCandidate)"
+      :size="clipboardPdfCandidate?.size ?? 0"
+      @update:open="handleClipboardPdfOpen"
+      @accept="acceptClipboardPdf"
     />
 
     <ConfirmDialog
