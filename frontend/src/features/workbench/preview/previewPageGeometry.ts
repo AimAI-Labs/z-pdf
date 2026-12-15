@@ -2,7 +2,7 @@ import type { Viewport } from "@/lib/pdfjs";
 import { GUIDE_GUTTER } from "./pdfCoords";
 
 export const DEFAULT_PAGE_ASPECT_RATIO = 1.414;
-const MAX_PAGE_DIMENSION = 6400;
+const MAX_PAGE_DIMENSION = 16000;
 
 export function pageContentWidth(availableWidth: number, showGuides: boolean): number {
   return availableWidth - (showGuides ? GUIDE_GUTTER * 2 : 0);

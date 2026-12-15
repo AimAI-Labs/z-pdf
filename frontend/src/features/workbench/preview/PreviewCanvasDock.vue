@@ -21,7 +21,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { XRayOptions } from "../api";
-import { MAX_ZOOM, MIN_ZOOM, clampZoom, formatZoomLabel, stepZoom } from "../previewZoom";
+import {
+  MAX_ZOOM,
+  MIN_ZOOM,
+  ZOOM_PRESETS,
+  clampZoom,
+  formatZoomLabel,
+  sliderPositionToZoom,
+  stepZoom,
+  zoomToSliderPosition,
+} from "../previewZoom";
 
 const props = defineProps<{
   pageNumber: number;
@@ -90,6 +99,13 @@ function updateZoom(value: unknown) {
   const parsed = Number(value);
   if (Number.isFinite(parsed) && parsed > 0) {
     emit("update:zoom", clampZoom(parsed));
+  }
+}
+
+function updateSliderZoom(value: unknown) {
+  const parsed = Number(value);
+  if (Number.isFinite(parsed)) {
+    emit("update:zoom", sliderPositionToZoom(parsed));
   }
 }
 
@@ -367,12 +383,12 @@ const XRAY_ITEMS: ReadonlyArray<{
           <Minus class="size-3.5" />
         </button>
         <SliderRoot
-          :model-value="[zoom]"
-          :min="MIN_ZOOM"
-          :max="MAX_ZOOM"
-          :step="0.01"
+          :model-value="[zoomToSliderPosition(zoom)]"
+          :min="0"
+          :max="100"
+          :step="0.1"
           class="dock-slider relative mx-1 flex h-7 w-20 touch-none items-center select-none"
-          @update:model-value="updateZoom($event?.[0])"
+          @update:model-value="updateSliderZoom($event?.[0])"
         >
           <SliderTrack class="relative h-1 w-full overflow-hidden rounded-full bg-muted">
             <SliderRange class="absolute h-full rounded-full bg-primary" />
@@ -391,13 +407,9 @@ const XRAY_ITEMS: ReadonlyArray<{
             <SelectValue>{{ formatZoomLabel(zoom) }}</SelectValue>
           </SelectTrigger>
           <SelectContent side="top" align="end">
-            <SelectItem value="0.5">50%</SelectItem>
-            <SelectItem value="0.75">75%</SelectItem>
-            <SelectItem value="1">适合宽度</SelectItem>
-            <SelectItem value="1.25">125%</SelectItem>
-            <SelectItem value="1.5">150%</SelectItem>
-            <SelectItem value="2">200%</SelectItem>
-            <SelectItem value="3">300%</SelectItem>
+            <SelectItem v-for="preset in ZOOM_PRESETS" :key="preset" :value="String(preset)">
+              {{ formatZoomLabel(preset) }}
+            </SelectItem>
           </SelectContent>
         </Select>
         <button

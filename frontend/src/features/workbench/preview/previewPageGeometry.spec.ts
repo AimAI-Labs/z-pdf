@@ -14,15 +14,15 @@ describe("preview page geometry", () => {
   });
 
   it("caps the longest edge when sizing the anchor page for the thumbnail rail", () => {
-    const narrow = pageContentWidth(1800, false);
-    const wide = pageContentWidth(1956, false);
+    const narrow = pageContentWidth(2800, false);
+    const wide = pageContentWidth(3000, false);
 
     for (const aspectRatio of [0.75, 1.5]) {
-      const narrowPage = fitPreviewPage(narrow, 4, aspectRatio);
-      const widePage = fitPreviewPage(wide, 4, aspectRatio);
+      const narrowPage = fitPreviewPage(narrow, 8, aspectRatio);
+      const widePage = fitPreviewPage(wide, 8, aspectRatio);
 
       expect(narrowPage).toEqual(widePage);
-      expect(Math.max(widePage.width, widePage.height)).toBeCloseTo(6400);
+      expect(Math.max(widePage.width, widePage.height)).toBeCloseTo(16000);
     }
   });
 });
