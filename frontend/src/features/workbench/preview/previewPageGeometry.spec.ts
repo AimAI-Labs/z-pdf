@@ -18,11 +18,11 @@ describe("preview page geometry", () => {
     const wide = pageContentWidth(3000, false);
 
     for (const aspectRatio of [0.75, 1.5]) {
-      const narrowPage = fitPreviewPage(narrow, 8, aspectRatio);
-      const widePage = fitPreviewPage(wide, 8, aspectRatio);
+      const narrowPage = fitPreviewPage(narrow, 10, aspectRatio);
+      const widePage = fitPreviewPage(wide, 10, aspectRatio);
 
       expect(narrowPage).toEqual(widePage);
-      expect(Math.max(widePage.width, widePage.height)).toBeCloseTo(16000);
+      expect(Math.max(widePage.width, widePage.height)).toBeCloseTo(20000);
     }
   });
 });

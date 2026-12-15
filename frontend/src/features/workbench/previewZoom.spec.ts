@@ -15,8 +15,8 @@ describe("previewZoom", () => {
   it("clamps zoom values within supported bounds", () => {
     expect(clampZoom(0.1)).toBe(MIN_ZOOM);
     expect(clampZoom(1)).toBe(1);
-    expect(clampZoom(10)).toBe(MAX_ZOOM);
-    expect(MAX_ZOOM).toBe(8);
+    expect(clampZoom(20)).toBe(MAX_ZOOM);
+    expect(MAX_ZOOM).toBe(10);
   });
 
   it("steps zoom in and out without floating-point drift", () => {
@@ -25,6 +25,8 @@ describe("previewZoom", () => {
     expect(stepZoom(4, 1)).toBe(5);
     expect(stepZoom(4.3, 1)).toBe(5);
     expect(stepZoom(4.3, -1)).toBe(4);
+    expect(stepZoom(8, 1)).toBe(10);
+    expect(stepZoom(10, -1)).toBe(8);
     expect(stepZoom(8, -1)).toBe(6);
     expect(stepZoom(MIN_ZOOM, -1)).toBe(MIN_ZOOM);
     expect(stepZoom(MAX_ZOOM, 1)).toBe(MAX_ZOOM);
@@ -59,5 +61,6 @@ describe("previewZoom", () => {
     expect(formatZoomLabel(1.75)).toBe("175%");
     expect(formatZoomLabel(4)).toBe("400%");
     expect(formatZoomLabel(8)).toBe("800%");
+    expect(formatZoomLabel(10)).toBe("1000%");
   });
 });
