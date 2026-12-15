@@ -29,7 +29,13 @@ const geometry = computed(() => {
   };
 });
 
-const kindLabel = computed(() => props.control.kind ?? "未知类型");
+const isTextRun = computed(() => props.control.source === "text-run");
+const isXfa = computed(() => props.control.source === "xfa");
+const kindLabel = computed(() => {
+  if (isTextRun.value) return "文本切片";
+  if (isXfa.value) return "XFA 控件";
+  return props.control.kind ?? "未知类型";
+});
 </script>
 
 <template>
@@ -39,7 +45,11 @@ const kindLabel = computed(() => props.control.kind ?? "未知类型");
     aria-live="polite"
   >
     <div class="flex items-center gap-1.5">
-      <span class="size-2 shrink-0 rounded-full bg-rose-600" aria-hidden="true"></span>
+      <span
+        class="size-2 shrink-0 rounded-full"
+        :class="isTextRun ? 'bg-amber-500' : isXfa ? 'bg-violet-600' : 'bg-rose-600'"
+        aria-hidden="true"
+      ></span>
       <span class="min-w-0 truncate text-[12px] font-semibold tracking-[-0.01em]">
         {{ control.name || "（未命名控件）" }}
       </span>
@@ -58,6 +68,10 @@ const kindLabel = computed(() => props.control.kind ?? "未知类型");
       <dd>{{ formatNumber(geometry.width) }} × {{ formatNumber(geometry.height) }} pt</dd>
       <dt class="text-muted-foreground">中心</dt>
       <dd>({{ formatNumber(geometry.centerX) }}, {{ formatNumber(geometry.centerY) }}) pt</dd>
+      <template v-if="control.fontName">
+        <dt class="text-muted-foreground">字体</dt>
+        <dd class="truncate">{{ control.fontName }}</dd>
+      </template>
     </dl>
   </div>
 </template>

@@ -235,6 +235,7 @@ function inspectMarker(marker: PageMarker) {
     name: marker.name,
     kind: marker.kind,
     rect: marker.rect,
+    source: "field",
   });
 }
 

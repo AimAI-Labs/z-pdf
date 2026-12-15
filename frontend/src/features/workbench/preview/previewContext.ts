@@ -9,6 +9,9 @@ export interface InspectedControl {
   name: string;
   kind?: Field["kind"];
   rect: readonly number[];
+  /** 检查目标来源：AcroForm 表单控件、XFA 控件或 Content Stream 文本切片。 */
+  source?: "field" | "xfa" | "text-run";
+  fontName?: string | null;
 }
 
 export interface DocumentSlideState {

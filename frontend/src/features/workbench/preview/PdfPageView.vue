@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, inject, shallowRef, toRef, useTemplateRef, watch } from "vue";
 import type { PdfDocument, Viewport } from "@/lib/pdfjs";
-import type { PageGeometry, SignaturePlacement, SignatureRegionInfo, StreamEvent } from "../api";
+import type {
+  PageGeometry,
+  SignaturePlacement,
+  SignatureRegionInfo,
+  StreamEvent,
+  StreamTextEvent,
+} from "../api";
 import { extractTextBlocks, type TextBlock } from "../edit/textBlocks";
 import PdfTextEditLayer from "../edit/PdfTextEditLayer.vue";
 import { hitTestStreamEvent } from "../streamSearch";
@@ -201,6 +207,126 @@ function handleFrameMouseLeave() {
   clearStreamHover();
 }
 
+function elementPdfRect(element: Element): readonly [number, number, number, number] | undefined {
+  const view = viewport.value;
+  const bounds = paper.value?.getBoundingClientRect();
+  const rect = element.getBoundingClientRect();
+  if (!view || !bounds || !bounds.width || !bounds.height || !rect.width || !rect.height) {
+    return undefined;
+  }
+  const corners: readonly (readonly [number, number])[] = [
+    [rect.left, rect.top],
+    [rect.right, rect.top],
+    [rect.right, rect.bottom],
+    [rect.left, rect.bottom],
+  ];
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const [clientX, clientY] of corners) {
+    const px = ((clientX - bounds.left) * view.width) / bounds.width;
+    const py = ((clientY - bounds.top) * view.height) / bounds.height;
+    const [x, y] = view.convertToPdfPoint(px, py);
+    if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
+      return undefined;
+    }
+    xs.push(x);
+    ys.push(y);
+  }
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+function findMarkerAt(x: number, y: number): PageMarker | undefined {
+  const source = props.xrayMarkers?.length ? props.xrayMarkers : props.markers;
+  let best: PageMarker | undefined;
+  let bestArea = Number.POSITIVE_INFINITY;
+  for (const marker of source) {
+    if (!marker.rect || marker.rect.length < 4) continue;
+    const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = marker.rect;
+    const minX = Math.min(x1, x2);
+    const maxX = Math.max(x1, x2);
+    const minY = Math.min(y1, y2);
+    const maxY = Math.max(y1, y2);
+    if (x < minX || x > maxX || y < minY || y > maxY) continue;
+    const area = (maxX - minX) * (maxY - minY);
+    if (area < bestArea) {
+      best = marker;
+      bestArea = area;
+    }
+  }
+  return best;
+}
+
+function findTextRunAt(x: number, y: number): StreamTextEvent | undefined {
+  let best: StreamTextEvent | undefined;
+  let bestArea = Number.POSITIVE_INFINITY;
+  let bestIndex = -1;
+  for (const event of props.streamEvents ?? []) {
+    if (event.type !== "TEXT" || !event.rect || event.rect.length < 4) continue;
+    const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = event.rect;
+    const minX = Math.min(x1, x2);
+    const maxX = Math.max(x1, x2);
+    const minY = Math.min(y1, y2);
+    const maxY = Math.max(y1, y2);
+    if (x < minX || x > maxX || y < minY || y > maxY) continue;
+    const area = (maxX - minX) * (maxY - minY);
+    if (area < bestArea - 1e-3 || (Math.abs(area - bestArea) <= 1e-3 && event.index > bestIndex)) {
+      best = event;
+      bestArea = area;
+      bestIndex = event.index;
+    }
+  }
+  return best;
+}
+
+function handlePageDoubleClick(event: MouseEvent) {
+  if (!overlay.xray.value.textRuns || overlay.textEdit.enabled.value) return;
+  if (overlay.picking.value || !pageReady.value || renderError.value) return;
+  const point = pointerToPdf(event);
+  if (!point) return;
+
+  const marker = findMarkerAt(point.x, point.y);
+  if (marker) {
+    overlay.onInspectControl({
+      pageNumber: props.pageNumber,
+      name: marker.name,
+      kind: marker.kind,
+      rect: marker.rect,
+      source: "field",
+    });
+    return;
+  }
+
+  if (event.target instanceof Element) {
+    const xfaEl = event.target.closest<HTMLElement>(".xfaField, .xfaExclgroup");
+    if (xfaEl) {
+      const elementId = xfaEl.dataset.elementId ?? xfaEl.getAttribute("data-element-id");
+      const info = elementId ? getXfaFieldInfo(elementId) : undefined;
+      const rect = elementPdfRect(xfaEl);
+      if (rect) {
+        overlay.onInspectControl({
+          pageNumber: props.pageNumber,
+          name: info?.name || "XFA 控件",
+          rect,
+          source: "xfa",
+        });
+        return;
+      }
+    }
+  }
+
+  const run = findTextRunAt(point.x, point.y);
+  if (!run?.rect) return;
+  const text = run.text.trim().replace(/\s+/g, " ");
+  const preview = text.length > 28 ? `${text.slice(0, 28)}…` : text;
+  overlay.onInspectControl({
+    pageNumber: props.pageNumber,
+    name: preview ? `“${preview}”` : `文本切片 #${run.index}`,
+    rect: run.rect,
+    source: "text-run",
+    fontName: run.fontName,
+  });
+}
+
 function toggleGuidePin(event: MouseEvent) {
   if (!overlay.showGuides.value || !overlay.pinGuidesEnabled.value) return;
   const point = pointerToPdf(event);
@@ -297,6 +423,7 @@ function handlePageClick(event: MouseEvent) {
         :class="{ 'cursor-pointer': hoveredStreamIndex !== undefined }"
         :style="{ width: boxSize.width + 'px', height: boxSize.height + 'px' }"
         @click="handlePageClick"
+        @dblclick="handlePageDoubleClick"
         @contextmenu="toggleGuidePin"
       >
         <div class="preview-paper-clip">
