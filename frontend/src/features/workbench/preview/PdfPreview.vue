@@ -34,6 +34,7 @@ import type {
 import type { TextEditing } from "../edit/useTextEditing";
 import { extractTextBlocks } from "../edit/textBlocks";
 import type { XfaPageField } from "../xfaLocate";
+import PdfControlProbePanel from "./PdfControlProbePanel.vue";
 import PdfDocumentInfoDrawer from "./PdfDocumentInfoDrawer.vue";
 import PdfPageView from "./PdfPageView.vue";
 import PdfThumbnailRail from "./PdfThumbnailRail.vue";
@@ -42,7 +43,11 @@ import PreviewCanvasDock from "./PreviewCanvasDock.vue";
 import PreviewLoadingSkeleton from "./PreviewLoadingSkeleton.vue";
 import { type PageMarker } from "./pdfCoords";
 import { resolvePdfTypeNotice } from "./pdfTypeNotice";
-import { type DocumentSlideState, PREVIEW_OVERLAY_KEY } from "./previewContext";
+import {
+  type DocumentSlideState,
+  type InspectedControl,
+  PREVIEW_OVERLAY_KEY,
+} from "./previewContext";
 import { usePdfDocument } from "./usePdfDocument";
 import { usePlacementPicker } from "./usePlacementPicker";
 import { usePreviewViewport } from "./usePreviewViewport";
@@ -116,6 +121,22 @@ const xray = ref<XRayOptions>({
   textRuns: false,
   hotspots: false,
 });
+const inspectedControl = ref<InspectedControl>();
+const probeCrosshair = ref(true);
+const probeDiagonal = ref(true);
+
+watch(
+  () => xray.value.textRuns,
+  (enabled) => {
+    if (!enabled) inspectedControl.value = undefined;
+  },
+);
+watch(
+  () => props.snapshotKey,
+  () => {
+    inspectedControl.value = undefined;
+  },
+);
 const infoDrawerOpen = ref(false);
 const desktopLayout = window.matchMedia("(min-width: 961px)");
 const thumbnailsOpen = ref(desktopLayout.matches);
@@ -330,6 +351,13 @@ provide(PREVIEW_OVERLAY_KEY, {
   showGuides,
   pinGuidesEnabled,
   xray,
+  inspectedControl,
+  probeCrosshair,
+  probeDiagonal,
+  onInspectControl: (control) => {
+    if (control && !xray.value.textRuns) return;
+    inspectedControl.value = control;
+  },
   ocgVisibility: computed(() => props.ocgVisibility),
   documentSlide,
   onSelectField: (name) => emit("field", name),
@@ -709,12 +737,21 @@ function toggleGuides() {
           </div>
         </div>
 
+        <div
+          v-if="inspectedControl && xray.textRuns"
+          class="pointer-events-none absolute bottom-4 left-4 z-20 max-w-[min(24rem,calc(100%-2rem))] max-[961px]:static max-[961px]:mx-2 max-[961px]:mb-2 max-[961px]:max-w-[calc(100%-1rem)] max-[961px]:self-start"
+        >
+          <PdfControlProbePanel :control="inspectedControl" />
+        </div>
+
         <PreviewCanvasDock
           ref="previewDock"
           :page-number="pageNumber"
           :page-count="resolvedPageCount"
           :show-guides="showGuides"
           :pin-guides-enabled="pinGuidesEnabled"
+          :probe-crosshair="probeCrosshair"
+          :probe-diagonal="probeDiagonal"
           :xray="xray"
           :stream-loading="streamLoading"
           :zoom="zoom"
@@ -725,6 +762,8 @@ function toggleGuides() {
           @jump-page="jumpToPage"
           @toggle-guides="toggleGuides"
           @toggle-pin="pinGuidesEnabled = !pinGuidesEnabled"
+          @update:probe-crosshair="probeCrosshair = $event"
+          @update:probe-diagonal="probeDiagonal = $event"
           @update:xray="xray = $event"
           @update:zoom="zoom = $event"
           @toggle-picking="togglePicking"

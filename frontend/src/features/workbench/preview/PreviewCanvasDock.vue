@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Crosshair,
   Minus,
+  MoveDiagonal2,
   Pin,
   Plus,
   Ruler,
@@ -37,6 +38,8 @@ const props = defineProps<{
   pageCount: number;
   showGuides: boolean;
   pinGuidesEnabled: boolean;
+  probeCrosshair: boolean;
+  probeDiagonal: boolean;
   xray: XRayOptions;
   streamLoading?: boolean;
   zoom: number;
@@ -50,6 +53,8 @@ const emit = defineEmits<{
   "jump-page": [page: number];
   "toggle-guides": [];
   "toggle-pin": [];
+  "update:probe-crosshair": [enabled: boolean];
+  "update:probe-diagonal": [enabled: boolean];
   "update:xray": [xray: XRayOptions];
   "update:zoom": [zoom: number];
   "toggle-picking": [];
@@ -152,7 +157,7 @@ const XRAY_ITEMS: ReadonlyArray<{
   {
     key: "textRuns",
     label: "文本断词切片边界",
-    hint: "透视 Content Stream 中逐段文本渲染块",
+    hint: "透视 Content Stream 中逐段文本渲染块；双击控件查看定位与坐标",
     swatchClass: "bg-amber-500",
   },
   {
@@ -321,6 +326,40 @@ const XRAY_ITEMS: ReadonlyArray<{
             </p>
           </PopoverContent>
         </Popover>
+        <template v-if="xray.textRuns">
+          <button
+            type="button"
+            :aria-pressed="probeCrosshair"
+            aria-label="控件十字定位线"
+            title="显示/隐藏控件中心十字定位线"
+            class="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] font-normal tracking-[-0.01em] transition-[color,background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.96] motion-reduce:active:scale-100"
+            :class="
+              probeCrosshair
+                ? 'bg-primary text-primary-foreground hover:bg-primary-focus'
+                : 'text-foreground hover:bg-foreground/[0.05]'
+            "
+            @click="emit('update:probe-crosshair', !probeCrosshair)"
+          >
+            <Crosshair class="size-3.5 shrink-0" />
+            <span class="dock-label">十字线</span>
+          </button>
+          <button
+            type="button"
+            :aria-pressed="probeDiagonal"
+            aria-label="控件对角虚线"
+            title="显示/隐藏控件对角虚线定位线"
+            class="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] font-normal tracking-[-0.01em] transition-[color,background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.96] motion-reduce:active:scale-100"
+            :class="
+              probeDiagonal
+                ? 'bg-primary text-primary-foreground hover:bg-primary-focus'
+                : 'text-foreground hover:bg-foreground/[0.05]'
+            "
+            @click="emit('update:probe-diagonal', !probeDiagonal)"
+          >
+            <MoveDiagonal2 class="size-3.5 shrink-0" />
+            <span class="dock-label">对角虚线</span>
+          </button>
+        </template>
       </div>
 
       <template v-if="placementEnabled">

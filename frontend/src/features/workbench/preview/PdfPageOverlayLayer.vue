@@ -205,6 +205,39 @@ const xrayHotspots = computed(() => {
   return items;
 });
 
+const probedControl = computed(() => {
+  const view = props.viewport;
+  const control = overlay.inspectedControl.value;
+  if (
+    !view ||
+    !overlay.xray.value.textRuns ||
+    !control ||
+    control.pageNumber !== props.pageNumber
+  ) {
+    return undefined;
+  }
+  const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = control.rect;
+  const [px, py] = view.convertToViewportPoint((x1 + x2) / 2, (y1 + y2) / 2);
+  if (px === undefined || py === undefined || !Number.isFinite(px) || !Number.isFinite(py)) {
+    return undefined;
+  }
+  return {
+    rectStyle: rectangleStyle(view, control.rect),
+    centerX: px,
+    centerY: py,
+  };
+});
+
+function inspectMarker(marker: PageMarker) {
+  if (!overlay.xray.value.textRuns) return;
+  overlay.onInspectControl({
+    pageNumber: props.pageNumber,
+    name: marker.name,
+    kind: marker.kind,
+    rect: marker.rect,
+  });
+}
+
 function cancelFlashAnimation() {
   streamFlashAnimation?.cancel();
   streamFlashAnimation = undefined;
@@ -321,9 +354,11 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
       :key="marker.key"
       type="button"
       :aria-label="`定位字段 ${marker.name}`"
+      :title="overlay.xray.value.textRuns ? '双击查看控件定位与坐标信息' : undefined"
       :class="{ selected: marker.name === overlay.activeField.value }"
       :style="marker.style"
       @click="selectMarker(marker, $event)"
+      @dblclick.stop="inspectMarker(marker)"
     ></button>
   </div>
   <template v-if="pageReady && !renderError">
@@ -366,6 +401,32 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
         <span class="xray-hotspot-label">{{ spot.label }}</span>
       </span>
     </div>
+    <template v-if="probedControl">
+      <div v-if="overlay.probeCrosshair.value" class="probe-crosshair" aria-hidden="true">
+        <span class="probe-cross-h" :style="{ top: `${probedControl.centerY}px` }"></span>
+        <span class="probe-cross-v" :style="{ left: `${probedControl.centerX}px` }"></span>
+        <span
+          class="probe-cross-dot"
+          :style="{ left: `${probedControl.centerX}px`, top: `${probedControl.centerY}px` }"
+        ></span>
+      </div>
+      <span
+        v-if="overlay.probeDiagonal.value"
+        class="probe-box"
+        :style="probedControl.rectStyle"
+        aria-hidden="true"
+      >
+        <svg
+          class="probe-diagonals"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          focusable="false"
+        >
+          <line x1="0" y1="0" x2="100" y2="100" vector-effect="non-scaling-stroke" />
+          <line x1="100" y1="0" x2="0" y2="100" vector-effect="non-scaling-stroke" />
+        </svg>
+      </span>
+    </template>
     <span
       v-if="streamHoverBox"
       class="stream-hover"
@@ -535,6 +596,52 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
   border-radius: 0;
   background: transparent;
   cursor: crosshair;
+}
+.probe-crosshair {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.probe-cross-h,
+.probe-cross-v {
+  position: absolute;
+  background: rgb(225 29 72 / 70%);
+}
+.probe-cross-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.probe-cross-v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.probe-cross-dot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid #e11d48;
+  border-radius: 9999px;
+  background: #ffffff;
+  transform: translate(-50%, -50%);
+}
+.probe-box {
+  position: absolute;
+  pointer-events: none;
+}
+.probe-diagonals {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.probe-diagonals line {
+  stroke: #e11d48;
+  stroke-width: 1;
+  stroke-dasharray: 5 4;
+  opacity: 0.85;
 }
 .xray-layer {
   position: absolute;

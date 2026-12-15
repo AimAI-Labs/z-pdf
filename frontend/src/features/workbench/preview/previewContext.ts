@@ -1,8 +1,15 @@
 import type { ComputedRef, InjectionKey, Ref } from "vue";
 import type { Viewport } from "@/lib/pdfjs";
-import type { StreamHighlight, XRayOptions } from "../api";
+import type { Field, StreamHighlight, XRayOptions } from "../api";
 import type { TextEditing } from "../edit/useTextEditing";
 import type { XfaPageField } from "../xfaLocate";
+
+export interface InspectedControl {
+  pageNumber: number;
+  name: string;
+  kind?: Field["kind"];
+  rect: readonly number[];
+}
 
 export interface DocumentSlideState {
   direction: -1 | 0 | 1;
@@ -24,6 +31,10 @@ export interface PreviewOverlayContext {
   showGuides: Ref<boolean>;
   pinGuidesEnabled: Ref<boolean>;
   xray: Ref<XRayOptions>;
+  inspectedControl: Ref<InspectedControl | undefined>;
+  probeCrosshair: Ref<boolean>;
+  probeDiagonal: Ref<boolean>;
+  onInspectControl: (control: InspectedControl | undefined) => void;
   ocgVisibility: ComputedRef<ReadonlyMap<string, boolean> | undefined>;
   documentSlide: Ref<DocumentSlideState>;
   onSelectField: (name: string) => void;
