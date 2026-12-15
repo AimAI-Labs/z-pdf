@@ -15,18 +15,19 @@ import {
   RotateCw,
   Trash2,
 } from "@lucide/vue";
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import AppTopBar from "@/components/shared/AppTopBar.vue";
 import ToolbarOverflow from "@/components/shared/ToolbarOverflow.vue";
-import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { PAGE_PRESETS } from "../presets";
 import { CAPSULE_GROUP_CLASS, CAPSULE_ICON_BUTTON_CLASS } from "../composerUi";
+import ComposerSelect from "./ComposerSelect.vue";
 
 const exportFilename = defineModel<string>("exportFilename", { required: true });
 const zoom = defineModel<number | "fit">("zoom", { required: true });
 
-defineProps<{
+const props = defineProps<{
   currentPagePresetId: string;
   currentPageIndex: number;
   pageCount: number;
@@ -53,6 +54,25 @@ const emit = defineEmits<{
   "clear-canvas": [];
   "export-pdf": [];
 }>();
+
+const presetOptions = computed(() => [
+  ...PAGE_PRESETS.map((preset) => ({ value: preset.id, label: preset.id })),
+  ...(props.currentPagePresetId === "CUSTOM" ? [{ value: "CUSTOM", label: "自定义" }] : []),
+]);
+
+const zoomValue = computed({
+  get: () => (zoom.value === "fit" ? "fit" : String(zoom.value)),
+  set: (value: string) => {
+    zoom.value = value === "fit" ? "fit" : Number(value);
+  },
+});
+
+const ZOOM_OPTIONS = [
+  { value: "fit", label: "适合宽度" },
+  { value: "0.75", label: "75%" },
+  { value: "1", label: "100%" },
+  { value: "1.25", label: "125%" },
+];
 </script>
 
 <template>
@@ -69,7 +89,6 @@ const emit = defineEmits<{
         >
           <span class="max-sm:hidden">表单控件</span>拼装器
         </h1>
-        <StatusBadge class="hidden shrink-0 2xl:inline-flex">IndexedDB 复用库</StatusBadge>
       </div>
     </template>
 
@@ -86,17 +105,13 @@ const emit = defineEmits<{
             />
           </label>
           <div :class="CAPSULE_GROUP_CLASS">
-            <select
-              :value="currentPagePresetId"
+            <ComposerSelect
+              variant="capsule"
+              :model-value="currentPagePresetId"
+              :options="presetOptions"
               aria-label="纸张规格"
-              class="h-7 rounded-full bg-transparent px-1.5 text-[12px] text-foreground outline-none"
-              @change="emit('change-preset', ($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="preset in PAGE_PRESETS" :key="preset.id" :value="preset.id">
-                {{ preset.id }}
-              </option>
-              <option v-if="currentPagePresetId === 'CUSTOM'" value="CUSTOM">自定义</option>
-            </select>
+              @update:model-value="emit('change-preset', $event)"
+            />
             <button
               type="button"
               :class="CAPSULE_ICON_BUTTON_CLASS"
@@ -153,16 +168,12 @@ const emit = defineEmits<{
           </div>
 
           <div :class="CAPSULE_GROUP_CLASS">
-            <select
-              v-model="zoom"
+            <ComposerSelect
+              v-model="zoomValue"
+              variant="capsule"
+              :options="ZOOM_OPTIONS"
               aria-label="画布缩放比例"
-              class="h-7 rounded-full bg-transparent px-1.5 text-[12px] tabular-nums text-foreground outline-none"
-            >
-              <option value="fit">适合宽度</option>
-              <option :value="0.75">75%</option>
-              <option :value="1">100%</option>
-              <option :value="1.25">125%</option>
-            </select>
+            />
             <button
               type="button"
               :class="[
@@ -261,13 +272,16 @@ const emit = defineEmits<{
   .composer-controls {
     justify-content: space-between;
   }
-  .composer-controls button {
+  .composer-controls button:not([role="combobox"]) {
     width: 2.75rem;
     height: 2.75rem;
   }
-  .composer-controls select {
+  .composer-controls button[role="combobox"] {
     flex: 1;
+    width: auto;
     height: 2.75rem;
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
     font-size: 1rem;
   }
 }

@@ -176,6 +176,42 @@
   box-shadow: var(--apple-overlay-shadow);
 }
 
+/* Apple 风格下拉菜单：以触发器为原点轻柔展开与收起 */
+@keyframes apple-select-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes apple-select-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97) translateY(-2px);
+  }
+}
+
+.apple-select-content {
+  transform-origin: var(--reka-select-content-transform-origin);
+  will-change: transform, opacity;
+}
+
+.apple-select-content[data-state="open"] {
+  animation: apple-select-in 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.apple-select-content[data-state="closed"] {
+  animation: apple-select-out 120ms ease-in;
+}
+
 /* 主题切换：以点击位置为圆心的水滴扩散 */
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -265,5 +301,31 @@
   .fade-soft-enter-active,
   .fade-soft-leave-active {
     transition: opacity 100ms ease-out;
+  }
+
+  .apple-select-content[data-state="open"] {
+    animation: apple-select-fade-in 120ms ease-out;
+  }
+
+  .apple-select-content[data-state="closed"] {
+    animation: apple-select-fade-out 100ms ease-in;
+  }
+}
+
+@keyframes apple-select-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes apple-select-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }

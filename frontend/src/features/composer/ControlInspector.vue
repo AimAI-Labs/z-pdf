@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import ControlKindBadge from "./components/ControlKindBadge.vue";
 import ControlOptionsSection from "./components/ControlOptionsSection.vue";
 import PageLayerList from "./components/PageLayerList.vue";
+import ComposerSelect from "./components/ComposerSelect.vue";
 import TableBlockInspectorSection from "./components/TableBlockInspectorSection.vue";
 import {
   FIELD_CLASS,
@@ -31,6 +32,23 @@ const emit = defineEmits<{
   saveToFolder: [item: CanvasControl];
   remove: [instanceId: string];
 }>();
+
+const LABEL_POSITION_OPTIONS = [
+  { value: "NONE", label: "不显示" },
+  { value: "LEFT", label: "左侧" },
+  { value: "TOP", label: "上方" },
+];
+
+const TEXT_ALIGN_OPTIONS = [
+  { value: "LEFT", label: "左对齐" },
+  { value: "CENTER", label: "居中" },
+  { value: "RIGHT", label: "右对齐" },
+];
+
+const RADIO_DIRECTION_OPTIONS = [
+  { value: "horizontal", label: "横向排列" },
+  { value: "vertical", label: "纵向排列" },
+];
 
 const hasOptions = computed(() => props.item?.kind === "SELECT" || props.item?.kind === "RADIO");
 
@@ -60,7 +78,7 @@ function updateNumber(
 
 <template>
   <aside
-    class="flex h-full min-h-0 w-[20rem] shrink-0 flex-col border-l border-border bg-card max-[1100px]:w-full max-[1100px]:border-l-0 max-[1100px]:overflow-y-auto max-[1100px]:[&_:is(input:not([type=checkbox]),select)]:min-h-11 max-[1100px]:[&_:is(input:not([type=checkbox]),select)]:text-base"
+    class="flex h-full min-h-0 w-[20rem] shrink-0 flex-col border-l border-border bg-card max-[1100px]:w-full max-[1100px]:border-l-0 max-[1100px]:overflow-y-auto max-[1100px]:[&_:is(input:not([type=checkbox]),select,[role=combobox])]:min-h-11 max-[1100px]:[&_:is(input:not([type=checkbox]),select,[role=combobox])]:text-base"
   >
     <div class="shrink-0 border-b border-foreground/[0.06] px-5 py-4">
       <div class="flex items-center justify-between gap-2">
@@ -109,20 +127,17 @@ function updateNumber(
           <div v-if="supportsLabelLayout" class="grid grid-cols-2 gap-2.5">
             <div class="space-y-1.5">
               <label for="insp-label-pos" :class="FIELD_LABEL_CLASS">标签布局</label>
-              <select
+              <ComposerSelect
                 id="insp-label-pos"
-                :value="item.labelPosition ?? 'NONE'"
-                :class="FIELD_CLASS"
-                @change="
+                :model-value="item.labelPosition ?? 'NONE'"
+                :options="LABEL_POSITION_OPTIONS"
+                aria-label="标签布局"
+                @update:model-value="
                   emit('update', item.instanceId, {
-                    labelPosition: ($event.target as HTMLSelectElement).value as LabelPosition,
+                    labelPosition: $event as LabelPosition,
                   })
                 "
-              >
-                <option value="NONE">不显示</option>
-                <option value="LEFT">左侧</option>
-                <option value="TOP">上方</option>
-              </select>
+              />
             </div>
             <div v-if="item.labelPosition === 'LEFT'" class="space-y-1.5">
               <label for="insp-label-width" :class="FIELD_LABEL_CLASS">标签宽 (pt)</label>
@@ -301,39 +316,30 @@ function updateNumber(
               class="space-y-1.5"
             >
               <label for="insp-align" :class="FIELD_HINT_LABEL_CLASS">文本对齐</label>
-              <select
+              <ComposerSelect
                 id="insp-align"
-                :value="item.align ?? 'LEFT'"
-                :class="FIELD_CLASS"
-                @change="
-                  emit('update', item.instanceId, {
-                    align: ($event.target as HTMLSelectElement).value as TextAlign,
-                  })
+                :model-value="item.align ?? 'LEFT'"
+                :options="TEXT_ALIGN_OPTIONS"
+                aria-label="文本对齐"
+                @update:model-value="
+                  emit('update', item.instanceId, { align: $event as TextAlign })
                 "
-              >
-                <option value="LEFT">左对齐</option>
-                <option value="CENTER">居中</option>
-                <option value="RIGHT">右对齐</option>
-              </select>
+              />
             </div>
 
             <div v-else-if="item.kind === 'RADIO'" class="space-y-1.5">
               <label for="insp-radio-dir" :class="FIELD_HINT_LABEL_CLASS">选项排列</label>
-              <select
+              <ComposerSelect
                 id="insp-radio-dir"
-                :value="item.radioDirection ?? 'horizontal'"
-                :class="FIELD_CLASS"
-                @change="
+                :model-value="item.radioDirection ?? 'horizontal'"
+                :options="RADIO_DIRECTION_OPTIONS"
+                aria-label="选项排列"
+                @update:model-value="
                   emit('update', item.instanceId, {
-                    radioDirection: ($event.target as HTMLSelectElement).value as
-                      | 'horizontal'
-                      | 'vertical',
+                    radioDirection: $event as 'horizontal' | 'vertical',
                   })
                 "
-              >
-                <option value="horizontal">横向排列</option>
-                <option value="vertical">纵向排列</option>
-              </select>
+              />
             </div>
           </div>
 

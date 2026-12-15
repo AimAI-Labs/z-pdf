@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { FolderPlus } from "@lucide/vue";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { FIELD_CLASS, FIELD_LABEL_CLASS } from "../composerUi";
 import type { ProjectFolder } from "../types";
+import ComposerSelect from "./ComposerSelect.vue";
 
 const selectedFolderId = defineModel<string>("selectedFolderId", { required: true });
 
@@ -15,6 +16,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   "create-folder": [name: string];
 }>();
+
+const folderOptions = computed(() =>
+  props.folders.map((folder) => ({ value: folder.id, label: folder.name })),
+);
 
 const creatingInlineFolder = ref(false);
 const inlineFolderName = ref("");
@@ -73,15 +78,13 @@ defineExpose({ resetInline });
         <label for="import-target-folder" :class="[FIELD_LABEL_CLASS, 'shrink-0']">
           保存至项目文件夹
         </label>
-        <select
+        <ComposerSelect
           id="import-target-folder"
           v-model="selectedFolderId"
-          :class="cn(FIELD_CLASS, 'h-8 min-w-0 max-w-xs flex-1 px-2.5 text-[13px]')"
-        >
-          <option v-for="folder in folders" :key="folder.id" :value="folder.id">
-            {{ folder.name }}
-          </option>
-        </select>
+          :options="folderOptions"
+          placeholder="选择项目文件夹"
+          class="h-8 min-h-8 min-w-0 max-w-xs flex-1 px-2.5 text-[13px]"
+        />
       </div>
       <Button
         type="button"
