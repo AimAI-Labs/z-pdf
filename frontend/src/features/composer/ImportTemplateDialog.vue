@@ -120,18 +120,22 @@ function handleOpenChange(open: boolean) {
     <DialogContent class="max-w-[min(48rem,calc(100%-2rem))] p-0">
       <div
         v-if="template"
-        class="flex max-h-[86dvh] flex-col overflow-y-auto max-sm:[&>div]:px-3 max-sm:[&>div]:shrink-0"
+        class="flex max-h-[86dvh] flex-col overflow-y-auto max-sm:[&>div]:px-4 max-sm:[&>div]:shrink-0"
       >
-        <div class="flex items-start justify-between gap-3 border-b border-border px-6 py-4">
-          <div class="flex items-center gap-3 min-w-0">
+        <div
+          class="flex items-start justify-between gap-3 border-b border-foreground/[0.06] px-6 py-5"
+        >
+          <div class="flex min-w-0 items-center gap-3">
             <div
-              class="hidden size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary sm:flex"
+              class="hidden size-11 shrink-0 items-center justify-center rounded-lg bg-primary/[0.08] text-primary sm:flex"
             >
-              <FileUp class="size-4.5" />
+              <FileUp class="size-5" />
             </div>
-            <div class="min-w-0">
+            <div class="min-w-0 space-y-0.5">
               <div class="flex flex-wrap items-center gap-2">
-                <DialogTitle class="text-[15px] font-semibold tracking-[-0.018em] sm:text-[17px]">
+                <DialogTitle
+                  class="font-display text-[17px] font-semibold tracking-[-0.025em] sm:text-[19px]"
+                >
                   导入 PDF 模板并拆分表单控件
                 </DialogTitle>
                 <StatusBadge :tone="sourceBadge.tone">{{ sourceBadge.label }}</StatusBadge>
@@ -150,7 +154,7 @@ function handleOpenChange(open: boolean) {
           <DialogClose as-child>
             <button
               type="button"
-              class="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              class="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               aria-label="关闭弹窗"
             >
               <X class="size-4" />
@@ -159,19 +163,19 @@ function handleOpenChange(open: boolean) {
         </div>
 
         <div
-          class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/50 px-6 py-2.5"
+          class="flex flex-wrap items-center justify-between gap-2.5 border-b border-foreground/[0.06] bg-secondary/40 px-6 py-3"
         >
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2.5">
             <span class="text-[12px] font-medium text-muted-foreground">拆分模式</span>
-            <div class="inline-flex rounded-sm border border-input bg-card p-0.5">
+            <div class="inline-flex rounded-full bg-muted p-0.5">
               <button
                 type="button"
                 :disabled="reparsing"
                 :class="[
-                  'rounded-xs px-2.5 py-1 text-[12px] transition-colors disabled:opacity-60',
+                  'rounded-full border px-3 py-1 text-[12px] font-medium tracking-[-0.01em] transition-colors duration-150 disabled:opacity-60',
                   parseMode === 'AUTO'
-                    ? 'bg-primary text-primary-foreground font-medium'
-                    : 'text-foreground hover:bg-muted',
+                    ? 'border-foreground/[0.06] bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
                 ]"
                 @click="parseMode !== 'AUTO' && emit('change-mode', 'AUTO')"
               >
@@ -181,10 +185,10 @@ function handleOpenChange(open: boolean) {
                 type="button"
                 :disabled="reparsing"
                 :class="[
-                  'rounded-xs px-2.5 py-1 text-[12px] transition-colors disabled:opacity-60',
+                  'rounded-full border px-3 py-1 text-[12px] font-medium tracking-[-0.01em] transition-colors duration-150 disabled:opacity-60',
                   parseMode === 'TABLE_CELLS'
-                    ? 'bg-primary text-primary-foreground font-medium'
-                    : 'text-foreground hover:bg-muted',
+                    ? 'border-foreground/[0.06] bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
                 ]"
                 @click="parseMode !== 'TABLE_CELLS' && emit('change-mode', 'TABLE_CELLS')"
               >
@@ -192,8 +196,8 @@ function handleOpenChange(open: boolean) {
               </button>
             </div>
           </div>
-          <span v-if="reparsing" class="text-[12px] text-primary">正在重新拆解…</span>
-          <span v-else class="text-[11px] text-muted-foreground">
+          <span v-if="reparsing" class="text-[12px] font-medium text-primary">正在重新拆解…</span>
+          <span v-else class="text-[12px] text-muted-foreground">
             {{
               parseMode === "TABLE_CELLS"
                 ? "按闭合表格框线拆为整体区块，保留格内文字与填写项"
@@ -204,7 +208,7 @@ function handleOpenChange(open: boolean) {
 
         <div
           v-if="template.notice"
-          class="border-b border-border bg-primary/[0.04] px-6 py-2 text-[12px] text-foreground/85"
+          class="border-b border-foreground/[0.06] bg-primary/[0.04] px-6 py-2.5 text-[12px] leading-relaxed text-foreground/80"
         >
           {{ template.notice }}
         </div>
@@ -227,27 +231,35 @@ function handleOpenChange(open: boolean) {
         />
 
         <div
-          class="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-6 py-3.5"
+          class="flex flex-wrap items-center justify-between gap-3 border-t border-foreground/[0.06] bg-secondary/30 px-6 py-4"
         >
           <label
             v-if="allControls.length > 0"
-            class="flex cursor-pointer items-center gap-2 text-[12px] text-foreground"
+            class="flex cursor-pointer items-center gap-2 text-[13px] tracking-[-0.01em] text-foreground"
           >
-            <input v-model="attachBackground" type="checkbox" class="size-3.5 accent-primary" />
+            <input v-model="attachBackground" type="checkbox" class="size-4 accent-primary" />
             铺入画布时附带原 PDF 参考底图（仅内存预览）
           </label>
-          <p v-else class="text-[12px] text-muted-foreground">
+          <p v-else class="text-[13px] text-muted-foreground">
             参考底图仅存在浏览器内存中，不会写入 IndexedDB 或服务端
           </p>
 
           <div
-            class="flex flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:[&>button]:min-h-11 max-sm:[&>button:last-child]:grow"
+            class="flex flex-wrap items-center justify-end gap-1.5 max-sm:w-full max-sm:[&>button]:min-h-11 max-sm:[&>button:last-child]:grow"
           >
-            <Button type="button" variant="outline" size="sm" @click="emit('close')">取消</Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="rounded-full"
+              @click="emit('close')"
+            >
+              取消
+            </Button>
             <template v-if="allControls.length > 0">
               <Button
                 type="button"
-                variant="secondary"
+                variant="secondary-pill"
                 size="sm"
                 :disabled="selectedControls.length === 0 || !selectedFolderId"
                 @click="handleSave(false)"

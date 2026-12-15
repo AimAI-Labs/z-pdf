@@ -21,6 +21,7 @@ import ToolbarOverflow from "@/components/shared/ToolbarOverflow.vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { PAGE_PRESETS } from "../presets";
+import { CAPSULE_GROUP_CLASS, CAPSULE_ICON_BUTTON_CLASS } from "../composerUi";
 
 const exportFilename = defineModel<string>("exportFilename", { required: true });
 const zoom = defineModel<number | "fit">("zoom", { required: true });
@@ -62,35 +63,33 @@ const emit = defineEmits<{
           <ArrowLeft aria-hidden="true" />
         </RouterLink>
       </Button>
-      <div class="flex min-w-0 shrink items-center gap-2">
-        <h1 class="min-w-0 truncate text-[16px] font-semibold tracking-[-0.018em] text-foreground">
+      <div class="flex min-w-0 shrink items-center gap-2.5">
+        <h1
+          class="min-w-0 truncate font-display text-[17px] font-semibold tracking-[-0.02em] text-foreground"
+        >
           <span class="max-sm:hidden">表单控件</span>拼装器
         </h1>
-        <StatusBadge class="hidden shrink-0 2xl:inline-flex" tone="ok"
-          >IndexedDB 复用库</StatusBadge
-        >
+        <StatusBadge class="hidden shrink-0 2xl:inline-flex">IndexedDB 复用库</StatusBadge>
       </div>
     </template>
 
     <template #right>
       <ToolbarOverflow label="页面与画布设置">
         <template #settings>
-          <label class="flex items-center gap-2 text-sm">
+          <label class="flex items-center gap-2 text-[13px]">
             <span class="shrink-0 min-[1100px]:hidden">文件名</span>
             <input
               v-model="exportFilename"
               type="text"
               aria-label="导出 PDF 文件名"
-              class="h-8 w-40 min-w-0 max-[1100px]:h-11 max-[1100px]:flex-1 max-[1100px]:text-base rounded-sm border border-input bg-card px-2.5 text-[12px] text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              class="h-8 w-40 min-w-0 max-[1100px]:h-11 max-[1100px]:flex-1 max-[1100px]:text-base rounded-md border border-input bg-card px-3 text-[13px] tracking-[-0.01em] text-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring"
             />
           </label>
-          <div
-            class="composer-controls flex items-center gap-1 rounded-sm border border-input bg-card px-1.5 py-0.5"
-          >
+          <div :class="CAPSULE_GROUP_CLASS">
             <select
               :value="currentPagePresetId"
               aria-label="纸张规格"
-              class="h-7 bg-transparent text-[12px] text-foreground outline-none"
+              class="h-7 rounded-full bg-transparent px-1.5 text-[12px] text-foreground outline-none"
               @change="emit('change-preset', ($event.target as HTMLSelectElement).value)"
             >
               <option v-for="preset in PAGE_PRESETS" :key="preset.id" :value="preset.id">
@@ -100,68 +99,64 @@ const emit = defineEmits<{
             </select>
             <button
               type="button"
-              class="flex size-7 items-center justify-center rounded-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+              :class="CAPSULE_ICON_BUTTON_CLASS"
               title="切换横/纵向"
               aria-label="切换页面方向"
               @click="emit('toggle-orientation')"
             >
-              <RotateCw class="size-3.5" />
+              <RotateCw class="size-3.5" aria-hidden="true" />
             </button>
           </div>
-          <div
-            class="composer-controls flex items-center gap-1 rounded-sm border border-input bg-card px-1.5 py-0.5"
-          >
+          <div :class="CAPSULE_GROUP_CLASS">
             <button
               type="button"
-              class="flex size-7 items-center justify-center rounded-xs text-muted-foreground hover:bg-accent disabled:opacity-35"
+              :class="CAPSULE_ICON_BUTTON_CLASS"
               :disabled="currentPageIndex === 0"
               aria-label="上一页"
               title="上一页"
               @click="emit('prev-page')"
             >
-              <ChevronLeft class="size-3.5" />
+              <ChevronLeft class="size-3.5" aria-hidden="true" />
             </button>
-            <span class="px-1 text-[12px] tabular-nums text-foreground">
+            <span class="px-1 text-[12px] font-medium tabular-nums text-foreground">
               {{ currentPageIndex + 1 }} / {{ pageCount }}
             </span>
             <button
               type="button"
-              class="flex size-7 items-center justify-center rounded-xs text-muted-foreground hover:bg-accent disabled:opacity-35"
+              :class="CAPSULE_ICON_BUTTON_CLASS"
               :disabled="currentPageIndex >= pageCount - 1"
               aria-label="下一页"
               title="下一页"
               @click="emit('next-page')"
             >
-              <ChevronRight class="size-3.5" />
+              <ChevronRight class="size-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
-              class="flex size-7 items-center justify-center rounded-xs text-primary hover:bg-primary/10"
+              :class="[CAPSULE_ICON_BUTTON_CLASS, 'text-primary hover:bg-primary/10']"
               title="新增一页"
               aria-label="新增一页"
               @click="emit('add-page')"
             >
-              <FilePlus2 class="size-3.5" />
+              <FilePlus2 class="size-3.5" aria-hidden="true" />
             </button>
             <button
               v-if="pageCount > 1"
               type="button"
-              class="flex size-7 items-center justify-center rounded-xs text-destructive hover:bg-destructive/10"
+              :class="[CAPSULE_ICON_BUTTON_CLASS, 'hover:bg-destructive/10 hover:text-destructive']"
               title="删除当前页"
               aria-label="删除当前页"
               @click="emit('remove-page')"
             >
-              <Trash2 class="size-3.5" />
+              <Trash2 class="size-3.5" aria-hidden="true" />
             </button>
           </div>
 
-          <div
-            class="composer-controls flex items-center gap-1 rounded-sm border border-input bg-card px-1.5 py-0.5"
-          >
+          <div :class="CAPSULE_GROUP_CLASS">
             <select
               v-model="zoom"
               aria-label="画布缩放比例"
-              class="h-7 bg-transparent text-[12px] tabular-nums text-foreground outline-none"
+              class="h-7 rounded-full bg-transparent px-1.5 text-[12px] tabular-nums text-foreground outline-none"
             >
               <option value="fit">适合宽度</option>
               <option :value="0.75">75%</option>
@@ -171,8 +166,10 @@ const emit = defineEmits<{
             <button
               type="button"
               :class="[
-                'flex size-7 items-center justify-center rounded-xs',
-                snapToGrid ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent',
+                CAPSULE_ICON_BUTTON_CLASS,
+                snapToGrid
+                  ? 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
+                  : '',
               ]"
               aria-label="网格对齐"
               :aria-pressed="snapToGrid"
@@ -183,28 +180,25 @@ const emit = defineEmits<{
             </button>
           </div>
 
-          <div
-            v-if="hasAnyBackground"
-            class="composer-controls flex items-center gap-1 rounded-sm border border-input bg-card px-1.5 py-0.5"
-          >
+          <div v-if="hasAnyBackground" :class="CAPSULE_GROUP_CLASS">
             <button
               type="button"
-              class="flex size-7 items-center justify-center rounded-xs hover:bg-accent"
+              :class="CAPSULE_ICON_BUTTON_CLASS"
               :aria-label="showBackground ? '隐藏底图' : '显示底图'"
               :title="showBackground ? '隐藏底图' : '显示底图'"
               @click="emit('toggle-background')"
             >
               <Eye v-if="showBackground" class="size-3.5 text-primary" aria-hidden="true" />
-              <EyeOff v-else class="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <EyeOff v-else class="size-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
-              class="flex size-7 items-center justify-center rounded-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              :class="[CAPSULE_ICON_BUTTON_CLASS, 'hover:bg-destructive/10 hover:text-destructive']"
               title="移除参考底图"
               aria-label="移除参考底图"
               @click="emit('clear-backgrounds')"
             >
-              <Trash2 class="size-3.5" />
+              <Trash2 class="size-3.5" aria-hidden="true" />
             </button>
           </div>
         </template>
@@ -233,8 +227,8 @@ const emit = defineEmits<{
       </ToolbarOverflow>
       <Button
         type="button"
-        variant="secondary"
-        size="icon"
+        variant="secondary-pill"
+        size="sm"
         :aria-label="busyParsing ? '正在拆分模板' : '导入模板'"
         :title="busyParsing ? '正在拆分模板' : '导入模板'"
         :disabled="busyParsing || busyExporting"
@@ -242,12 +236,13 @@ const emit = defineEmits<{
       >
         <LoaderCircle v-if="busyParsing" class="motion-safe:animate-spin" aria-hidden="true" />
         <FileUp v-else aria-hidden="true" />
+        <span class="hidden 2xl:inline">{{ busyParsing ? "拆分中" : "导入模板" }}</span>
       </Button>
 
       <Button
         type="button"
         variant="default"
-        size="icon"
+        size="sm"
         :aria-label="busyExporting ? '正在生成 PDF' : '导出 PDF'"
         :title="busyExporting ? '正在生成 PDF' : `导出 PDF（${totalCanvasControls} 个控件）`"
         :disabled="totalCanvasControls === 0 || busyExporting"
@@ -255,6 +250,7 @@ const emit = defineEmits<{
       >
         <LoaderCircle v-if="busyExporting" class="motion-safe:animate-spin" aria-hidden="true" />
         <Download v-else aria-hidden="true" />
+        <span class="hidden 2xl:inline">{{ busyExporting ? "生成中" : "导出 PDF" }}</span>
       </Button>
     </template>
   </AppTopBar>

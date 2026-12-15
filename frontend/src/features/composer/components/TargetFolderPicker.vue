@@ -2,6 +2,8 @@
 import { FolderPlus } from "@lucide/vue";
 import { ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { FIELD_CLASS, FIELD_LABEL_CLASS } from "../composerUi";
 import type { ProjectFolder } from "../types";
 
 const selectedFolderId = defineModel<string>("selectedFolderId", { required: true });
@@ -65,16 +67,16 @@ defineExpose({ resetInline });
 </script>
 
 <template>
-  <div class="border-b border-border bg-secondary/70 px-6 py-3.5 space-y-2.5">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2 min-w-0 flex-1 max-sm:basis-full">
-        <label for="import-target-folder" class="shrink-0 text-[13px] font-medium text-foreground">
+  <div class="space-y-3 border-b border-foreground/[0.06] bg-secondary/40 px-6 py-4">
+    <div class="flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex min-w-0 flex-1 items-center gap-2.5 max-sm:basis-full">
+        <label for="import-target-folder" :class="[FIELD_LABEL_CLASS, 'shrink-0']">
           保存至项目文件夹
         </label>
         <select
           id="import-target-folder"
           v-model="selectedFolderId"
-          class="h-8 min-w-0 flex-1 max-w-xs rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          :class="cn(FIELD_CLASS, 'h-8 min-w-0 max-w-xs flex-1 px-2.5 text-[13px]')"
         >
           <option v-for="folder in folders" :key="folder.id" :value="folder.id">
             {{ folder.name }}
@@ -83,7 +85,7 @@ defineExpose({ resetInline });
       </div>
       <Button
         type="button"
-        variant="outline"
+        variant="secondary-pill"
         size="xs"
         @click="creatingInlineFolder = !creatingInlineFolder"
       >
@@ -98,7 +100,7 @@ defineExpose({ resetInline });
         type="text"
         maxlength="48"
         placeholder="输入新项目文件夹名称"
-        class="h-8 min-w-[13rem] flex-1 rounded-sm border border-input bg-card px-2.5 text-[13px] focus-visible:outline-2 focus-visible:outline-ring"
+        :class="cn(FIELD_CLASS, 'h-8 min-w-[13rem] flex-1 px-2.5 text-[13px]')"
         @keydown.enter.prevent="submitInlineFolder"
       />
       <Button type="button" variant="default" size="xs" @click="submitInlineFolder">

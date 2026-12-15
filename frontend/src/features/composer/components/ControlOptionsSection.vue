@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Plus, Trash2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { FIELD_CLASS, SECTION_TITLE_CLASS } from "../composerUi";
 import type { CanvasControl, ControlOption } from "../types";
 
 const props = defineProps<{
@@ -53,17 +55,21 @@ function removeOption(index: number) {
 </script>
 
 <template>
-  <section class="space-y-2.5 border-t border-foreground/[0.06] pt-4">
-    <div class="flex items-center justify-between">
-      <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-        选项配置
-      </h3>
-      <Button type="button" variant="ghost" size="xs" @click="addOption">
+  <section class="space-y-3 border-t border-foreground/[0.06] pt-5">
+    <div class="flex items-center justify-between gap-2">
+      <h3 :class="SECTION_TITLE_CLASS">选项配置</h3>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        class="rounded-full text-primary hover:bg-primary/[0.07] hover:text-primary"
+        @click="addOption"
+      >
         <Plus class="size-3.5" />
         添加选项
       </Button>
     </div>
-    <div class="space-y-1.5">
+    <div class="space-y-2">
       <div
         v-for="(opt, idx) in item.options ?? []"
         :key="stableOptionKey(opt)"
@@ -74,7 +80,7 @@ function removeOption(index: number) {
           type="text"
           aria-label="选项显示文字"
           placeholder="显示名"
-          class="h-7 min-w-0 flex-1 rounded-sm border border-input bg-background px-2 text-[12px]"
+          :class="cn(FIELD_CLASS, 'h-8 min-w-0 flex-1 px-2.5 text-[12px]')"
           @input="updateOption(idx, 'label', ($event.target as HTMLInputElement).value)"
         />
         <input
@@ -82,12 +88,12 @@ function removeOption(index: number) {
           type="text"
           aria-label="选项导出值"
           placeholder="导出值"
-          class="h-7 w-20 rounded-sm border border-input bg-background px-2 font-mono text-[11px]"
+          :class="cn(FIELD_CLASS, 'h-8 w-20 px-2.5 font-mono text-[11px]')"
           @input="updateOption(idx, 'value', ($event.target as HTMLInputElement).value)"
         />
         <button
           type="button"
-          class="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+          class="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
           :disabled="(item.options?.length ?? 0) <= 1"
           aria-label="删除选项"
           @click="removeOption(idx)"

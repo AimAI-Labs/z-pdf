@@ -9,6 +9,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FIELD_CLASS, FIELD_LABEL_CLASS } from "./composerUi";
 
 const props = defineProps<{
   open: boolean;
@@ -79,17 +80,17 @@ function handleSubmit() {
     >
       <form class="flex flex-col gap-5 p-6" novalidate @submit.prevent="handleSubmit">
         <div class="flex items-start justify-between gap-3">
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-3">
             <div
-              class="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary"
+              class="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/[0.08] text-primary"
             >
-              <FolderPlus class="size-4.5" />
+              <FolderPlus class="size-5" />
             </div>
-            <div>
-              <DialogTitle class="text-[17px] font-semibold tracking-[-0.018em]">
+            <div class="space-y-0.5">
+              <DialogTitle class="font-display text-[19px] font-semibold tracking-[-0.025em]">
                 {{ mode === "create" ? "新建项目文件夹" : "重命名项目文件夹" }}
               </DialogTitle>
-              <DialogDescription class="text-[12px] text-muted-foreground">
+              <DialogDescription class="text-[13px] text-muted-foreground">
                 用于归类保存在浏览器 IndexedDB 的控件模板
               </DialogDescription>
             </div>
@@ -97,7 +98,7 @@ function handleSubmit() {
           <DialogClose as-child>
             <button
               type="button"
-              class="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              class="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               aria-label="关闭弹窗"
             >
               <X class="size-4" />
@@ -107,7 +108,7 @@ function handleSubmit() {
 
         <div class="space-y-4">
           <div class="space-y-1.5">
-            <label for="composer-folder-name" class="block text-[13px] font-medium text-foreground">
+            <label for="composer-folder-name" :class="FIELD_LABEL_CLASS">
               文件夹名称 <span class="text-destructive" aria-hidden="true">*</span>
             </label>
             <input
@@ -121,7 +122,7 @@ function handleSubmit() {
               placeholder="例如：报销单常用控件、人事入职模板"
               :aria-invalid="Boolean(errorMsg) || undefined"
               aria-describedby="composer-folder-error"
-              class="h-9 w-full rounded-sm border border-input bg-background px-3 text-[14px] text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              :class="FIELD_CLASS"
               @input="errorMsg = ''"
             />
             <p
@@ -136,9 +137,7 @@ function handleSubmit() {
           </div>
 
           <div class="space-y-1.5">
-            <label for="composer-folder-desc" class="block text-[13px] font-medium text-foreground">
-              备注说明（可选）
-            </label>
+            <label for="composer-folder-desc" :class="FIELD_LABEL_CLASS"> 备注说明（可选） </label>
             <input
               id="composer-folder-desc"
               v-model="description"
@@ -146,13 +145,21 @@ function handleSubmit() {
               name="folderDescription"
               maxlength="120"
               placeholder="记录该项目的适用业务场景"
-              class="h-9 w-full rounded-sm border border-input bg-background px-3 text-[14px] text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              :class="FIELD_CLASS"
             />
           </div>
         </div>
 
-        <div class="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="outline" size="sm" @click="emit('close')">取消</Button>
+        <div class="flex justify-end gap-1.5 pt-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="rounded-full"
+            @click="emit('close')"
+          >
+            取消
+          </Button>
           <Button type="submit" variant="default" size="sm">
             {{ mode === "create" ? "创建文件夹" : "保存修改" }}
           </Button>

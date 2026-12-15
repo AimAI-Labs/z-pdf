@@ -155,14 +155,14 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
       v-model="activePane"
       orientation="horizontal"
       aria-label="拼装器视图"
-      class="flex shrink-0 gap-1 border-b bg-card p-1 min-[1100px]:hidden"
+      class="mx-3 my-2 flex shrink-0 gap-0.5 rounded-full bg-muted p-1 min-[1100px]:hidden"
     >
       <RadioGroupItem
         v-for="pane in panes"
         :key="pane.id"
         :value="pane.id"
         :aria-controls="`composer-${pane.id}`"
-        class="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-sm text-sm text-muted-foreground focus-visible:outline-2 data-[state=checked]:bg-primary/10 data-[state=checked]:font-semibold data-[state=checked]:text-primary"
+        class="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full border border-transparent px-3 text-[13px] font-medium tracking-[-0.01em] text-muted-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring data-[state=checked]:border-foreground/[0.06] data-[state=checked]:bg-card data-[state=checked]:font-semibold data-[state=checked]:text-foreground data-[state=checked]:shadow-[0_1px_2px_rgb(0_0_0/0.08)]"
       >
         <component :is="pane.icon" class="size-4" aria-hidden="true" />
         {{ pane.label }}

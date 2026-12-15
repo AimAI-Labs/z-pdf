@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { Trash2 } from "@lucide/vue";
+import { cn } from "@/lib/utils";
+import { FIELD_CLASS, FIELD_LABEL_CLASS, SECTION_TITLE_CLASS } from "../composerUi";
 import type { BlockField, BlockText, CanvasControl } from "../types";
 import ControlKindBadge from "./ControlKindBadge.vue";
 
@@ -64,11 +66,9 @@ function removeBlockField(index: number) {
 </script>
 
 <template>
-  <section class="space-y-4 border-t border-foreground/[0.06] pt-4">
-    <div class="space-y-1">
-      <label for="insp-border-w" class="block text-[12px] font-medium text-foreground">
-        外边框线宽 (pt)
-      </label>
+  <section class="space-y-5 border-t border-foreground/[0.06] pt-5">
+    <div class="space-y-1.5">
+      <label for="insp-border-w" :class="FIELD_LABEL_CLASS">外边框线宽 (pt)</label>
       <input
         id="insp-border-w"
         :value="item.borderWidth ?? 0.75"
@@ -76,19 +76,17 @@ function removeBlockField(index: number) {
         min="0"
         max="4"
         step="0.25"
-        class="h-8 w-full rounded-sm border border-input bg-background px-2.5 text-[12px] tabular-nums focus-visible:outline-2 focus-visible:outline-ring"
+        :class="FIELD_CLASS"
         @change="updateBorderWidth(($event.target as HTMLInputElement).value)"
       />
     </div>
 
-    <div class="space-y-2">
-      <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-        格内静态文字 ({{ item.blockTexts?.length ?? 0 }})
-      </h3>
+    <div class="space-y-2.5">
+      <h3 :class="SECTION_TITLE_CLASS">格内静态文字 ({{ item.blockTexts?.length ?? 0 }})</h3>
       <p v-if="!item.blockTexts?.length" class="text-[12px] text-muted-foreground">
         当前区块暂无静态文本。
       </p>
-      <div v-else class="space-y-1.5">
+      <div v-else class="space-y-2">
         <div
           v-for="(bt, idx) in item.blockTexts"
           :key="stableKey(bt)"
@@ -98,12 +96,12 @@ function removeBlockField(index: number) {
             :value="bt.text"
             type="text"
             aria-label="格内文字内容"
-            class="h-7 min-w-0 flex-1 rounded-sm border border-input bg-background px-2 text-[12px]"
+            :class="cn(FIELD_CLASS, 'h-8 flex-1 min-w-0 px-2.5 text-[12px]')"
             @input="updateBlockText(idx, { text: ($event.target as HTMLInputElement).value })"
           />
           <button
             type="button"
-            class="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            class="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
             aria-label="删除此行文字"
             @click="removeBlockText(idx)"
           >
@@ -113,28 +111,26 @@ function removeBlockField(index: number) {
       </div>
     </div>
 
-    <div class="space-y-2">
-      <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-        格内填报项 ({{ item.blockFields?.length ?? 0 }})
-      </h3>
+    <div class="space-y-2.5">
+      <h3 :class="SECTION_TITLE_CLASS">格内填报项 ({{ item.blockFields?.length ?? 0 }})</h3>
       <p v-if="!item.blockFields?.length" class="text-[12px] text-muted-foreground">
         当前区块暂无交互填报项。
       </p>
-      <div v-else class="space-y-2">
+      <div v-else class="space-y-2.5">
         <div
           v-for="(bf, idx) in item.blockFields"
           :key="stableKey(bf)"
-          class="space-y-1.5 rounded-sm border border-border bg-background/60 p-2"
+          class="space-y-2 rounded-lg border border-border bg-secondary/40 p-2.5"
         >
           <div class="flex items-center justify-between gap-1.5">
             <ControlKindBadge :kind="bf.kind" />
             <button
               type="button"
-              class="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              class="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
               aria-label="删除填报项"
               @click="removeBlockField(idx)"
             >
-              <Trash2 class="size-3" />
+              <Trash2 class="size-3.5" />
             </button>
           </div>
           <input
@@ -142,7 +138,7 @@ function removeBlockField(index: number) {
             type="text"
             aria-label="填报项标签"
             placeholder="显示标签"
-            class="h-7 w-full rounded-sm border border-input bg-background px-2 text-[12px]"
+            :class="cn(FIELD_CLASS, 'h-8 w-full px-2.5 text-[12px]')"
             @input="updateBlockField(idx, { label: ($event.target as HTMLInputElement).value })"
           />
           <input
@@ -150,7 +146,7 @@ function removeBlockField(index: number) {
             type="text"
             aria-label="填报项字段名"
             placeholder="AcroForm 字段名"
-            class="h-7 w-full rounded-sm border border-input bg-background px-2 font-mono text-[11px]"
+            :class="cn(FIELD_CLASS, 'h-8 w-full px-2.5 font-mono text-[11px]')"
             @input="updateBlockField(idx, { name: ($event.target as HTMLInputElement).value })"
           />
         </div>

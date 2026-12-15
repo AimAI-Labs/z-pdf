@@ -94,7 +94,7 @@ function itemStyle(item: CanvasControl) {
 <template>
   <div
     ref="stageRef"
-    class="composer-stage relative min-w-0 flex-1 overflow-auto bg-background px-3 py-6 sm:p-10"
+    class="composer-stage relative min-w-0 flex-1 overflow-auto bg-background px-4 py-8 sm:p-12"
     @click.self="emit('select', null)"
   >
     <div class="mx-auto flex w-fit flex-col items-center gap-2">
@@ -141,13 +141,13 @@ function itemStyle(item: CanvasControl) {
           <!-- 选中角标提示 & 缩放手柄 -->
           <span
             v-if="selectedId === item.instanceId"
-            class="pointer-events-none absolute -top-5 left-0 rounded bg-primary px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-white"
+            class="pointer-events-none absolute -top-5 left-0 rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium whitespace-nowrap text-primary-foreground shadow-[0_1px_3px_rgb(0_0_0/0.18)]"
           >
             {{ CONTROL_KIND_META[item.kind].shortLabel }} · {{ item.name }}
           </span>
           <div
             v-if="selectedId === item.instanceId"
-            class="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize rounded-xs border border-white bg-primary pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
+            class="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-full border-2 border-card bg-primary shadow-[0_1px_3px_rgb(0_0_0/0.18)] pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
             title="拖拽调整尺寸"
             @pointerdown="startResize($event, item)"
             @pointermove="handlePointerMove"
@@ -157,7 +157,9 @@ function itemStyle(item: CanvasControl) {
         </div>
       </div>
 
-      <p class="text-[11px] tabular-nums text-muted-foreground">
+      <p
+        class="apple-frosted rounded-full border border-foreground/[0.06] px-4 py-1.5 text-center text-[12px] tabular-nums text-muted-foreground shadow-[0_1px_2px_rgb(0_0_0/0.04)]"
+      >
         画布尺寸 {{ pageWidth }} × {{ pageHeight }} pt · 缩放 {{ Math.round(zoom * 100) }}%
         <span class="max-[1100px]:hidden"> · 选中控件可用方向键微调（Shift+方向键 8pt）</span>
       </p>

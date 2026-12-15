@@ -29,24 +29,26 @@ const allSelected = computed(
 
 <template>
   <div
-    class="min-h-0 flex-1 overflow-y-auto px-6 py-4 max-sm:flex-none max-sm:max-h-[50dvh] max-md:min-h-40"
+    class="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:flex-none max-sm:max-h-[50dvh] max-md:min-h-40"
   >
     <div
       v-if="allControls.length === 0"
       class="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-secondary/40 px-6 py-10 text-center"
     >
-      <div class="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+      <div
+        class="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"
+      >
         <Image class="size-5" />
       </div>
-      <div class="space-y-1">
-        <p class="text-[15px] font-semibold text-foreground">
+      <div class="space-y-1.5">
+        <p class="font-display text-[17px] font-semibold tracking-[-0.02em] text-foreground">
           {{
             template.source === "TABLE_CELLS"
               ? "未检测到闭合表格框线"
               : "该 PDF 为纯图片扫描件或未含可拆分文本/线条"
           }}
         </p>
-        <p class="max-w-lg text-[12px] leading-relaxed text-muted-foreground">
+        <p class="max-w-lg text-[13px] leading-relaxed text-muted-foreground">
           {{
             template.source === "TABLE_CELLS"
               ? "当前页面未形成闭合的矢量表格框线，可切换回「智能字段拆分」，或将页面按原尺寸载入为画布参考底图。"
@@ -57,7 +59,7 @@ const allSelected = computed(
       <Button
         v-if="template.source === 'TABLE_CELLS'"
         type="button"
-        variant="outline"
+        variant="secondary-pill"
         size="xs"
         :disabled="reparsing"
         @click="emit('change-mode', 'AUTO')"
@@ -70,39 +72,41 @@ const allSelected = computed(
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 text-[13px] font-medium text-primary hover:underline"
+          class="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[13px] font-medium tracking-[-0.01em] text-primary transition-colors duration-150 hover:bg-primary/[0.07] focus-visible:outline-2 focus-visible:outline-ring"
           @click="emit('toggle-all')"
         >
           <CheckSquare v-if="allSelected" class="size-4" />
           <Square v-else class="size-4" />
           {{ allSelected ? "取消全选" : "全选拆分控件" }}
         </button>
-        <span class="text-[12px] text-muted-foreground tabular-nums">
+        <span class="text-[12px] tabular-nums text-muted-foreground">
           已选择 {{ selectedCount }} / {{ allControls.length }} 项
         </span>
       </div>
 
-      <ul class="divide-y divide-border rounded-lg border border-border bg-card">
+      <ul
+        class="divide-y divide-foreground/[0.06] overflow-hidden rounded-lg border border-border bg-card"
+      >
         <li
           v-for="item in allControls"
           :key="item.tempId"
-          class="flex items-center gap-3 px-3.5 py-2.5 hover:bg-muted/60"
+          class="flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-muted/60"
         >
           <input
             :id="`parsed-${item.tempId}`"
             type="checkbox"
             :checked="selectedIds.has(item.tempId)"
-            class="size-4 accent-primary cursor-pointer"
+            class="size-4 cursor-pointer accent-primary"
             @change="emit('toggle-one', item.tempId)"
           />
           <label
             :for="`parsed-${item.tempId}`"
             class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3"
           >
-            <div class="min-w-0 space-y-0.5">
+            <div class="min-w-0 space-y-1">
               <div class="flex items-center gap-2">
                 <ControlKindBadge :kind="item.kind" size="sm" />
-                <span class="truncate text-[13px] font-medium text-foreground">
+                <span class="truncate text-[13px] font-medium tracking-[-0.01em] text-foreground">
                   {{ item.label }}
                 </span>
                 <StatusBadge v-if="item.required" tone="warn">必填</StatusBadge>
