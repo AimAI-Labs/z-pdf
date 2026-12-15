@@ -5,6 +5,7 @@ import type { TextEditing } from "../edit/useTextEditing";
 import type { XfaPageField } from "../xfaLocate";
 
 export interface InspectedControl {
+  key?: string;
   pageNumber: number;
   name: string;
   kind?: Field["kind"];

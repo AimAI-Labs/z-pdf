@@ -21,7 +21,7 @@ import {
   getHorizontalAxis,
   type PageMarker,
 } from "./pdfCoords";
-import { PREVIEW_OVERLAY_KEY } from "./previewContext";
+import { type InspectedControl, PREVIEW_OVERLAY_KEY } from "./previewContext";
 import { usePdfPageRenderer } from "./usePdfPageRenderer";
 import { fitPreviewPage, pageContentWidth } from "./previewPageGeometry";
 
@@ -235,25 +235,64 @@ function elementPdfRect(element: Element): readonly [number, number, number, num
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
-function findMarkerAt(x: number, y: number): PageMarker | undefined {
-  const source = props.xrayMarkers?.length ? props.xrayMarkers : props.markers;
-  let best: PageMarker | undefined;
-  let bestArea = Number.POSITIVE_INFINITY;
-  for (const marker of source) {
-    if (!marker.rect || marker.rect.length < 4) continue;
+function collectControlCandidates(event: MouseEvent, x: number, y: number): InspectedControl[] {
+  const candidates: InspectedControl[] = [];
+  // 标记层按数组顺序渲染，后渲染的控件位于上层；逆序遍历得到从上到下的点击层级。
+  const markers = props.xrayMarkers?.length ? props.xrayMarkers : props.markers;
+  for (let index = markers.length - 1; index >= 0; index--) {
+    const marker = markers[index];
+    if (!marker?.rect || marker.rect.length < 4) continue;
     const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = marker.rect;
-    const minX = Math.min(x1, x2);
-    const maxX = Math.max(x1, x2);
-    const minY = Math.min(y1, y2);
-    const maxY = Math.max(y1, y2);
-    if (x < minX || x > maxX || y < minY || y > maxY) continue;
-    const area = (maxX - minX) * (maxY - minY);
-    if (area < bestArea) {
-      best = marker;
-      bestArea = area;
+    if (
+      x < Math.min(x1, x2) ||
+      x > Math.max(x1, x2) ||
+      y < Math.min(y1, y2) ||
+      y > Math.max(y1, y2)
+    ) {
+      continue;
+    }
+    candidates.push({
+      key: `field:${index}`,
+      pageNumber: props.pageNumber,
+      name: marker.name,
+      kind: marker.kind,
+      rect: marker.rect,
+      source: "field",
+    });
+  }
+
+  if (props.pdfDocument.isPureXfa && typeof document.elementsFromPoint === "function") {
+    const seen = new Set<Element>();
+    for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
+      const fieldEl = element.closest<HTMLElement>(".xfaField, .xfaExclgroup");
+      if (!fieldEl || seen.has(fieldEl)) continue;
+      seen.add(fieldEl);
+      const elementId = fieldEl.dataset.elementId ?? fieldEl.getAttribute("data-element-id") ?? "";
+      const info = elementId ? getXfaFieldInfo(elementId) : undefined;
+      const rect = elementPdfRect(fieldEl);
+      if (!rect) continue;
+      candidates.push({
+        key: `xfa:${elementId || seen.size}`,
+        pageNumber: props.pageNumber,
+        name: info?.name || "XFA 控件",
+        rect,
+        source: "xfa",
+      });
     }
   }
-  return best;
+  return candidates;
+}
+
+function pickControlCandidate(
+  candidates: readonly InspectedControl[],
+): InspectedControl | undefined {
+  if (!candidates.length) return undefined;
+  const current = overlay.inspectedControl.value;
+  if (current && current.pageNumber === props.pageNumber && current.key) {
+    const index = candidates.findIndex((candidate) => candidate.key === current.key);
+    if (index >= 0) return candidates[(index + 1) % candidates.length];
+  }
+  return candidates[0];
 }
 
 function findTextRunAt(x: number, y: number): StreamTextEvent | undefined {
@@ -284,34 +323,11 @@ function handlePageDoubleClick(event: MouseEvent) {
   const point = pointerToPdf(event);
   if (!point) return;
 
-  const marker = findMarkerAt(point.x, point.y);
-  if (marker) {
-    overlay.onInspectControl({
-      pageNumber: props.pageNumber,
-      name: marker.name,
-      kind: marker.kind,
-      rect: marker.rect,
-      source: "field",
-    });
+  const candidates = collectControlCandidates(event, point.x, point.y);
+  if (candidates.length) {
+    const target = pickControlCandidate(candidates);
+    if (target) overlay.onInspectControl(target);
     return;
-  }
-
-  if (event.target instanceof Element) {
-    const xfaEl = event.target.closest<HTMLElement>(".xfaField, .xfaExclgroup");
-    if (xfaEl) {
-      const elementId = xfaEl.dataset.elementId ?? xfaEl.getAttribute("data-element-id");
-      const info = elementId ? getXfaFieldInfo(elementId) : undefined;
-      const rect = elementPdfRect(xfaEl);
-      if (rect) {
-        overlay.onInspectControl({
-          pageNumber: props.pageNumber,
-          name: info?.name || "XFA 控件",
-          rect,
-          source: "xfa",
-        });
-        return;
-      }
-    }
   }
 
   const run = findTextRunAt(point.x, point.y);
@@ -319,6 +335,7 @@ function handlePageDoubleClick(event: MouseEvent) {
   const text = run.text.trim().replace(/\s+/g, " ");
   const preview = text.length > 28 ? `${text.slice(0, 28)}…` : text;
   overlay.onInspectControl({
+    key: `text-run:${run.index}`,
     pageNumber: props.pageNumber,
     name: preview ? `“${preview}”` : `文本切片 #${run.index}`,
     rect: run.rect,

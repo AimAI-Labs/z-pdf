@@ -157,7 +157,7 @@ const XRAY_ITEMS: ReadonlyArray<{
   {
     key: "textRuns",
     label: "文本断词切片边界",
-    hint: "透视 Content Stream 中逐段文本渲染块；双击控件或文本切片查看定位与坐标",
+    hint: "透视 Content Stream 中逐段文本渲染块；双击查看控件或文本切片，重叠控件连续双击可切换下一层",
     swatchClass: "bg-amber-500",
   },
   {

@@ -228,17 +228,6 @@ const probedControl = computed(() => {
   };
 });
 
-function inspectMarker(marker: PageMarker) {
-  if (!overlay.xray.value.textRuns) return;
-  overlay.onInspectControl({
-    pageNumber: props.pageNumber,
-    name: marker.name,
-    kind: marker.kind,
-    rect: marker.rect,
-    source: "field",
-  });
-}
-
 function cancelFlashAnimation() {
   streamFlashAnimation?.cancel();
   streamFlashAnimation = undefined;
@@ -355,11 +344,12 @@ function selectMarker(marker: PageMarker, event: MouseEvent) {
       :key="marker.key"
       type="button"
       :aria-label="`定位字段 ${marker.name}`"
-      :title="overlay.xray.value.textRuns ? '双击查看控件定位与坐标信息' : undefined"
+      :title="
+        overlay.xray.value.textRuns ? '双击查看控件定位与坐标信息，重叠时可连续双击切换' : undefined
+      "
       :class="{ selected: marker.name === overlay.activeField.value }"
       :style="marker.style"
       @click="selectMarker(marker, $event)"
-      @dblclick.stop="inspectMarker(marker)"
     ></button>
   </div>
   <template v-if="pageReady && !renderError">
