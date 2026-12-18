@@ -29,7 +29,6 @@ const textFields = computed(() => {
     fields.push({ key: "defaultValue", label: "显示文本内容" });
   } else {
     if (item.kind === "CHECKBOX") fields.push({ key: "placeholder", label: "勾选说明" });
-    if (item.kind === "SIGNATURE") fields.push({ key: "placeholder", label: "画布提示（不导出）" });
     fields.push({ key: "label", label: props.isField ? "显示标签" : "控件名称" });
     if (props.isField) {
       fields.push({ key: "name", label: "AcroForm 字段名" });

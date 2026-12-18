@@ -309,17 +309,10 @@ function updateNumber(
           </div>
 
           <div
-            v-if="
-              item.kind === 'TEXT' ||
-              item.kind === 'TEXTAREA' ||
-              item.kind === 'DATE' ||
-              item.kind === 'SIGNATURE'
-            "
+            v-if="item.kind === 'TEXT' || item.kind === 'TEXTAREA' || item.kind === 'DATE'"
             class="space-y-1"
           >
-            <label for="insp-hint" :class="FIELD_LABEL_CLASS">
-              {{ item.kind === "SIGNATURE" ? "画布提示（不导出）" : "画布占位提示（不写入PDF值）" }}
-            </label>
+            <label for="insp-hint" :class="FIELD_LABEL_CLASS"> 画布占位提示（不写入PDF值） </label>
             <input
               id="insp-hint"
               :value="item.placeholder ?? ''"
