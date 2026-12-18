@@ -18,7 +18,7 @@ public final class PdfComposerModels {
     }
 
     public enum FontFamily {
-        DEFAULT, SONG, HEI, HELVETICA, TIMES, COURIER
+        DEFAULT, SONG, HEI, HELVETICA, TIMES, COURIER, FANGSONG, KAITI, XIAOBIAOSONG, ZHONGSONG, YAHEI
     }
 
     public enum TextAlign {

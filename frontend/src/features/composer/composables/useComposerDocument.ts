@@ -224,6 +224,7 @@ export function useComposerDocument(options: UseComposerDocumentOptions) {
         return;
       }
       triggerPdfDownload(result.bytes, result.filename);
+      if (result.fontWarning) toast.warning(result.fontWarning);
       toast.success(`已导出 ${result.pageCount} 页 PDF（${result.filename}）。`);
     } catch (err: unknown) {
       if (request.signal.aborted) return;

@@ -1,4 +1,5 @@
 import { fetchWithDefaults, readPdfResponseHeaders, RequestError } from "@/lib/http";
+import { FONT_OPTIONS } from "./composerFonts";
 import type { ComposeExportRequest, ParseMode, ParsedPdfTemplate } from "./types";
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -53,6 +54,7 @@ export interface ComposedPdf {
   filename: string;
   pageCount: number;
   sha256: string;
+  fontWarning?: string;
 }
 
 export async function exportComposedPdf(
@@ -70,7 +72,14 @@ export async function exportComposedPdf(
       signal,
     });
     const base = await readPdfResponseHeaders(response, payload.filename || "composed-form.pdf");
+    const missing = response.headers.get("X-Composer-Font-Fallback")?.split(",") ?? [];
+    const names = FONT_OPTIONS.filter((font) => missing.includes(font.value)).map(
+      (font) => font.label,
+    );
     return {
+      fontWarning: names.length
+        ? `服务器未能加载${names.join("、")}，PDF 已使用备用字体。`
+        : undefined,
       bytes: base.bytes,
       filename: base.filename,
       pageCount: base.pageCount || payload.pages.length,

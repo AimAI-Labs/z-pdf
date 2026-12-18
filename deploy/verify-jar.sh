@@ -14,6 +14,8 @@ vendor=$classes/static/vendor/pdfjs/6.5.438
 for entry in \
     "BOOT-INF/lib/kernel-9.8.1.jar" \
     "BOOT-INF/lib/forms-9.8.1.jar" \
+    "$classes/static/vendor/composer-fonts/ZhuqueFangsong-Regular.ttf" \
+    "$classes/static/vendor/composer-fonts/LXGWWenKaiGBLite-Regular.ttf" \
     "$classes/static/index.html" \
     "$vendor/LICENSE" \
     "$vendor/build/pdf.mjs" \

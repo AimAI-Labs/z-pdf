@@ -100,6 +100,9 @@ public class PdfComposerController {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Pdf-Sha256", result.sha256());
         response.setHeader("X-Pdf-Page-Count", Integer.toString(result.pageCount()));
+        if (!result.fontFallback().isEmpty()) {
+            response.setHeader("X-Composer-Font-Fallback", result.fontFallback());
+        }
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                 .filename(result.filename(), StandardCharsets.UTF_8).build().toString());
         try (InputStream content = result.content().open()) {

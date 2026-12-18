@@ -1,9 +1,14 @@
 package io.github.aimailabs.zpdf.composer;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
 
 import com.itextpdf.io.font.PdfEncodings;
 import com.itextpdf.io.font.constants.StandardFonts;
@@ -17,10 +22,43 @@ import org.slf4j.LoggerFactory;
 final class ComposerFonts {
     private static final Logger log = LoggerFactory.getLogger(ComposerFonts.class);
     private final EnumMap<FontFamily, PdfFont> fonts = new EnumMap<>(FontFamily.class);
+    private static final String BUNDLED = "static/vendor/composer-fonts/";
+    private final EnumSet<FontFamily> fallbacks = EnumSet.noneOf(FontFamily.class);
     private final String fontPath;
+    private final String fontDir;
 
-    ComposerFonts(String fontPath) {
+    ComposerFonts(String fontPath, String fontDir) {
         this.fontPath = fontPath;
+        this.fontDir = fontDir;
+    }
+
+    String fallbackHeader() {
+        return fallbacks.stream().map(Enum::name).collect(Collectors.joining(","));
+    }
+
+    private static PdfFont embedded(String path) throws IOException {
+        return PdfFontFactory.createFont(path, PdfEncodings.IDENTITY_H,
+                PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED);
+    }
+
+    private PdfFont installed(FontFamily family) throws IOException {
+        if (fontDir != null && !fontDir.isBlank()) {
+            String name = family.name().toLowerCase(Locale.ROOT);
+            for (String extension : List.of(".ttf", ".otf")) {
+                Path path = Path.of(fontDir, name + extension);
+                if (Files.isRegularFile(path)) return embedded(path.toString());
+            }
+        }
+        return substitute(family);
+    }
+
+    private PdfFont substitute(FontFamily family) {
+        fallbacks.add(family);
+        return font(switch (family) {
+            case SONG -> FontFamily.HELVETICA;
+            case YAHEI -> FontFamily.HEI;
+            default -> FontFamily.SONG;
+        });
     }
 
     Face face(FontFamily family) {
@@ -35,8 +73,10 @@ final class ComposerFonts {
         try {
             loaded = switch (family) {
                 case DEFAULT -> fontPath == null || fontPath.isBlank() ? font(FontFamily.SONG)
-                        : PdfFontFactory.createFont(fontPath, PdfEncodings.IDENTITY_H,
-                                PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED);
+                        : embedded(fontPath);
+                case FANGSONG -> embedded(BUNDLED + "ZhuqueFangsong-Regular.ttf");
+                case KAITI -> embedded(BUNDLED + "LXGWWenKaiGBLite-Regular.ttf");
+                case XIAOBIAOSONG, ZHONGSONG, YAHEI -> installed(family);
                 case SONG -> PdfFontFactory.createFont("STSong-Light", "UniGB-UCS2-H");
                 case HEI -> PdfFontFactory.createFont("MHei-Medium", "UniCNS-UCS2-H");
                 case HELVETICA -> PdfFontFactory.createFont(StandardFonts.HELVETICA);
@@ -48,7 +88,7 @@ final class ComposerFonts {
                 throw new IllegalStateException("Unable to load fallback Helvetica font", e);
             }
             log.warn("composer_font unavailable family={} type={}", family, e.getClass().getSimpleName());
-            loaded = font(family == FontFamily.SONG ? FontFamily.HELVETICA : FontFamily.SONG);
+            loaded = substitute(family);
         }
         fonts.put(family, loaded);
         return loaded;

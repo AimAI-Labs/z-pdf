@@ -209,6 +209,18 @@ function itemStyle(item: CanvasControl) {
 </template>
 
 <style scoped>
+@font-face {
+  font-family: "Zhuque Fangsong";
+  src: url("/vendor/composer-fonts/ZhuqueFangsong-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "LXGW WenKai GB Lite";
+  src: url("/vendor/composer-fonts/LXGWWenKaiGBLite-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
 .canvas-grid {
   background-image: radial-gradient(circle, rgb(0 0 0 / 12%) 0.75px, transparent 0.75px);
 }

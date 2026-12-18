@@ -79,6 +79,25 @@
 	</build>
 
 	<profiles>
+		<!-- 开发时直接复用前端同源字体；dist 构建由 copy-frontend-dist 一并复制。 -->
+		<profile>
+			<id>composer-fonts</id>
+			<activation>
+				<activeByDefault>true</activeByDefault>
+			</activation>
+			<build>
+				<resources>
+					<resource>
+						<directory>${project.basedir}/src/main/resources</directory>
+					</resource>
+					<resource>
+						<directory>${project.basedir}/../frontend/public/vendor/composer-fonts</directory>
+						<targetPath>static/vendor/composer-fonts</targetPath>
+						<filtering>false</filtering>
+					</resource>
+				</resources>
+			</build>
+		</profile>
 		<!-- 单 JAR 发布 profile：将前端构建产物 frontend/dist 嵌入 JAR 的 BOOT-INF/classes/static/ -->
 		<profile>
 			<id>dist</id>

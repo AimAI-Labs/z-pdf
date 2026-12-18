@@ -79,11 +79,14 @@ public class PdfComposerService {
 
     private final PdfTempWorkspace workspace;
     private final String fontPath;
+    private final String fontDir;
 
     public PdfComposerService(PdfTempWorkspace workspace,
-            @Value("${APP_PDF_FONT_PATH:${app.pdf.font-path:}}") String fontPath) {
+            @Value("${APP_PDF_FONT_PATH:${app.pdf.font-path:}}") String fontPath,
+            @Value("${APP_COMPOSER_FONT_DIR:}") String fontDir) {
         this.workspace = workspace;
         this.fontPath = fontPath;
+        this.fontDir = fontDir;
     }
 
     public void export(ComposeRequest request, UUID traceId, ResultConsumer consumer) throws IOException {
@@ -93,11 +96,11 @@ public class PdfComposerService {
                 .mapToInt(p -> p.items() == null ? 0 : p.items().size())
                 .sum();
 
+        ComposerFonts fonts = new ComposerFonts(fontPath, fontDir);
         try (var temp = workspace.allocate()) {
             try (OutputStream out = temp.open();
                     var writer = new PdfWriter(out);
                     var document = new PdfDocument(writer)) {
-                ComposerFonts fonts = new ComposerFonts(fontPath);
                 PdfAcroForm form = PdfAcroForm.getAcroForm(document, true);
                 form.setNeedAppearances(false);
 
@@ -128,7 +131,7 @@ public class PdfComposerService {
             log.info("pdf_op action=COMPOSE_EXPORT result=SUCCEEDED traceId={} bytes={} pages={} controls={} durationMs={}",
                     traceId, captured.size(), request.pages().size(), totalControls, elapsedMs(started));
             consumer.accept(new ExportResult(safeFilename, captured.sha256(), captured.size(),
-                    request.pages().size(), () -> Files.newInputStream(captured.path())));
+                    request.pages().size(), fonts.fallbackHeader(), () -> Files.newInputStream(captured.path())));
         }
     }
 
@@ -691,6 +694,6 @@ public class PdfComposerService {
     }
 
     public record ExportResult(String filename, String sha256, long byteLength, int pageCount,
-            StreamSupplier content) {
+            String fontFallback, StreamSupplier content) {
     }
 }

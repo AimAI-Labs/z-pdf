@@ -48,6 +48,13 @@ const zoom = ref(1);
             <Button variant="ghost" size="icon" aria-label="关闭预览"><X /></Button>
           </DialogClose>
         </header>
+        <p
+          v-if="pdf?.fontWarning"
+          role="status"
+          class="border-b bg-muted px-4 py-2 text-xs text-foreground"
+        >
+          {{ pdf.fontWarning }}
+        </p>
         <ExportPreviewPage v-if="pdf" :pdf="pdf" :page="page" :zoom="zoom" />
         <div v-else role="status" class="grid flex-1 place-items-center bg-muted">
           <LoaderCircle class="size-6 motion-safe:animate-spin" aria-label="正在生成 PDF" />
