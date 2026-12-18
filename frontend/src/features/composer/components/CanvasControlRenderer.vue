@@ -83,7 +83,7 @@ function textFieldPreviewText(): string {
       fontSize: `${displayFontSize(12) * zoom}px`,
       fontWeight: item.bold ? 600 : 400,
     }"
-    class="size-full bg-white px-0.5"
+    class="size-full bg-white leading-none"
     @update="emit('update', { defaultValue: $event })"
   />
 

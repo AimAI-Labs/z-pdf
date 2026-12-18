@@ -45,6 +45,6 @@ function handleKey(event: KeyboardEvent) {
       @keydown.stop="handleKey"
       @blur="finish"
     />
-    <span v-else class="pointer-events-none w-full truncate">{{ text }}</span>
+    <span v-else class="pointer-events-none w-full overflow-hidden whitespace-pre">{{ text }}</span>
   </div>
 </template>

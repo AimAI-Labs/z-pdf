@@ -108,7 +108,7 @@ final class VisualFieldDetector {
         return cleanLabel(right.text().replaceFirst("[/／、\\s]+$", ""));
     }
 
-    private static boolean containsCenter(Box outer, Box inner) {
+    static boolean containsCenter(Box outer, Box inner) {
         float cx = inner.x() + inner.width() / 2f;
         float cy = inner.y() + inner.height() / 2f;
         return cx >= outer.x() - 2f && cx <= outer.right() + 2f && cy >= outer.y() - 2f && cy <= outer.bottom() + 2f;

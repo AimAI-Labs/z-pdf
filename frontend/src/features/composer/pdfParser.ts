@@ -263,7 +263,51 @@ function extractFallbackTextControls(
       placeholder: check ? label : kind === "SIGNATURE" ? "签章处" : undefined,
     });
   }
-  return controls;
+  // 离线解析无法取得表格框线，仅保留已有表单区域内的文字。优先为可填写控件留出名额。
+  if (!controls.length) return controls;
+  const top = Math.min(...controls.map((c) => c.y)) - 40;
+  const bottom = Math.max(...controls.map((c) => c.y + c.height)) + 60;
+  for (let i = 0; i < parts.length && controls.length < 120; i++) {
+    const span = parts[i]!;
+    if (span.y < top || span.y > bottom || span.text.length > 60) continue;
+    const cx = (span.x + span.right) / 2;
+    const cy = span.y + span.height / 2;
+    if (controls.some((c) => cx >= c.x && cx <= c.x + c.width && cy >= c.y && cy <= c.y + c.height))
+      continue;
+
+    let text = span.text;
+    let label = cleanLabelText(text) || text;
+    let right = span.right;
+    const next = parts[i + 1];
+    if (text === "日" && next?.text === "期" && Math.abs(span.y - next.y) <= 4) {
+      const gap = next.x - right;
+      if (gap >= 0 && gap <= 4 * span.height) {
+        text = "日" + "　".repeat(Math.round(gap / span.height)) + "期";
+        label = "日期";
+        right = next.right;
+        i++;
+      }
+    }
+    const width = Math.min(pageWidth, right) - span.x;
+    if (width < 4 || span.x < 0 || span.y + span.height > pageHeight) continue;
+    controls.push({
+      tempId: `local-vis-${pageNumber}-${++seq}`,
+      name: `label_${seq}`,
+      label,
+      kind: "LABEL",
+      pageNumber,
+      x: round1(span.x),
+      y: round1(span.y),
+      width: round1(width),
+      height: round1(span.height),
+      defaultValue: text,
+      required: false,
+      readOnly: true,
+      fontSize: round1(span.height),
+      labelPosition: "NONE",
+    });
+  }
+  return controls.sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 /**

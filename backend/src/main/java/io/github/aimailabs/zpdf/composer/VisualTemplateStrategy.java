@@ -32,6 +32,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
     @Override
     public Result parse(PdfDocument document, List<ParsedPage> pages) {
         List<ParsedControl> all = new ArrayList<>();
+        List<ParsedControl> labels = new ArrayList<>();
         int[] seq = { 0 };
 
         for (int pageNumber = 1; pageNumber <= document.getNumberOfPages(); pageNumber++) {
@@ -64,17 +65,15 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                         null, false, false, null, 10.5f, false, TextAlign.LEFT, LabelPosition.NONE, null, null, null,
                         field.kind() == ControlKind.SIGNATURE ? "签章处" : null, null, null, null, null));
             }
-            detectHeaderLabels(pageNumber, pageW, spans, occupied, pageControls, seq);
+            collectLabels(pageNumber, bounds, spans, cells, consumed, occupied, labels);
 
-            // 按从上到下、从左到右排序
             pageControls.sort(Comparator.comparingDouble(ParsedControl::y).thenComparingDouble(ParsedControl::x));
-            for (ParsedControl c : pageControls) {
-                if (all.size() >= MAX_CONTROLS) {
-                    break;
-                }
-                all.add(c);
-            }
+            all.addAll(pageControls.subList(0, Math.min(pageControls.size(), MAX_CONTROLS - all.size())));
         }
+        // 先为所有页面的填报控件留出名额，再按阅读顺序加入标签。
+        all.addAll(labels.subList(0, Math.min(labels.size(), MAX_CONTROLS - all.size())));
+        all.sort(Comparator.comparingInt(ParsedControl::pageNumber)
+                .thenComparingDouble(ParsedControl::y).thenComparingDouble(ParsedControl::x));
         return new Result(pages, all);
     }
 
@@ -194,48 +193,67 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
         }
     }
 
-    private static void detectHeaderLabels(int pageNumber, float pageW, List<TextSpan> spans, List<Box> occupied,
-            List<ParsedControl> out, int[] seq) {
-        for (TextSpan span : spans) {
-            if (span.y() > 140f || span.fontSize() < 14f || span.text().length() < 2 || span.text().length() > 36
-                    || span.text().endsWith(":") || span.text().endsWith("：")) {
+    private static void collectLabels(int pageNumber, Box page, List<TextSpan> spans, List<Box> cells,
+            Set<TextSpan> consumed, List<Box> occupied, List<ParsedControl> labels) {
+        boolean hasFields = !occupied.isEmpty();
+        List<Box> labelBoxes = new ArrayList<>();
+        for (int i = 0; i < spans.size() && labels.size() < MAX_CONTROLS; i++) {
+            TextSpan span = spans.get(i);
+            if (consumed.contains(span) || span.text().isBlank()) {
                 continue;
             }
             Box box = span.box();
-            if (isOccupied(box, occupied)) {
+            String text = span.text().strip();
+            String label = cleanLabel(text);
+            boolean centered = Math.abs(span.x() + span.width() / 2f - page.width() / 2f) < page.width() * 0.16f;
+            boolean title = span.y() <= 140f && span.fontSize() >= 14f && (centered || span.fontSize() >= 16f)
+                    && text.length() >= 2 && text.length() <= 36 && !text.endsWith(":") && !text.endsWith("：");
+            if (!title && !(hasFields && isFormText(box, cells, occupied))) {
                 continue;
             }
-            boolean centered = Math.abs((span.x() + span.width() / 2f) - pageW / 2f) < pageW * 0.16f;
-            if (!centered && span.fontSize() < 16f) {
+            // 宽距的“日  期”保留字间距，但在控件库中作为一个日期标签。
+            if (text.equals("日") && i + 1 < spans.size()) {
+                TextSpan next = spans.get(i + 1);
+                float gap = next.x() - span.right();
+                if (next.text().equals("期") && Math.abs(next.y() - span.y()) <= 4f
+                        && gap >= 0f && gap <= span.fontSize() * 4f) {
+                    box = new Box(span.x(), span.y(), next.right() - span.x(), span.height());
+                    text = "日" + "　".repeat(Math.round(gap / span.fontSize())) + "期";
+                    label = "日期";
+                    i++;
+                }
+            }
+            // 复选框说明已随控件绘制，填空占位符和重复绘制的文字也不能再叠一层。
+            if (isOccupied(box, occupied) || isOccupied(box, labelBoxes)) {
                 continue;
             }
-            occupied.add(box);
-            out.add(new ParsedControl(
-                    "vis-" + pageNumber + "-" + (++seq[0]),
-                    "title_" + seq[0],
-                    cleanLabel(span.text()),
-                    ControlKind.LABEL,
-                    pageNumber,
-                    round1(span.x()),
-                    round1(span.y()),
-                    round1(Math.max(span.width() + 8f, 120f)),
-                    round1(Math.max(span.height() + 4f, 24f)),
-                    span.text().trim(),
-                    false,
-                    true,
-                    null,
-                    clamp(round1(span.fontSize()), 6f, 48f),
-                    span.bold() || span.fontSize() >= 14f,
-                    centered ? TextAlign.CENTER : TextAlign.LEFT,
-                    LabelPosition.NONE,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null));
+            labelBoxes.add(box);
+            int id = labels.size() + 1;
+            labels.add(new ParsedControl(
+                    "vis-label-" + pageNumber + "-" + id, (title ? "title_" : "label_") + id,
+                    firstNonBlank(label, text), ControlKind.LABEL, pageNumber,
+                    round1(box.x()), round1(box.y()), round1(box.width()), round1(box.height()),
+                    text, false, true, null, clamp(round1(span.fontSize()), 6f, 48f),
+                    span.bold() || title, title && centered ? TextAlign.CENTER : TextAlign.LEFT,
+                    LabelPosition.NONE, null, null, null, null, null, null, null, null));
         }
+    }
+
+    private static boolean isFormText(Box text, List<Box> cells, List<Box> fields) {
+        for (Box cell : cells) {
+            if (VisualFieldDetector.containsCenter(cell, text)) {
+                return true;
+            }
+        }
+        for (Box field : fields) {
+            float gap = field.x() - text.right();
+            boolean sameRow = text.y() < field.bottom() && text.bottom() > field.y();
+            boolean above = field.y() >= text.bottom() && field.y() - text.bottom() <= 16f
+                    && Math.abs(text.x() - field.x()) <= 24f;
+            if ((sameRow && gap >= -2f && gap <= 48f) || above) {
+                return true;
+            }
+        }
+        return false;
     }
 }
