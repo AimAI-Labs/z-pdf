@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BookmarkPlus, Copy, Trash2 } from "@lucide/vue";
+import { BookmarkPlus, Copy, Star, Trash2 } from "@lucide/vue";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import ControlKindBadge from "./components/ControlKindBadge.vue";
@@ -24,6 +24,7 @@ const props = defineProps<{
   pageWidth: number;
   pageHeight: number;
   activeFolderName: string;
+  favorited: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -31,6 +32,7 @@ const emit = defineEmits<{
   update: [instanceId: string, patch: Partial<CanvasControl>];
   duplicate: [instanceId: string];
   saveToFolder: [item: CanvasControl];
+  toggleFavorite: [item: CanvasControl];
   remove: [instanceId: string];
 }>();
 
@@ -464,6 +466,18 @@ function updateNumber(
           @click="emit('duplicate', item.instanceId)"
         >
           <Copy class="size-3.5" />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          class="size-8 shrink-0 rounded-sm p-0 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+          :aria-label="favorited ? '取消收藏' : '收藏'"
+          :aria-pressed="favorited"
+          :title="favorited ? '取消收藏' : '收藏（所有项目可用）'"
+          @click="emit('toggleFavorite', item)"
+        >
+          <Star :class="{ 'fill-current': favorited }" />
         </Button>
         <Button
           type="button"

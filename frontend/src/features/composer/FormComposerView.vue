@@ -63,6 +63,12 @@ const doc = useComposerDocument({
   openConfirm,
 });
 
+const selectedFavorited = computed(() => Boolean(library.findFavorite(doc.selectedControl.value)));
+
+function toggleFavorite(item: CanvasControl) {
+  return library.toggleFavorite(item, doc.currentPageIndex.value + 1);
+}
+
 function saveToFolder(item: CanvasControl) {
   return library.saveCanvasItemToFolder(item, doc.currentPageIndex.value + 1);
 }
@@ -260,14 +266,14 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
             :snap-to-grid="doc.snapToGrid.value"
             :items="doc.currentPage.value.items"
             :selected-id="doc.selectedInstanceId.value"
-            :favorited="Boolean(library.findFavorite(doc.selectedControl.value))"
+            :favorited="selectedFavorited"
             :background-url="templateImport.currentBackgroundUrl.value"
             :show-background="templateImport.showBackground.value"
             :keyboard-disabled="anyDialogOpen || (activePane !== 'canvas' && compact)"
             @select="doc.selectedInstanceId.value = $event"
             @update-item="doc.updateCanvasItem"
             @duplicate-item="doc.duplicateCanvasItem"
-            @toggle-favorite="library.toggleFavorite($event, doc.currentPageIndex.value + 1)"
+            @toggle-favorite="toggleFavorite"
             @delete-item="doc.removeCanvasItem"
             @drop-library-item="doc.handleCanvasDrop"
           />
@@ -298,10 +304,12 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
             :page-width="doc.currentPage.value.width"
             :page-height="doc.currentPage.value.height"
             :active-folder-name="activeFolderName"
+            :favorited="selectedFavorited"
             @select="doc.selectedInstanceId.value = $event"
             @update="doc.updateCanvasItem"
             @duplicate="doc.duplicateCanvasItem"
             @save-to-folder="saveToFolder"
+            @toggle-favorite="toggleFavorite"
             @remove="doc.removeCanvasItem"
           />
         </SplitterPanel>
