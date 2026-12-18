@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import {
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   Download,
   Eye,
@@ -11,7 +9,7 @@ import {
   RefreshCw,
   RotateCcw,
 } from "@lucide/vue";
-import { computed, ref, useTemplateRef, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
@@ -45,13 +43,9 @@ const emit = defineEmits<{
   "retry-ocg": [];
 }>();
 
-const timelineTrack = useTemplateRef<HTMLElement>("timelineTrack");
 const selectedRevision = ref<number | null>(null);
 const objectsExpanded = ref(false);
 const selectedObjectKind = ref<string | null>(null);
-const isDragging = ref(false);
-const dragRawPos = ref<number | null>(null);
-const dragPointerId = ref<number | null>(null);
 
 watch(
   () => props.layers?.sha256,
@@ -117,131 +111,22 @@ function toggleObjectsExpanded() {
   }
 }
 
-const timelineIndex = computed(() => {
-  const revisions = props.layers?.revisions ?? [];
-  const current = selectedLayer.value?.revision ?? 1;
-  const idx = revisions.findIndex((item) => item.revision === current);
-  return idx >= 0 ? idx + 1 : 1;
-});
-
-const maxTimelineIndex = computed(() => Math.max(0, (props.layers?.revisions.length ?? 1) - 1));
-const activeTimelinePos = computed(() => Math.max(0, timelineIndex.value - 1));
-
-function applyMagneticCurve(rawPos: number, maxIdx: number): number {
-  if (maxIdx <= 0) return 0;
-  const clamped = Math.min(Math.max(0, rawPos), maxIdx);
-  const base = Math.floor(clamped);
-  const t = clamped - base;
-  const eased = t < 0.5 ? 4 * t * t * t : 1 - 4 * (1 - t) * (1 - t) * (1 - t);
-  return base + eased;
-}
-
-const visualPos = computed(() =>
-  isDragging.value && dragRawPos.value !== null
-    ? applyMagneticCurve(dragRawPos.value, maxTimelineIndex.value)
-    : activeTimelinePos.value,
-);
-
-const visualPercent = computed(() => {
-  const total = props.layers?.revisions.length ?? 0;
-  return total <= 0 ? 0 : ((visualPos.value + 0.5) / total) * 100;
-});
-
-function nodePercent(idx: number): number {
-  const total = props.layers?.revisions.length ?? 0;
-  return total <= 0 ? 0 : ((idx + 0.5) / total) * 100;
-}
-
 function showNodeLabel(idx: number): boolean {
-  const total = props.layers?.revisions.length ?? 0;
-  if (total <= 8) return true;
-  return idx === 0 || idx === total - 1 || idx === activeTimelinePos.value;
-}
-
-function pointerPositionToRaw(clientX: number): number {
-  const el = timelineTrack.value;
-  const total = props.layers?.revisions.length ?? 0;
-  if (!el || total <= 1) return 0;
-  const rect = el.getBoundingClientRect();
-  if (rect.width <= 0) return 0;
-  const ratio = Math.min(Math.max(0, (clientX - rect.left) / rect.width), 1);
-  return Math.min(Math.max(0, ratio * total - 0.5), total - 1);
-}
-
-function selectLayerByTimelineStep(step: number, commitPreview: boolean) {
   const revisions = props.layers?.revisions ?? [];
-  if (revisions.length === 0) return;
-  const clamped = Math.min(Math.max(1, Math.round(step)), revisions.length);
-  const target = revisions[clamped - 1];
-  if (!target) return;
-  selectedRevision.value = target.revision;
-  if (commitPreview && target.extractable && !props.busy) {
-    emit("select-revision", target.revision);
-  }
+  return (
+    revisions.length <= 8 ||
+    idx === 0 ||
+    idx === revisions.length - 1 ||
+    revisions[idx]?.revision === selectedLayer.value?.revision
+  );
 }
 
-function stepTimeline(delta: number) {
-  selectLayerByTimelineStep(timelineIndex.value + delta, true);
-}
-
-function selectLayerByRevision(revision: number, commitPreview: boolean) {
+function selectLayerByRevision(revision: number) {
   const target = props.layers?.revisions.find((item) => item.revision === revision);
   if (!target) return;
   selectedRevision.value = target.revision;
-  if (commitPreview && target.extractable && !props.busy) {
+  if (target.extractable && !props.busy) {
     emit("select-revision", target.revision);
-  }
-}
-
-function onTrackPointerDown(event: PointerEvent) {
-  if (props.busy || maxTimelineIndex.value <= 0 || event.button !== 0) return;
-  const el = timelineTrack.value;
-  if (!el) return;
-  event.preventDefault();
-  el.focus();
-  el.setPointerCapture(event.pointerId);
-  isDragging.value = true;
-  dragPointerId.value = event.pointerId;
-  const raw = pointerPositionToRaw(event.clientX);
-  dragRawPos.value = raw;
-  selectLayerByTimelineStep(Math.round(raw) + 1, false);
-}
-
-function onTrackPointerMove(event: PointerEvent) {
-  if (!isDragging.value || dragPointerId.value !== event.pointerId) return;
-  const raw = pointerPositionToRaw(event.clientX);
-  dragRawPos.value = raw;
-  selectLayerByTimelineStep(Math.round(raw) + 1, false);
-}
-
-function finishTrackDrag(event: PointerEvent, commit: boolean) {
-  if (!isDragging.value || dragPointerId.value !== event.pointerId) return;
-  const el = timelineTrack.value;
-  if (el?.hasPointerCapture(event.pointerId)) {
-    el.releasePointerCapture(event.pointerId);
-  }
-  const nearestStep = Math.round(dragRawPos.value ?? activeTimelinePos.value) + 1;
-  isDragging.value = false;
-  dragRawPos.value = null;
-  dragPointerId.value = null;
-  selectLayerByTimelineStep(nearestStep, commit);
-}
-
-function onTrackKeyDown(event: KeyboardEvent) {
-  if (props.busy || !props.layers?.revisions.length) return;
-  const total = props.layers.revisions.length;
-  if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
-    event.preventDefault();
-    stepTimeline(-1);
-  } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
-    event.preventDefault();
-    stepTimeline(1);
-  } else if (event.key === "Home") {
-    event.preventDefault();
-    selectLayerByTimelineStep(1, true);
-  } else if (event.key === "End") {
-    event.preventDefault();
-    selectLayerByTimelineStep(total, true);
   }
 }
 
@@ -342,7 +227,8 @@ function formatDateTime(value: string | null) {
             v-if="layers.revisions.length > 1"
             class="grid gap-2 rounded-[11px] border border-foreground/[0.08] bg-card/85 p-3"
             :class="revisionSlotClass(selectedLayer.revision)"
-            aria-label="修订层时间轴滑块"
+            role="group"
+            aria-label="修订层时间轴"
           >
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span
@@ -361,146 +247,45 @@ function formatDateTime(value: string | null) {
               </span>
             </div>
 
-            <div class="flex items-center gap-2">
-              <button
-                type="button"
-                aria-label="上一修订层"
-                title="切换到上一修订层预览"
-                :disabled="busy || timelineIndex <= 1"
-                class="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-background text-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40"
-                @click="stepTimeline(-1)"
-              >
-                <ChevronLeft class="size-3.5" />
-              </button>
-
-              <div class="min-w-0 flex-1">
-                <div
-                  ref="timelineTrack"
-                  role="slider"
-                  tabindex="0"
-                  aria-label="拖动切换修订层预览"
-                  :aria-valuemin="1"
-                  :aria-valuemax="layers.revisions.length"
-                  :aria-valuenow="timelineIndex"
-                  :aria-valuetext="`第 ${selectedLayer.revision} 层：${selectedLayer.label}，增量 ${formatBytes(selectedLayer.deltaBytes)}`"
-                  :aria-disabled="busy"
-                  class="relative flex h-6 w-full cursor-pointer touch-none items-center select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                  @pointerdown="onTrackPointerDown"
-                  @pointermove="onTrackPointerMove"
-                  @pointerup="finishTrackDrag($event, true)"
-                  @pointercancel="finishTrackDrag($event, false)"
-                  @keydown="onTrackKeyDown"
-                >
-                  <div
-                    class="relative h-1.5 w-full overflow-hidden rounded-full bg-foreground/[0.1]"
-                  >
-                    <div
-                      class="h-full rounded-full bg-[var(--zpdf-rev-accent)]"
-                      :class="
-                        isDragging
-                          ? ''
-                          : 'transition-[width,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'
-                      "
-                      :style="{ width: `${visualPercent}%` }"
-                    />
-                  </div>
-
-                  <span
-                    v-for="(layer, idx) in layers.revisions"
-                    :key="`snap-${layer.revision}`"
-                    aria-hidden="true"
-                    class="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--zpdf-rev-accent)] transition-transform duration-200 motion-reduce:transition-none"
-                    :class="[
-                      revisionSlotClass(layer.revision),
-                      selectedLayer.revision === layer.revision || activeRevision === layer.revision
-                        ? 'size-2.5 scale-110 ring-2 ring-card'
-                        : 'size-1.5 opacity-75',
-                    ]"
-                    :style="{ left: `${nodePercent(idx)}%` }"
-                  />
-
-                  <span
-                    aria-hidden="true"
-                    class="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.5px] border-[var(--zpdf-rev-accent)] bg-card"
-                    :class="
-                      isDragging
-                        ? 'zpdf-rev-thumb-dragging scale-110 transition-transform duration-150 ease-out motion-reduce:transition-none'
-                        : 'transition-[left,border-color,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'
-                    "
-                    :style="{ left: `${visualPercent}%` }"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="button"
-                aria-label="下一修订层"
-                title="切换到下一修订层预览"
-                :disabled="busy || timelineIndex >= layers.revisions.length"
-                class="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] border border-foreground/[0.08] bg-background text-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40"
-                @click="stepTimeline(1)"
-              >
-                <ChevronRight class="size-3.5" />
-              </button>
-            </div>
-
             <div
-              class="grid items-center px-8"
+              class="grid"
               :style="{ gridTemplateColumns: `repeat(${layers.revisions.length}, minmax(0, 1fr))` }"
             >
               <button
                 v-for="(layer, idx) in layers.revisions"
-                :key="`tick-${layer.revision}`"
+                :key="layer.revision"
                 type="button"
                 :disabled="busy"
+                :aria-pressed="selectedLayer.revision === layer.revision"
+                :aria-label="`第 ${layer.revision} 层：${layer.label}`"
                 :title="`Rev ${layer.revision} (${layer.label})：+${formatBytes(layer.deltaBytes)}`"
-                class="inline-flex h-4 min-w-0 items-center justify-center justify-self-center rounded px-1 font-mono text-[10px] tabular-nums transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.94] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
-                :class="[
-                  revisionSlotClass(layer.revision),
-                  selectedLayer.revision === layer.revision
-                    ? 'zpdf-rev-tick-active font-semibold'
-                    : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground',
-                ]"
-                @click="selectLayerByTimelineStep(idx + 1, true)"
+                class="group/revision flex min-w-0 flex-col items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
+                :class="revisionSlotClass(layer.revision)"
+                @click="selectLayerByRevision(layer.revision)"
               >
-                <span v-if="showNodeLabel(idx)" class="inline-flex items-center gap-1">
+                <span
+                  aria-hidden="true"
+                  class="h-1.5 w-full border-r border-background/80 bg-[var(--zpdf-rev-accent)] transition-opacity group-first/revision:rounded-l-full group-last/revision:rounded-r-full group-last/revision:border-r-0 motion-reduce:transition-none"
+                  :class="{
+                    'opacity-45 group-hover/revision:opacity-80':
+                      selectedLayer.revision !== layer.revision,
+                  }"
+                />
+                <span
+                  class="inline-flex h-4 items-center gap-1 rounded px-1 font-mono text-[10px] tabular-nums transition-colors motion-reduce:transition-none"
+                  :class="
+                    selectedLayer.revision === layer.revision
+                      ? 'zpdf-rev-tick-active font-semibold'
+                      : 'text-muted-foreground group-hover/revision:bg-foreground/[0.05] group-hover/revision:text-foreground'
+                  "
+                >
                   <span
                     class="size-1.5 shrink-0 rounded-full bg-[var(--zpdf-rev-accent)]"
                     aria-hidden="true"
                   />
-                  R{{ layer.revision }}
+                  <template v-if="showNodeLabel(idx)">R{{ layer.revision }}</template>
                 </span>
-                <span
-                  v-else
-                  class="size-1.5 rounded-full bg-[var(--zpdf-rev-accent)] opacity-70"
-                  aria-hidden="true"
-                />
               </button>
-            </div>
-
-            <div class="px-8">
-              <div
-                class="grid h-1.5 w-full overflow-hidden rounded-full bg-muted/70"
-                :style="{
-                  gridTemplateColumns: `repeat(${layers.revisions.length}, minmax(0, 1fr))`,
-                }"
-                title="各修订层分段定位（点击可切换预览）"
-              >
-                <button
-                  v-for="layer in layers.revisions"
-                  :key="`bar-${layer.revision}`"
-                  type="button"
-                  :title="`Rev ${layer.revision} (${layer.label})：+${formatBytes(layer.deltaBytes)}`"
-                  class="h-full border-r border-background/80 bg-[var(--zpdf-rev-accent)] transition-opacity last:border-r-0 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
-                  :class="[
-                    revisionSlotClass(layer.revision),
-                    selectedLayer.revision === layer.revision
-                      ? 'opacity-100'
-                      : 'opacity-45 hover:opacity-80',
-                  ]"
-                  @click="selectLayerByRevision(layer.revision, true)"
-                ></button>
-              </div>
             </div>
           </div>
 
@@ -710,7 +495,7 @@ function formatDateTime(value: string | null) {
               :bytes="bytes"
               :revisions="layers.revisions"
               :selected-layer="selectedLayer"
-              @select-layer="selectLayerByRevision($event, true)"
+              @select-layer="selectLayerByRevision"
             />
           </div>
         </div>

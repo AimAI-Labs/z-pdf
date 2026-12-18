@@ -71,10 +71,6 @@
   background: color-mix(in srgb, var(--zpdf-rev-accent) 6%, var(--background));
 }
 
-.zpdf-rev-thumb-dragging {
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--zpdf-rev-accent) 22%, transparent);
-}
-
 /* Monaco 编辑器内联与增量修订层装饰 */
 .monaco-editor .view-overlays {
   isolation: isolate;
