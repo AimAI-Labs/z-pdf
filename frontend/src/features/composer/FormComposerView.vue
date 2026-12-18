@@ -24,7 +24,7 @@ import ControlLibrarySidebar from "./components/ControlLibrarySidebar.vue";
 import { useComposerDocument } from "./composables/useComposerDocument";
 import { useComposerLibrary } from "./composables/useComposerLibrary";
 import { useTemplateImport } from "./composables/useTemplateImport";
-import type { CanvasControl } from "./types";
+import type { CanvasControl, ControlSize } from "./types";
 
 const templateFileInput = useTemplateRef<HTMLInputElement>("templateFileInput");
 const panes = [
@@ -33,6 +33,7 @@ const panes = [
   { id: "inspector", label: "属性", icon: SlidersHorizontal },
 ] as const;
 const activePane = ref("library");
+const dragSize = ref<ControlSize | null>(null);
 const compact = useCompactLayout();
 const zoom = ref<number | "fit">();
 const canvasZoom = computed({
@@ -225,6 +226,7 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
         :controls-by-mode="library.controlsByMode.value"
         :filtered-favorites="library.filteredFavorites.value"
         :filtered-presets="library.filteredPresets.value"
+        @drag-size="dragSize = $event"
         @select-folder="library.activeFolderId.value = $event"
         @create-folder="library.openCreateFolder"
         @clear-database="library.requestClearDatabase"
@@ -267,6 +269,7 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
             v-model:zoom="canvasZoom"
             :snap-to-grid="doc.snapToGrid.value"
             :items="doc.currentPage.value.items"
+            :drag-size="dragSize"
             :selected-id="doc.selectedInstanceId.value"
             :favorited="selectedFavorited"
             :background-url="templateImport.currentBackgroundUrl.value"

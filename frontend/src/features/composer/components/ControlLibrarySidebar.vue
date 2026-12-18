@@ -19,7 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CONTROL_DRAG_MIME } from "../controlFactory";
 import { SECTION_TITLE_CLASS, SPLIT_MODES } from "../composerUi";
 import type { PresetControlDefinition } from "../presets";
-import type { ParseMode, ProjectFolder, SavedControl } from "../types";
+import type { ControlSize, ParseMode, ProjectFolder, SavedControl } from "../types";
 import ControlKindBadge from "./ControlKindBadge.vue";
 import SavedControlCard from "./SavedControlCard.vue";
 
@@ -38,6 +38,7 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{
+  "drag-size": [size: ControlSize | null];
   "select-folder": [folderId: string];
   "create-folder": [];
   "clear-database": [];
@@ -51,15 +52,20 @@ const emit = defineEmits<{
   "save-preset": [preset: PresetControlDefinition];
 }>();
 
-function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string) {
+function handleDragStart(event: DragEvent, control: SavedControl | PresetControlDefinition) {
   if (!event.dataTransfer) return;
-  event.dataTransfer.setData(CONTROL_DRAG_MIME, JSON.stringify({ kind, key }));
+  const payload =
+    "id" in control ? { kind: "saved", key: control.id } : { kind: "preset", key: control.key };
+  event.dataTransfer.setData(CONTROL_DRAG_MIME, JSON.stringify(payload));
   event.dataTransfer.effectAllowed = "copy";
+  // dragover 期间无法读取拖放载荷，仅向画布传递预览尺寸。
+  emit("drag-size", { width: control.width, height: control.height });
 }
 </script>
 
 <template>
   <aside
+    @dragend="emit('drag-size', null)"
     class="flex min-h-0 w-[18.5rem] shrink-0 flex-col border-r border-border bg-card max-[1100px]:w-full max-[1100px]:border-r-0 max-[1100px]:overflow-y-auto max-[1100px]:[&_button]:min-h-10 max-[1100px]:[&_button]:min-w-10"
   >
     <Tabs v-model="libraryTab" class="flex min-h-0 flex-1 flex-col max-[1100px]:min-h-[32rem]">
@@ -293,7 +299,7 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
                 v-for="ctrl in controlsByMode[mode.value]"
                 :key="ctrl.id"
                 :ctrl="ctrl"
-                @dragstart="handleDragStart($event, 'saved', ctrl.id)"
+                @dragstart="handleDragStart($event, ctrl)"
                 @add="emit('add-saved', ctrl)"
                 @remove="emit('remove-saved', ctrl)"
               />
@@ -330,7 +336,7 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
           :key="ctrl.id"
           :ctrl="ctrl"
           favorite
-          @dragstart="handleDragStart($event, 'saved', ctrl.id)"
+          @dragstart="handleDragStart($event, ctrl)"
           @add="emit('add-saved', ctrl)"
           @remove="emit('remove-saved', ctrl)"
         />
@@ -348,7 +354,7 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
           :key="preset.key"
           draggable="true"
           class="group rounded-sm border border-foreground/[0.08] bg-card px-2.5 py-2 transition-colors duration-150 hover:bg-background"
-          @dragstart="handleDragStart($event, 'preset', preset.key)"
+          @dragstart="handleDragStart($event, preset)"
         >
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0 flex-1 space-y-0.5">

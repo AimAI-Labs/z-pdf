@@ -139,6 +139,8 @@ export interface CanvasControl {
   blockLines?: BlockLine[];
 }
 
+export type ControlSize = Pick<CanvasControl, "width" | "height">;
+
 export interface CanvasPage {
   id: string;
   width: number;

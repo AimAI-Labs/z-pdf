@@ -1,4 +1,5 @@
-import { computed, ref, shallowRef, type Ref } from "vue";
+import { computed, shallowRef, watch, type Ref } from "vue";
+import { alignControl } from "../canvasAlignment";
 import {
   CONTROL_DRAG_MIME,
   MIN_CONTROL_HEIGHT,
@@ -6,7 +7,7 @@ import {
   clamp,
   snapValue,
 } from "../controlFactory";
-import type { CanvasControl } from "../types";
+import type { CanvasControl, ControlSize } from "../types";
 
 type Interaction =
   | {
@@ -38,6 +39,8 @@ export interface UseCanvasInteractionOptions {
   pageHeight: Ref<number>;
   zoom: Ref<number>;
   snapToGrid: Ref<boolean>;
+  items: Ref<CanvasControl[]>;
+  dragSize: Ref<ControlSize | null>;
   onSelect: (instanceId: string | null) => void;
   onUpdateItem: (instanceId: string, patch: Partial<CanvasControl>) => void;
   onDropLibraryItem: (payload: {
@@ -49,8 +52,18 @@ export interface UseCanvasInteractionOptions {
 }
 
 export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
-  const dropOver = ref(false);
   const activeInteraction = shallowRef<Interaction | null>(null);
+  const placement = shallowRef<ReturnType<typeof alignControl>>();
+  const dropPreview = computed(() => (activeInteraction.value ? undefined : placement.value));
+  const page = computed(() => ({
+    width: options.pageWidth.value,
+    height: options.pageHeight.value,
+    items: options.items.value,
+  }));
+
+  watch(options.dragSize, () => {
+    if (!activeInteraction.value) placement.value = undefined;
+  });
 
   function startMove(event: PointerEvent, item: CanvasControl): void {
     if (event.button !== 0) return;
@@ -101,17 +114,21 @@ export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
     const snap = options.snapToGrid.value;
 
     if (action.type === "move") {
-      const nextX = clamp(
-        snapValue(action.origX + dxPt, snap),
-        0,
-        Math.max(0, options.pageWidth.value - action.width),
+      const target = alignControl(
+        {
+          x: action.origX + dxPt,
+          y: action.origY + dyPt,
+          width: action.width,
+          height: action.height,
+        },
+        page.value,
+        options.zoom.value,
+        snap,
+        event.altKey,
+        action.id,
       );
-      const nextY = clamp(
-        snapValue(action.origY + dyPt, snap),
-        0,
-        Math.max(0, options.pageHeight.value - action.height),
-      );
-      options.onUpdateItem(action.id, { x: nextX, y: nextY });
+      placement.value = target;
+      options.onUpdateItem(action.id, { x: target.x, y: target.y });
     } else {
       const maxW = options.pageWidth.value - action.origX;
       const maxH = options.pageHeight.value - action.origY;
@@ -122,22 +139,46 @@ export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
   }
 
   function stopInteraction(event: PointerEvent): void {
-    if (activeInteraction.value?.pointerId === event.pointerId) activeInteraction.value = null;
+    if (activeInteraction.value?.pointerId !== event.pointerId) return;
+    activeInteraction.value = null;
+    placement.value = undefined;
+  }
+
+  function libraryPlacement(event: DragEvent) {
+    const rect = options.sheetRef.value?.getBoundingClientRect();
+    if (!rect) return;
+    const zoom = options.zoom.value;
+    const width = Math.min(options.dragSize.value?.width ?? 0, page.value.width);
+    const height = Math.min(options.dragSize.value?.height ?? 0, page.value.height);
+    const x = (event.clientX - rect.left) / zoom - width / 2;
+    const y = (event.clientY - rect.top) / zoom - height / 2;
+    return alignControl(
+      { x, y, width, height },
+      page.value,
+      zoom,
+      options.snapToGrid.value,
+      event.altKey,
+    );
   }
 
   function handleDragOver(event: DragEvent): void {
     if (!event.dataTransfer?.types.includes(CONTROL_DRAG_MIME)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
-    dropOver.value = true;
+    placement.value = libraryPlacement(event);
   }
 
-  function handleDragLeave(): void {
-    dropOver.value = false;
+  function handleDragLeave(event: DragEvent): void {
+    if (
+      event.relatedTarget instanceof Node &&
+      options.sheetRef.value?.contains(event.relatedTarget)
+    )
+      return;
+    if (!activeInteraction.value) placement.value = undefined;
   }
 
   function handleDrop(event: DragEvent): void {
-    dropOver.value = false;
+    placement.value = undefined;
     const raw = event.dataTransfer?.getData(CONTROL_DRAG_MIME);
     if (!raw || !options.sheetRef.value) return;
     event.preventDefault();
@@ -145,22 +186,13 @@ export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
 
     try {
       const parsed = JSON.parse(raw) as { kind: "saved" | "preset"; key: string };
-      const rect = options.sheetRef.value.getBoundingClientRect();
-      const xPt = clamp(
-        (event.clientX - rect.left) / options.zoom.value,
-        0,
-        options.pageWidth.value - 20,
-      );
-      const yPt = clamp(
-        (event.clientY - rect.top) / options.zoom.value,
-        0,
-        options.pageHeight.value - 12,
-      );
+      const target = libraryPlacement(event);
+      if (!target) return;
       options.onDropLibraryItem({
         kind: parsed.kind,
         key: parsed.key,
-        x: snapValue(xPt, options.snapToGrid.value),
-        y: snapValue(yPt, options.snapToGrid.value),
+        x: target.x + target.width / 2,
+        y: target.y + target.height / 2,
       });
     } catch {
       // 忽略非控件拖放载荷
@@ -168,7 +200,8 @@ export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
   }
 
   return {
-    dropOver,
+    placement,
+    dropPreview,
     interacting: computed(() => activeInteraction.value !== null),
     startMove,
     startResize,

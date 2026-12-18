@@ -7,7 +7,7 @@ import { useCanvasKeyboard } from "./composables/useCanvasKeyboard";
 import { useCanvasWheelZoom } from "./composables/useCanvasWheelZoom";
 import { GRID_STEP } from "./controlFactory";
 import { CONTROL_KIND_META } from "./presets";
-import type { CanvasControl } from "./types";
+import type { CanvasControl, ControlSize } from "./types";
 
 const props = defineProps<{
   pageWidth: number;
@@ -15,6 +15,7 @@ const props = defineProps<{
   zoom: number | "fit";
   snapToGrid: boolean;
   items: CanvasControl[];
+  dragSize: ControlSize | null;
   selectedId: string | null;
   favorited: boolean;
   backgroundUrl?: string;
@@ -53,7 +54,8 @@ onMounted(() => {
 onBeforeUnmount(() => observer.disconnect());
 
 const {
-  dropOver,
+  placement,
+  dropPreview,
   interacting,
   startMove,
   startResize,
@@ -68,6 +70,8 @@ const {
   pageHeight: toRef(props, "pageHeight"),
   zoom,
   snapToGrid: toRef(props, "snapToGrid"),
+  items: toRef(props, "items"),
+  dragSize: toRef(props, "dragSize"),
   onSelect: (id) => emit("select", id),
   onUpdateItem: (id, patch) => emit("updateItem", id, patch),
   onDropLibraryItem: (payload) => emit("dropLibraryItem", payload),
@@ -93,7 +97,7 @@ const sheetStyle = computed(() => {
   };
 });
 
-function itemStyle(item: CanvasControl) {
+function itemStyle(item: Pick<CanvasControl, "x" | "y" | "width" | "height">) {
   return {
     left: `${item.x * zoom.value}px`,
     top: `${item.y * zoom.value}px`,
@@ -117,7 +121,7 @@ function itemStyle(item: CanvasControl) {
         :class="[
           'relative bg-white apple-product-shadow select-none transition-shadow',
           snapToGrid ? 'canvas-grid' : '',
-          dropOver ? 'ring-2 ring-primary' : '',
+          dropPreview ? 'ring-2 ring-primary' : '',
         ]"
         @click.self="emit('select', null)"
         @dragover="handleDragOver"
@@ -164,7 +168,7 @@ function itemStyle(item: CanvasControl) {
               {{ CONTROL_KIND_META[item.kind].shortLabel }} · {{ item.name }}
             </span>
             <CanvasControlToolbar
-              v-else-if="stageRef && !dropOver && !keyboardDisabled"
+              v-else-if="stageRef && !dropPreview && !keyboardDisabled"
               :item="item"
               :stage="stageRef"
               :favorited="favorited"
@@ -182,6 +186,28 @@ function itemStyle(item: CanvasControl) {
             />
           </template>
         </div>
+
+        <div
+          v-if="placement"
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-0 z-30 overflow-hidden"
+        >
+          <div
+            v-if="dropPreview"
+            :style="itemStyle(dropPreview)"
+            class="absolute border border-dashed border-sky-600 bg-sky-500/10"
+          />
+          <div
+            v-if="placement.guideX !== undefined"
+            class="absolute inset-y-0 w-px bg-fuchsia-500"
+            :style="{ left: `min(${placement.guideX * zoom}px, 100% - 1px)` }"
+          />
+          <div
+            v-if="placement.guideY !== undefined"
+            class="absolute inset-x-0 h-px bg-fuchsia-500"
+            :style="{ top: `min(${placement.guideY * zoom}px, 100% - 1px)` }"
+          />
+        </div>
       </div>
 
       <p
@@ -189,7 +215,7 @@ function itemStyle(item: CanvasControl) {
       >
         画布尺寸 {{ pageWidth }} × {{ pageHeight }} pt · 缩放 {{ Math.round(zoom * 100) }}%
         <span class="max-[1100px]:hidden">
-          · Ctrl + 滚轮缩放 · 方向键微调（Shift + 方向键 8pt）</span
+          · Alt 拖动暂停吸附 · Ctrl + 滚轮缩放 · 方向键微调（Shift + 方向键 8pt）</span
         >
       </p>
     </div>
