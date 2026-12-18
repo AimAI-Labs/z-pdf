@@ -13,6 +13,7 @@ import { ref } from "vue";
 import { Button } from "@/components/ui/button";
 import { triggerPdfDownload } from "@/lib/download";
 import { formatBytes } from "@/lib/format";
+import { MAX_ZOOM, MIN_ZOOM, stepZoom } from "../workbench/previewZoom";
 import type { ComposedPdf } from "./composerApi";
 import ExportPreviewPage from "./components/ExportPreviewPage.vue";
 
@@ -55,7 +56,7 @@ const zoom = ref(1);
         >
           {{ pdf.fontWarning }}
         </p>
-        <ExportPreviewPage v-if="pdf" :pdf="pdf" :page="page" :zoom="zoom" />
+        <ExportPreviewPage v-if="pdf" :pdf="pdf" :page="page" v-model:zoom="zoom" />
         <div v-else role="status" class="grid flex-1 place-items-center bg-muted">
           <LoaderCircle class="size-6 motion-safe:animate-spin" aria-label="正在生成 PDF" />
         </div>
@@ -87,19 +88,24 @@ const zoom = ref(1);
             variant="ghost"
             size="icon"
             aria-label="缩小"
-            :disabled="zoom <= 0.5"
-            @click="zoom -= 0.25"
+            :disabled="zoom <= MIN_ZOOM"
+            @click="zoom = stepZoom(zoom, -1)"
             ><Minus
           /></Button>
-          <Button variant="ghost" size="sm" class="w-20" title="适合整页" @click="zoom = 1">{{
-            zoom === 1 ? "适合整页" : Math.round(zoom * 100) + "%"
-          }}</Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="w-20"
+            title="点击适合整页，按住 Ctrl 或 ⌘ 滚动预览区缩放"
+            @click="zoom = 1"
+            >{{ zoom === 1 ? "适合整页" : Math.round(zoom * 100) + "%" }}</Button
+          >
           <Button
             variant="ghost"
             size="icon"
             aria-label="放大"
-            :disabled="zoom >= 4"
-            @click="zoom += 0.25"
+            :disabled="zoom >= MAX_ZOOM"
+            @click="zoom = stepZoom(zoom, 1)"
             ><Plus
           /></Button>
         </footer>
