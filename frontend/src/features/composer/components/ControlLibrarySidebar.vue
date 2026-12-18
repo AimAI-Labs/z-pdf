@@ -347,14 +347,19 @@ function handleDragStart(event: DragEvent, control: SavedControl | PresetControl
         class="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain p-2.5 [scrollbar-gutter:stable]"
       >
         <p class="px-0.5 pb-0.5 text-[11px] leading-snug text-muted-foreground">
-          点击「添加」或拖到画布上即可放置，支持再微调位置与属性。
+          双击或拖到画布上即可放置，支持再微调位置与属性。
         </p>
         <div
           v-for="preset in filteredPresets"
           :key="preset.key"
           draggable="true"
-          class="group rounded-sm border border-foreground/[0.08] bg-card px-2.5 py-2 transition-colors duration-150 hover:bg-background"
+          tabindex="0"
+          title="双击添加到画布，或拖到画布"
+          class="group cursor-grab select-none rounded-sm border border-foreground/[0.08] bg-card px-2.5 py-2 transition-colors duration-150 hover:bg-background active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-ring"
           @dragstart="handleDragStart($event, preset)"
+          @dblclick="emit('add-preset', preset)"
+          @keydown.enter.self="emit('add-preset', preset)"
+          @keydown.space.self.prevent="emit('add-preset', preset)"
         >
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0 flex-1 space-y-0.5">
@@ -368,25 +373,14 @@ function handleDragStart(event: DragEvent, control: SavedControl | PresetControl
                 {{ preset.description }}
               </p>
             </div>
-            <div class="flex shrink-0 flex-col items-end gap-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                class="min-h-6 rounded-sm px-2 text-[11px]"
-                @click="emit('add-preset', preset)"
-              >
-                <Plus class="size-3" />
-                添加
-              </Button>
-              <button
-                type="button"
-                class="rounded-[6px] px-1.5 py-0.5 text-[10px] font-medium text-primary transition-colors duration-150 hover:bg-primary/[0.07] focus-visible:outline-2 focus-visible:outline-ring"
-                @click="emit('save-preset', preset)"
-              >
-                存入项目库
-              </button>
-            </div>
+            <button
+              type="button"
+              class="shrink-0 self-start rounded-[6px] px-1.5 py-0.5 text-[10px] font-medium text-primary transition-colors duration-150 hover:bg-primary/[0.07] focus-visible:outline-2 focus-visible:outline-ring"
+              @click="emit('save-preset', preset)"
+              @dblclick.stop
+            >
+              存入项目库
+            </button>
           </div>
         </div>
       </TabsContent>
