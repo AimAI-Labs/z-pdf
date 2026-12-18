@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ChevronRight,
   FileUp,
   FolderOpen,
   LayoutGrid,
@@ -10,7 +11,9 @@ import {
   Trash2,
   X,
 } from "@lucide/vue";
+import { ref } from "vue";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CONTROL_DRAG_MIME } from "../controlFactory";
 import { SECTION_TITLE_CLASS, SPLIT_MODES } from "../composerUi";
@@ -21,11 +24,12 @@ import ControlKindBadge from "./ControlKindBadge.vue";
 const libraryTab = defineModel<string>("libraryTab", { required: true });
 const controlTab = defineModel<ParseMode>("controlTab", { required: true });
 const searchKeyword = defineModel<string>("searchKeyword", { required: true });
+const foldersOpen = ref(true);
 
 defineProps<{
   folders: readonly ProjectFolder[];
   folderCounts: Record<string, number>;
-  activeFolderId: string;
+  activeFolder?: ProjectFolder;
   controlsByMode: Record<ParseMode, readonly SavedControl[]>;
   filteredPresets: readonly PresetControlDefinition[];
 }>();
@@ -95,12 +99,33 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
 
       <TabsContent value="project" class="flex min-h-0 flex-1 flex-col">
         <div class="shrink-0 px-3 pt-2.5">
-          <div
-            class="space-y-2 rounded-md border border-foreground/[0.08] bg-background p-2.5"
+          <Collapsible
+            v-model:open="foldersOpen"
+            class="rounded-md border border-foreground/[0.08] bg-background p-2.5"
           >
             <div class="flex items-center justify-between gap-1.5">
-              <span :class="SECTION_TITLE_CLASS"> 项目文件夹 ({{ folders.length }}) </span>
-              <div class="flex items-center gap-0.5">
+              <CollapsibleTrigger
+                type="button"
+                class="flex min-h-6 min-w-0 flex-1 items-center gap-1 rounded-sm text-left text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                :title="foldersOpen ? '收起项目文件夹' : '展开项目文件夹'"
+              >
+                <ChevronRight
+                  aria-hidden="true"
+                  class="size-3.5 shrink-0 motion-safe:transition-transform"
+                  :class="{ 'rotate-90': foldersOpen }"
+                />
+                <span :class="[SECTION_TITLE_CLASS, 'shrink-0']">
+                  项目文件夹 ({{ folders.length }})
+                </span>
+                <span
+                  v-if="!foldersOpen && activeFolder"
+                  class="ml-auto truncate pl-1 text-[12px] font-medium text-primary"
+                  :title="activeFolder.name"
+                >
+                  {{ activeFolder.name }}
+                </span>
+              </CollapsibleTrigger>
+              <div v-if="foldersOpen" class="flex shrink-0 items-center gap-0.5">
                 <Button
                   type="button"
                   variant="ghost"
@@ -125,56 +150,60 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
                 </Button>
               </div>
             </div>
-            <p v-if="folders.length" class="text-[11px] leading-snug text-muted-foreground">
-              旧版导入控件可能含已填值，复用前请检查默认值。
-            </p>
-            <div class="max-h-36 space-y-0.5 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]">
+            <CollapsibleContent class="space-y-2">
+              <p v-if="folders.length" class="pt-2 text-[11px] leading-snug text-muted-foreground">
+                旧版导入控件可能含已填值，复用前请检查默认值。
+              </p>
               <div
-                v-for="folder in folders"
-                :key="folder.id"
-                :class="[
-                  'group flex items-center justify-between gap-1 rounded-sm px-2 py-1 text-[12px] transition-colors duration-150',
-                  activeFolderId === folder.id
-                    ? 'bg-primary/[0.09] font-medium text-primary'
-                    : 'text-foreground hover:bg-card',
-                ]"
+                class="max-h-36 space-y-0.5 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-gutter:stable]"
               >
-                <button
-                  type="button"
-                  class="flex min-w-0 flex-1 items-center justify-between gap-2 text-left focus-visible:outline-2 focus-visible:outline-ring"
-                  @click="emit('select-folder', folder.id)"
-                >
-                  <span class="truncate">{{ folder.name }}</span>
-                  <span class="shrink-0 font-mono text-[10px] tabular-nums opacity-65">
-                    {{ folderCounts[folder.id] ?? 0 }}
-                  </span>
-                </button>
                 <div
-                  class="flex shrink-0 items-center gap-0.5 opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus-within:opacity-100"
+                  v-for="folder in folders"
+                  :key="folder.id"
+                  :class="[
+                    'group flex items-center justify-between gap-1 rounded-sm px-2 py-1 text-[12px] transition-colors duration-150',
+                    activeFolder?.id === folder.id
+                      ? 'bg-primary/[0.09] font-medium text-primary'
+                      : 'text-foreground hover:bg-card',
+                  ]"
                 >
                   <button
                     type="button"
-                    class="flex size-6 items-center justify-center rounded-[6px] text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                    title="重命名文件夹"
-                    aria-label="重命名文件夹"
-                    @click="emit('rename-folder', folder)"
+                    class="flex min-w-0 flex-1 items-center justify-between gap-2 text-left focus-visible:outline-2 focus-visible:outline-ring"
+                    @click="emit('select-folder', folder.id)"
                   >
-                    <Pencil class="size-3" />
+                    <span class="truncate">{{ folder.name }}</span>
+                    <span class="shrink-0 font-mono text-[10px] tabular-nums opacity-65">
+                      {{ folderCounts[folder.id] ?? 0 }}
+                    </span>
                   </button>
-                  <button
-                    v-if="folders.length > 1"
-                    type="button"
-                    class="flex size-6 items-center justify-center rounded-[6px] text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
-                    title="删除文件夹"
-                    aria-label="删除文件夹"
-                    @click="emit('delete-folder', folder)"
+                  <div
+                    class="flex shrink-0 items-center gap-0.5 opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus-within:opacity-100"
                   >
-                    <Trash2 class="size-3" />
-                  </button>
+                    <button
+                      type="button"
+                      class="flex size-6 items-center justify-center rounded-[6px] text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                      title="重命名文件夹"
+                      aria-label="重命名文件夹"
+                      @click="emit('rename-folder', folder)"
+                    >
+                      <Pencil class="size-3" />
+                    </button>
+                    <button
+                      v-if="folders.length > 1"
+                      type="button"
+                      class="flex size-6 items-center justify-center rounded-[6px] text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
+                      title="删除文件夹"
+                      aria-label="删除文件夹"
+                      @click="emit('delete-folder', folder)"
+                    >
+                      <Trash2 class="size-3" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
+            </CollapsibleContent>
+          </Collapsible>
         </div>
 
         <Tabs v-model="controlTab" class="flex min-h-0 flex-1 flex-col">
@@ -220,7 +249,9 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
               </Button>
             </div>
 
-            <div class="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain p-2.5 [scrollbar-gutter:stable]">
+            <div
+              class="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain p-2.5 [scrollbar-gutter:stable]"
+            >
               <div
                 v-if="controlsByMode[mode.value].length === 0"
                 class="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-input bg-background/70 px-3 py-6 text-center"
