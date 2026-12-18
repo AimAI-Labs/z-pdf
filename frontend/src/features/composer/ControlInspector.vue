@@ -79,7 +79,7 @@ function updateNumber(
 
 <template>
   <aside
-    class="flex h-full min-h-0 w-[20rem] shrink-0 flex-col border-l border-border bg-card max-[1100px]:w-full max-[1100px]:border-l-0 max-[1100px]:overflow-y-auto max-[1100px]:[&_:is(input:not([type=checkbox]),select,[role=combobox])]:min-h-11 max-[1100px]:[&_:is(input:not([type=checkbox]),select,[role=combobox])]:text-base"
+    class="flex h-full min-h-0 w-full flex-col border-l border-border bg-card max-[1100px]:border-l-0 max-[1100px]:overflow-y-auto max-[1100px]:[&_:is(input:not([type=checkbox]),select,[role=combobox])]:min-h-11 max-[1100px]:[&_:is(input:not([type=checkbox]),select,[role=combobox])]:text-base"
   >
     <div class="shrink-0 border-b border-foreground/[0.06] px-5 py-4">
       <div class="flex items-center justify-between gap-2">

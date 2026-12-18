@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { Library, PanelsTopLeft, SlidersHorizontal } from "@lucide/vue";
-import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
+import {
+  RadioGroupItem,
+  RadioGroupRoot,
+  SplitterGroup,
+  SplitterPanel,
+  SplitterResizeHandle,
+} from "reka-ui";
 import { computed, ref, useTemplateRef } from "vue";
 import ConfirmDialog from "@/components/shared/ConfirmDialog.vue";
 import FileDropOverlay from "@/components/shared/FileDropOverlay.vue";
@@ -203,40 +209,65 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
         @save-preset="library.savePresetToFolder"
       />
 
-      <ComposerCanvas
-        id="composer-canvas"
-        :class="{ 'max-[1100px]:hidden': activePane !== 'canvas' }"
-        :page-width="doc.currentPage.value.width"
-        :page-height="doc.currentPage.value.height"
-        v-model:zoom="canvasZoom"
-        :snap-to-grid="doc.snapToGrid.value"
-        :items="doc.currentPage.value.items"
-        :selected-id="doc.selectedInstanceId.value"
-        :background-url="templateImport.currentBackgroundUrl.value"
-        :show-background="templateImport.showBackground.value"
-        :keyboard-disabled="anyDialogOpen || (activePane !== 'canvas' && compact)"
-        @select="doc.selectedInstanceId.value = $event"
-        @update-item="doc.updateCanvasItem"
-        @delete-item="doc.removeCanvasItem"
-        @drop-library-item="doc.handleCanvasDrop"
-      />
-
-      <ControlInspector
-        id="composer-inspector"
-        :class="{ 'max-[1100px]:hidden': activePane !== 'inspector' }"
-        :item="doc.selectedControl.value"
-        :page-items="doc.currentPage.value.items"
-        :page-width="doc.currentPage.value.width"
-        :page-height="doc.currentPage.value.height"
-        :active-folder-name="library.activeFolder.value?.name ?? '默认项目'"
-        @select="doc.selectedInstanceId.value = $event"
-        @update="doc.updateCanvasItem"
-        @duplicate="doc.duplicateCanvasItem"
-        @save-to-folder="
-          (item) => library.saveCanvasItemToFolder(item, doc.currentPageIndex.value + 1)
-        "
-        @remove="doc.removeCanvasItem"
-      />
+      <SplitterGroup
+        direction="horizontal"
+        class="min-w-0 flex-1"
+        :class="{ 'max-[1100px]:hidden!': activePane === 'library' }"
+      >
+        <SplitterPanel
+          size-unit="px"
+          :min-size="compact ? 0 : 300"
+          class="flex min-w-0 max-[1100px]:flex-1!"
+          :class="{ 'max-[1100px]:hidden': activePane !== 'canvas' }"
+        >
+          <ComposerCanvas
+            id="composer-canvas"
+            :page-width="doc.currentPage.value.width"
+            :page-height="doc.currentPage.value.height"
+            v-model:zoom="canvasZoom"
+            :snap-to-grid="doc.snapToGrid.value"
+            :items="doc.currentPage.value.items"
+            :selected-id="doc.selectedInstanceId.value"
+            :background-url="templateImport.currentBackgroundUrl.value"
+            :show-background="templateImport.showBackground.value"
+            :keyboard-disabled="anyDialogOpen || (activePane !== 'canvas' && compact)"
+            @select="doc.selectedInstanceId.value = $event"
+            @update-item="doc.updateCanvasItem"
+            @delete-item="doc.removeCanvasItem"
+            @drop-library-item="doc.handleCanvasDrop"
+          />
+        </SplitterPanel>
+        <SplitterResizeHandle
+          v-if="!compact"
+          aria-label="调整属性栏宽度"
+          title="拖动调整属性栏宽度"
+          class="relative w-1.5 shrink-0 cursor-col-resize bg-muted outline-none after:absolute after:inset-x-0.5 after:top-1/2 after:h-8 after:-translate-y-1/2 after:rounded-full after:bg-muted-foreground/50 hover:bg-primary/25 focus-visible:bg-primary/30 data-[state=drag]:bg-primary/40"
+          @keydown.stop
+        />
+        <SplitterPanel
+          size-unit="px"
+          :default-size="320"
+          :min-size="compact ? 0 : 264"
+          class="min-w-0 max-[1100px]:flex-1!"
+          :class="{ 'max-[1100px]:hidden': activePane !== 'inspector' }"
+        >
+          <ControlInspector
+            id="composer-inspector"
+            :item="doc.selectedControl.value"
+            :page-items="doc.currentPage.value.items"
+            :page-width="doc.currentPage.value.width"
+            :page-height="doc.currentPage.value.height"
+            :active-folder-name="library.activeFolder.value?.name ?? '默认项目'"
+            @select="doc.selectedInstanceId.value = $event"
+            @update="doc.updateCanvasItem"
+            @duplicate="doc.duplicateCanvasItem"
+            @save-to-folder="
+              (item) => library.saveCanvasItemToFolder(item, doc.currentPageIndex.value + 1)
+            "
+            @remove="doc.removeCanvasItem"
+          />
+        </SplitterPanel>
+      </SplitterGroup>
     </div>
 
     <FolderDialog
