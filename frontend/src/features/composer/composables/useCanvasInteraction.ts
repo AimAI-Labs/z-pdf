@@ -57,7 +57,8 @@ export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
     event.stopPropagation();
     options.onSelect(item.instanceId);
 
-    const target = event.currentTarget as HTMLElement;
+    // Keep clicks on the original text element so double-click can enter editing.
+    const target = event.target as Element;
     target.setPointerCapture(event.pointerId);
     activeInteraction = {
       type: "move",

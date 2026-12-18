@@ -14,7 +14,7 @@ import {
   FIELD_MONO_CLASS,
   SECTION_TITLE_CLASS,
 } from "./composerUi";
-import { clampControlNumericPatch } from "./controlFactory";
+import { clampControlNumericPatch, labelText } from "./controlFactory";
 import type { CanvasControl, LabelPosition, TextAlign } from "./types";
 
 const props = defineProps<{
@@ -94,7 +94,9 @@ function updateNumber(
         <section class="space-y-3.5">
           <h3 :class="SECTION_TITLE_CLASS">基础标识</h3>
           <div class="space-y-1.5">
-            <label for="insp-label" :class="FIELD_LABEL_CLASS">显示标签 / 名称</label>
+            <label for="insp-label" :class="FIELD_LABEL_CLASS">
+              {{ item.kind === "LABEL" ? "控件名称（不显示在 PDF 中）" : "显示标签 / 名称" }}
+            </label>
             <input
               id="insp-label"
               :value="item.label"
@@ -255,7 +257,13 @@ function updateNumber(
             </label>
             <input
               id="insp-default"
-              :value="typeof item.defaultValue === 'string' ? item.defaultValue : ''"
+              :value="
+                item.kind === 'LABEL'
+                  ? labelText(item)
+                  : typeof item.defaultValue === 'string'
+                    ? item.defaultValue
+                    : ''
+              "
               type="text"
               :class="FIELD_CLASS"
               @input="

@@ -136,7 +136,11 @@ function itemStyle(item: CanvasControl) {
           @pointerup="stopInteraction"
           @pointercancel="stopInteraction"
         >
-          <CanvasControlRenderer :item="item" :zoom="zoom" />
+          <CanvasControlRenderer
+            :item="item"
+            :zoom="zoom"
+            @update="emit('updateItem', item.instanceId, $event)"
+          />
 
           <!-- 选中角标提示 & 缩放手柄 -->
           <span

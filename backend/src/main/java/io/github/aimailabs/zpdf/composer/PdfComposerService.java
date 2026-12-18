@@ -145,7 +145,8 @@ public class PdfComposerService {
         TextAlign align = item.align() == null ? TextAlign.LEFT : item.align();
 
         if (item.kind() == ControlKind.LABEL) {
-            String text = firstNonBlank(stringValue(item.defaultValue()), item.label(), item.placeholder(), "文本标签");
+            String text = item.defaultValue() instanceof String value ? value
+                    : firstNonBlank(item.label(), item.placeholder(), "文本标签");
             drawAlignedText(canvas, font, fontSize, bold, INK_PRIMARY, x, pdfY, width, height, text, align);
             return;
         }
@@ -234,7 +235,7 @@ public class PdfComposerService {
                 float tPdfY = pdfY + height - ty - th;
                 float fSize = clamp(bt.fontSize(), 6f, 48f);
                 TextAlign tAlign = bt.align() == null ? TextAlign.LEFT : bt.align();
-                drawAlignedText(canvas, font, fSize, bt.bold(), INK_PRIMARY, x + tx, tPdfY, tw, th, bt.text().trim(),
+                drawAlignedText(canvas, font, fSize, bt.bold(), INK_PRIMARY, x + tx, tPdfY, tw, th, bt.text(),
                         tAlign);
             }
         }

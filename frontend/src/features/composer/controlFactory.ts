@@ -25,6 +25,12 @@ export function snapValue(value: number, snapToGrid: boolean): number {
   return Math.round(value / GRID_STEP) * GRID_STEP;
 }
 
+export function labelText(item: CanvasControl): string {
+  return typeof item.defaultValue === "string"
+    ? item.defaultValue
+    : item.label || item.placeholder || "文本标签";
+}
+
 export function normalizeControlFontSize(
   raw: number | undefined,
   kindOrFallback: ControlKind | number,

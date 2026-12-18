@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { normalizeControlFontSize } from "../controlFactory";
+import CanvasStaticText from "./CanvasStaticText.vue";
+import { patchRow, rowKey } from "../inspectorRows";
+import { labelText, normalizeControlFontSize } from "../controlFactory";
 import type { BlockField, BlockText, CanvasControl } from "../types";
 
 const props = defineProps<{
   item: CanvasControl;
   zoom: number;
 }>();
+
+const emit = defineEmits<{ update: [patch: Partial<CanvasControl>] }>();
+
+function updateBlockText(index: number, text: string) {
+  emit("update", { blockTexts: patchRow(props.item.blockTexts ?? [], index, { text }) });
+}
 
 function displayFontSize(fallback: number): number {
   return normalizeControlFontSize(props.item.fontSize, fallback, props.item.height);
@@ -20,8 +28,6 @@ function blockTextStyle(bt: BlockText) {
     height: `${bt.height * props.zoom}px`,
     fontSize: `${fontSize * props.zoom}px`,
     fontWeight: bt.bold ? 600 : 400,
-    justifyContent:
-      bt.align === "CENTER" ? "center" : bt.align === "RIGHT" ? "flex-end" : "flex-start",
   };
 }
 
@@ -66,18 +72,17 @@ function textFieldPreviewText(): string {
 </script>
 
 <template>
-  <div
+  <CanvasStaticText
     v-if="item.kind === 'LABEL'"
+    :text="labelText(item)"
+    :align="item.align"
     :style="{
       fontSize: `${displayFontSize(12) * zoom}px`,
       fontWeight: item.bold ? 600 : 400,
-      justifyContent:
-        item.align === 'CENTER' ? 'center' : item.align === 'RIGHT' ? 'flex-end' : 'flex-start',
     }"
-    class="flex h-full w-full items-center overflow-hidden px-0.5 text-[#1d1d1f]"
-  >
-    <span class="truncate">{{ item.defaultValue || item.label || "静态文本" }}</span>
-  </div>
+    class="size-full bg-white px-0.5"
+    @update="emit('update', { defaultValue: $event })"
+  />
 
   <div v-else-if="item.kind === 'DIVIDER'" class="flex h-full w-full items-center">
     <div class="h-px w-full bg-[#d2d2d7]" />
@@ -110,14 +115,15 @@ function textFieldPreviewText(): string {
       />
     </svg>
 
-    <div
+    <CanvasStaticText
       v-for="(bt, idx) in item.blockTexts ?? []"
-      :key="`bt-${idx}`"
+      :key="rowKey(bt)"
+      :text="bt.text"
+      :align="bt.align"
       :style="blockTextStyle(bt)"
-      class="pointer-events-none absolute flex items-center overflow-hidden text-[#1d1d1f]"
-    >
-      <span class="truncate">{{ bt.text }}</span>
-    </div>
+      class="absolute"
+      @update="updateBlockText(idx, $event)"
+    />
 
     <div
       v-for="(bf, idx) in item.blockFields ?? []"
