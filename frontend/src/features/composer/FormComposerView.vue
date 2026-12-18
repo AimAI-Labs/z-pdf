@@ -248,7 +248,9 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
       />
 
       <SplitterGroup
+        :key="compact ? 'compact' : 'desktop'"
         direction="horizontal"
+        :auto-save-id="compact ? null : 'zpdf.composer.inspectorWidth'"
         class="min-w-0 flex-1"
         :class="{ 'max-[1100px]:hidden!': activePane === 'library' }"
       >
