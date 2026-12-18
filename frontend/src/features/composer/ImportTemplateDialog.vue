@@ -45,6 +45,7 @@ const emit = defineEmits<{
 }>();
 
 const folderPicker = useTemplateRef<InstanceType<typeof TargetFolderPicker>>("folderPicker");
+const dialogBody = useTemplateRef<HTMLDivElement>("dialogBody");
 const selectedFolderId = ref("");
 const mode = ref<ParseMode>("AUTO");
 const selectedIds = ref<Record<ParseMode, Set<string>>>({
@@ -68,6 +69,32 @@ const selectedCount = computed(
   () => selectedIds.value.AUTO.size + selectedIds.value.TABLE_CELLS.size,
 );
 const activeCount = computed(() => selectedIds.value[mode.value].size);
+
+let resizeAnimation: Animation | undefined;
+watch([mode, dialogBody], ([, body], [, previousBody], cleanup) => {
+  // Capture the visible height before cancelling an interrupted transition.
+  const from = body?.offsetHeight;
+  resizeAnimation?.cancel();
+  resizeAnimation = undefined;
+  if (
+    !body ||
+    body !== previousBody ||
+    !from ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    return;
+
+  // Reka mounts the incoming panel after Vue's first DOM update.
+  const frame = requestAnimationFrame(() => {
+    const to = body.offsetHeight;
+    if (from === to || !to) return;
+    resizeAnimation = body.animate(
+      { height: [`${from}px`, `${to}px`] },
+      { duration: 240, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+    );
+  });
+  cleanup(() => cancelAnimationFrame(frame));
+});
 
 const SOURCE_META: Record<ParseSource, { label: string; tone: "ok" | "warn" }> = {
   ACROFORM: { label: "标准 AcroForm", tone: "ok" },
@@ -135,6 +162,7 @@ function handleOpenChange(open: boolean) {
     <DialogContent class="max-w-[min(48rem,calc(100%-2rem))] p-0">
       <div
         v-if="template"
+        ref="dialogBody"
         class="flex max-h-[86dvh] flex-col overflow-y-auto max-sm:[&>div]:px-4 max-sm:[&>div]:shrink-0"
       >
         <div
@@ -198,26 +226,34 @@ function handleOpenChange(open: boolean) {
               表格框线解析暂不可用，已保留智能字段。
             </p>
           </div>
-          <TabsContent
-            v-for="tab in SPLIT_MODES"
-            :key="tab.value"
-            :value="tab.value"
-            class="flex min-h-0 flex-1 flex-col max-sm:flex-none"
-          >
-            <ParsedControlChecklist
-              :controls="groups[tab.value]"
-              :selected-ids="selectedIds[tab.value]"
-              :empty-message="
+          <div class="relative flex min-h-0 flex-1 flex-col overflow-clip max-sm:flex-none">
+            <TabsContent
+              v-for="tab in SPLIT_MODES"
+              :key="tab.value"
+              :value="tab.value"
+              :inert="tab.value !== mode"
+              class="flex min-h-0 flex-1 flex-col max-sm:flex-none data-[state=inactive]:absolute data-[state=inactive]:inset-0 data-[state=inactive]:animate-out data-[state=inactive]:fade-out-0 data-[state=inactive]:duration-100 data-[state=active]:duration-200 motion-reduce:animate-none!"
+              :class="
                 tab.value === 'AUTO'
-                  ? '未识别到独立字段，可查看表格框线。'
-                  : template.tableCells
-                    ? '未检测到闭合表格框线。'
-                    : '请检查解析服务后重新导入。'
+                  ? 'data-[state=active]:slide-in-from-left-2'
+                  : 'data-[state=active]:slide-in-from-right-2'
               "
-              @toggle-all="toggleAll"
-              @toggle-one="toggleOne"
-            />
-          </TabsContent>
+            >
+              <ParsedControlChecklist
+                :controls="groups[tab.value]"
+                :selected-ids="selectedIds[tab.value]"
+                :empty-message="
+                  tab.value === 'AUTO'
+                    ? '未识别到独立字段，可查看表格框线。'
+                    : template.tableCells
+                      ? '未检测到闭合表格框线。'
+                      : '请检查解析服务后重新导入。'
+                "
+                @toggle-all="toggleAll"
+                @toggle-one="toggleOne"
+              />
+            </TabsContent>
+          </div>
         </Tabs>
         <p v-else class="px-6 py-8 text-sm text-muted-foreground">
           {{
