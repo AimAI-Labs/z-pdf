@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import {
-  AlertTriangle,
   ClipboardPaste,
   Eraser,
   FlaskConical,
-  LayoutList,
   MapPin,
   RotateCcw,
   Save,
   Search,
-  Table2,
   X,
 } from "@lucide/vue";
 import { computed, nextTick, ref, useTemplateRef } from "vue";
@@ -22,13 +19,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { type Field, type FieldValue, type InspectResult, problemText } from "./api";
 import CopyCodePopover from "./components/CopyCodePopover.vue";
@@ -36,8 +26,6 @@ import { formatFieldValueForDisplay, parseBulkFieldPaste } from "./fieldBulkTool
 import { buildAcroFormSnippets } from "./fields/codeGenTools";
 import FieldStressTestDialog from "./fields/FieldStressTestDialog.vue";
 import { estimateFieldOverflows } from "./fields/fieldStressTools";
-
-const EMPTY_OPTION = "__zpdf_empty__";
 
 const props = defineProps<{
   view: Pick<InspectResult, "editable" | "reason" | "fields" | "warnings">;
@@ -63,7 +51,6 @@ const reasons: Record<string, string> = {
 };
 
 const formRef = useTemplateRef<HTMLFormElement>("formRef");
-const viewMode = ref<"cards" | "table">("cards");
 const filterQuery = ref("");
 const filterMode = ref<"all" | "dirty" | "editable">("all");
 const pasteDialogOpen = ref(false);
@@ -172,14 +159,27 @@ function uniqueWidgetPages(field: Field): number[] {
   return [...new Set(field.widgets.map((widget) => widget.pageIndex + 1))];
 }
 
-function focusField(index: number): void {
-  const card = formRef.value?.querySelector<HTMLElement>(`#pdf-field-${index}`);
+function scrollAndFocus(index: number): boolean {
+  const row = formRef.value?.querySelector<HTMLElement>(`#pdf-field-${index}`);
+  if (!row) return false;
   const input = formRef.value?.querySelector<HTMLElement>(`#pdf-input-${index}`);
-  card?.scrollIntoView({
+  row.scrollIntoView({
     block: "nearest",
     behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
   });
-  (input ?? card)?.focus({ preventScroll: true });
+  (input ?? row).focus({ preventScroll: true });
+  return true;
+}
+
+function focusField(index: number): void {
+  if (scrollAndFocus(index)) return;
+  if (filterQuery.value || filterMode.value !== "all") {
+    filterQuery.value = "";
+    filterMode.value = "all";
+    void nextTick(() => {
+      scrollAndFocus(index);
+    });
+  }
 }
 
 defineExpose({ focusField });
@@ -187,22 +187,6 @@ defineExpose({ focusField });
 function stringValue(field: Field) {
   const value = props.draft.get(field.fullName) ?? field.value;
   return typeof value === "string" ? value : "";
-}
-
-function selectModelValue(field: Field): string | undefined {
-  const value = props.draft.get(field.fullName) ?? field.value;
-  if (typeof value !== "string") return undefined;
-  return value === "" ? EMPTY_OPTION : value;
-}
-
-function encodeOption(value: string) {
-  return value === "" ? EMPTY_OPTION : value;
-}
-
-function handleSelectChange(fullName: string, raw: unknown) {
-  if (raw === null || raw === undefined) return;
-  const value = String(raw);
-  emit("change", fullName, value === EMPTY_OPTION ? "" : value);
 }
 </script>
 
@@ -213,52 +197,7 @@ function handleSelectChange(fullName: string, raw: unknown) {
       class="flex flex-wrap items-center justify-between gap-2 pb-1"
     >
       <div class="flex flex-wrap items-center gap-1.5">
-        <div
-          class="inline-flex rounded-[9px] bg-muted p-[2px]"
-          role="group"
-          aria-label="字段视图切换"
-        >
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 rounded-[7px] px-2.5 py-1 text-[11px] tracking-[-0.01em] transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
-            :class="
-              viewMode === 'cards'
-                ? 'border border-foreground/[0.06] bg-card font-semibold text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="viewMode = 'cards'"
-          >
-            <LayoutList class="size-3" />
-            卡片
-          </button>
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 rounded-[7px] px-2.5 py-1 text-[11px] tracking-[-0.01em] transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
-            :class="
-              viewMode === 'table'
-                ? 'border border-foreground/[0.06] bg-card font-semibold text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="viewMode = 'table'"
-          >
-            <Table2 class="size-3" />
-            表格
-          </button>
-        </div>
-
-        <Transition name="fade-soft">
-          <span
-            v-if="!readOnly && draft.size"
-            class="inline-flex items-center rounded-full border border-amber-600/25 bg-amber-50/90 px-2 py-0.5 text-[11px] font-normal text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200"
-            role="status"
-          >
-            {{ draft.size }} 项未应用
-          </span>
-        </Transition>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-1.5">
-        <CopyCodePopover v-if="view.fields.length > 0" :items="codeSnippets" label="导出代码" />
+        <CopyCodePopover :items="codeSnippets" label="导出代码" />
         <template v-if="!readOnly && view.editable">
           <Button
             type="button"
@@ -281,30 +220,39 @@ function handleSelectChange(fullName: string, raw: unknown) {
             <FlaskConical class="size-3" />
             JSON 压测
           </Button>
-          <Button
-            v-if="draft.size > 0"
-            type="button"
-            variant="ghost"
-            size="xs"
-            :disabled="busy"
-            title="撤销当前未应用的草稿改动"
-            @click="resetDraftValues"
-          >
-            <RotateCcw class="size-3" />
-            重置
-          </Button>
-          <Button type="submit" variant="default" size="xs" :disabled="!canSave">
-            <Save class="size-3" />
-            应用修改
-          </Button>
         </template>
+      </div>
+
+      <div v-if="!readOnly && view.editable" class="flex flex-wrap items-center gap-1.5">
+        <Transition name="fade-soft">
+          <span
+            v-if="draft.size"
+            class="inline-flex items-center rounded-full border border-amber-600/25 bg-amber-50/90 px-2 py-0.5 text-[11px] font-normal text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200"
+            role="status"
+          >
+            {{ draft.size }} 项未应用
+          </span>
+        </Transition>
+        <Button
+          v-if="draft.size > 0"
+          type="button"
+          variant="ghost"
+          size="xs"
+          :disabled="busy"
+          title="撤销当前未应用的草稿改动"
+          @click="resetDraftValues"
+        >
+          <RotateCcw class="size-3" />
+          重置
+        </Button>
+        <Button type="submit" variant="default" size="xs" :disabled="!canSave">
+          <Save class="size-3" />
+          应用修改
+        </Button>
       </div>
     </div>
 
-    <div
-      v-if="view.fields.length > 0 && viewMode === 'table'"
-      class="flex flex-wrap items-center gap-1.5"
-    >
+    <div v-if="view.fields.length > 0" class="flex flex-wrap items-center gap-1.5">
       <label class="relative min-w-[140px] flex-1">
         <Search
           class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -376,172 +324,8 @@ function handleSelectChange(fullName: string, raw: unknown) {
       部分字段类型只支持查看。
     </InfoNotice>
 
-    <fieldset v-if="viewMode === 'cards'" :disabled="busy" class="m-0 min-w-0 border-0 p-0">
-      <template v-for="(field, index) in view.fields" :key="field.fullName">
-        <section
-          :id="`pdf-field-${index}`"
-          class="field-item border-t border-foreground/[0.06] px-2.5 py-3.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-          :class="
-            field.fullName === active
-              ? 'rounded-sm bg-primary/[0.06] ring-1 ring-inset ring-primary/25'
-              : 'hover:bg-background/70'
-          "
-          tabindex="-1"
-        >
-          <div
-            class="flex items-center justify-between gap-2 text-[13px] font-semibold tracking-[-0.012em] text-foreground"
-          >
-            <label :for="`pdf-input-${index}`" class="min-w-0 wrap-anywhere">{{
-              field.fullName
-            }}</label>
-            <div class="flex shrink-0 items-center gap-1">
-              <span
-                v-if="overflowMap.has(field.fullName)"
-                class="inline-flex items-center gap-0.5 rounded-full border border-amber-600/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200"
-                :title="`预计文本宽度 ${overflowMap.get(field.fullName)?.estimatedUnits} / 控件容量 ${overflowMap.get(field.fullName)?.capacityUnits}`"
-              >
-                <AlertTriangle class="size-2.5" />
-                {{
-                  overflowMap.get(field.fullName)?.exceedsMaxLength ? "超出最大长度" : "预计溢出"
-                }}
-              </span>
-              <span
-                v-if="readOnly || field.readOnly"
-                class="shrink-0 rounded-full border border-foreground/[0.08] bg-background px-2 py-0.5 text-[11px] font-normal text-muted-foreground"
-              >
-                只读
-              </span>
-            </div>
-          </div>
-
-          <Transition name="fade-soft">
-            <p
-              v-if="errors.has(field.fullName)"
-              :id="`pdf-error-${index}`"
-              class="mt-1.5 text-[12px] text-destructive"
-              role="status"
-            >
-              {{ problemText(errors.get(field.fullName) ?? "") }}
-            </p>
-          </Transition>
-
-          <output
-            v-if="readOnly || field.readOnly"
-            :id="`pdf-input-${index}`"
-            class="mt-2 block rounded-sm bg-background px-2.5 py-1.5 text-[13px] text-foreground break-words"
-          >
-            {{
-              typeof field.value === "boolean"
-                ? field.value
-                  ? "已勾选"
-                  : "未勾选"
-                : (field.options.find((option) => option.value === field.value)?.label ??
-                  field.value ??
-                  "—")
-            }}
-          </output>
-
-          <textarea
-            v-else-if="field.kind === 'TEXT' && field.multiline"
-            :id="`pdf-input-${index}`"
-            :value="stringValue(field)"
-            :required="field.required && draft.has(field.fullName)"
-            :maxlength="field.maxLength ?? undefined"
-            rows="3"
-            :aria-describedby="errors.has(field.fullName) ? `pdf-error-${index}` : undefined"
-            class="mt-2 block w-full resize-y rounded-sm border border-input bg-card px-2.5 py-1.5 text-[13px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-2 focus:outline-offset-0 focus:outline-ring"
-            @input="emit('change', field.fullName, ($event.target as HTMLTextAreaElement).value)"
-          />
-
-          <input
-            v-else-if="field.kind === 'TEXT'"
-            :id="`pdf-input-${index}`"
-            type="text"
-            :value="stringValue(field)"
-            :required="field.required && draft.has(field.fullName)"
-            :maxlength="field.maxLength ?? undefined"
-            :aria-describedby="errors.has(field.fullName) ? `pdf-error-${index}` : undefined"
-            class="mt-2 block h-8.5 w-full rounded-sm border border-input bg-card px-2.5 py-1.5 text-[13px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-2 focus:outline-offset-0 focus:outline-ring"
-            @input="emit('change', field.fullName, ($event.target as HTMLInputElement).value)"
-          />
-
-          <label
-            v-else-if="field.kind === 'CHECKBOX'"
-            class="mt-2 inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground select-none"
-          >
-            <input
-              :id="`pdf-input-${index}`"
-              type="checkbox"
-              :checked="(draft.get(field.fullName) ?? field.value) === true"
-              class="size-4 rounded border-input accent-primary transition-colors"
-              @change="emit('change', field.fullName, ($event.target as HTMLInputElement).checked)"
-            />
-            勾选
-          </label>
-
-          <div
-            v-else-if="field.kind === 'RADIO'"
-            role="radiogroup"
-            :aria-label="field.fullName"
-            class="mt-2 grid gap-1.5"
-          >
-            <label
-              v-for="(option, optionIndex) in field.options"
-              :key="option.value"
-              class="inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground select-none"
-            >
-              <input
-                :id="optionIndex === 0 ? `pdf-input-${index}` : undefined"
-                :name="`radio-${index}`"
-                type="radio"
-                :checked="(draft.get(field.fullName) ?? field.value) === option.value"
-                class="size-4 border-input accent-primary"
-                @change="emit('change', field.fullName, option.value)"
-              />
-              {{ option.label }}
-            </label>
-          </div>
-
-          <div v-else-if="field.kind === 'SELECT'" class="mt-2">
-            <Select
-              :model-value="selectModelValue(field)"
-              :disabled="busy"
-              @update:model-value="(val) => handleSelectChange(field.fullName, val)"
-            >
-              <SelectTrigger :id="`pdf-input-${index}`">
-                <SelectValue placeholder="请选择" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem
-                  v-for="option in field.options"
-                  :key="encodeOption(option.value)"
-                  :value="encodeOption(option.value)"
-                >
-                  {{ option.label }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div v-if="field.widgets.length" class="mt-2.5 flex flex-wrap gap-1.5">
-            <Button
-              v-for="page in uniqueWidgetPages(field)"
-              :key="page"
-              type="button"
-              variant="secondary"
-              size="xs"
-              @click="emit('locate', field.fullName, page)"
-            >
-              <MapPin class="size-3" />
-              第 {{ page }} 页
-            </Button>
-          </div>
-        </section>
-      </template>
-    </fieldset>
-
     <fieldset
-      v-else
+      v-if="view.fields.length > 0"
       :disabled="busy"
       class="m-0 min-w-0 overflow-x-auto rounded-[11px] border border-foreground/[0.08] bg-background/70 p-0"
     >
@@ -558,7 +342,8 @@ function handleSelectChange(fullName: string, raw: unknown) {
             v-for="{ field, index } in filteredFields"
             :key="field.fullName"
             :id="`pdf-field-${index}`"
-            class="border-b border-foreground/[0.06] transition-colors last:border-b-0"
+            tabindex="-1"
+            class="border-b border-foreground/[0.06] transition-colors last:border-b-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
             :class="[
               field.fullName === active ? 'bg-primary/[0.06]' : 'hover:bg-card/80',
               draft.has(field.fullName) ? 'bg-amber-500/[0.05]' : '',
@@ -587,7 +372,12 @@ function handleSelectChange(fullName: string, raw: unknown) {
                   · 溢出({{ overflowMap.get(field.fullName)?.ratio }}×)
                 </span>
               </div>
-              <p v-if="errors.has(field.fullName)" class="mt-0.5 text-[10px] text-destructive">
+              <p
+                v-if="errors.has(field.fullName)"
+                :id="`pdf-error-${index}`"
+                role="status"
+                class="mt-0.5 text-[10px] text-destructive"
+              >
                 {{ problemText(errors.get(field.fullName) ?? "") }}
               </p>
             </td>
@@ -598,12 +388,29 @@ function handleSelectChange(fullName: string, raw: unknown) {
               >
                 {{ formatFieldValueForDisplay(field, field.value) }}
               </span>
+              <textarea
+                v-else-if="field.kind === 'TEXT' && field.multiline"
+                :id="`pdf-input-${index}`"
+                :value="stringValue(field)"
+                :required="field.required && draft.has(field.fullName)"
+                :maxlength="field.maxLength ?? undefined"
+                :aria-label="field.fullName"
+                :aria-describedby="errors.has(field.fullName) ? `pdf-error-${index}` : undefined"
+                rows="2"
+                class="block w-full min-w-[110px] resize-y rounded-sm border border-input bg-card px-2 py-1 text-[12px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-none"
+                @input="
+                  emit('change', field.fullName, ($event.target as HTMLTextAreaElement).value)
+                "
+              />
               <input
                 v-else-if="field.kind === 'TEXT'"
                 :id="`pdf-input-${index}`"
                 type="text"
                 :value="stringValue(field)"
+                :required="field.required && draft.has(field.fullName)"
                 :maxlength="field.maxLength ?? undefined"
+                :aria-label="field.fullName"
+                :aria-describedby="errors.has(field.fullName) ? `pdf-error-${index}` : undefined"
                 class="h-7.5 w-full min-w-[110px] rounded-sm border border-input bg-card px-2 text-[12px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-none"
                 @input="emit('change', field.fullName, ($event.target as HTMLInputElement).value)"
               />
@@ -626,6 +433,9 @@ function handleSelectChange(fullName: string, raw: unknown) {
                 v-else-if="field.kind === 'SELECT' || field.kind === 'RADIO'"
                 :id="`pdf-input-${index}`"
                 :value="stringValue(field)"
+                :required="field.required && draft.has(field.fullName)"
+                :aria-label="field.fullName"
+                :aria-describedby="errors.has(field.fullName) ? `pdf-error-${index}` : undefined"
                 class="h-7.5 w-full min-w-[110px] rounded-sm border border-input bg-card px-1.5 text-[12px] text-foreground transition-[border-color] duration-150 focus:border-ring focus:outline-none"
                 @change="emit('change', field.fullName, ($event.target as HTMLSelectElement).value)"
               >
@@ -637,16 +447,19 @@ function handleSelectChange(fullName: string, raw: unknown) {
               <span v-else class="text-[11px] text-muted-foreground">—</span>
             </td>
             <td class="px-2.5 py-2 text-right align-top">
-              <button
-                v-if="field.widgets.length"
-                type="button"
-                class="inline-flex items-center gap-0.5 rounded-[6px] px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100"
-                :title="`跳到第 ${uniqueWidgetPages(field)[0]} 页`"
-                @click="emit('locate', field.fullName, uniqueWidgetPages(field)[0] ?? 1)"
-              >
-                <MapPin class="size-3" />
-                {{ uniqueWidgetPages(field)[0] }}
-              </button>
+              <div v-if="field.widgets.length" class="flex flex-wrap justify-end gap-1">
+                <button
+                  v-for="page in uniqueWidgetPages(field)"
+                  :key="page"
+                  type="button"
+                  class="inline-flex items-center gap-0.5 rounded-[6px] px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100"
+                  :title="`跳到第 ${page} 页`"
+                  @click="emit('locate', field.fullName, page)"
+                >
+                  <MapPin class="size-3" />
+                  {{ page }}
+                </button>
+              </div>
             </td>
           </tr>
           <tr v-if="filteredFields.length === 0">
@@ -722,11 +535,3 @@ function handleSelectChange(fullName: string, raw: unknown) {
     />
   </form>
 </template>
-
-<style scoped>
-.field-item {
-  overflow-wrap: anywhere;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 106px;
-}
-</style>
