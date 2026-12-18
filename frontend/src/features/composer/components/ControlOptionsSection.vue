@@ -3,7 +3,8 @@ import { Plus, Trash2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { FIELD_CLASS, SECTION_TITLE_CLASS } from "../composerUi";
-import type { CanvasControl, ControlOption } from "../types";
+import { patchRow, rowKey } from "../inspectorRows";
+import type { CanvasControl } from "../types";
 
 const props = defineProps<{
   item: CanvasControl;
@@ -13,27 +14,8 @@ const emit = defineEmits<{
   update: [instanceId: string, patch: Partial<CanvasControl>];
 }>();
 
-const optionKeys = new WeakMap<ControlOption, string>();
-let optionSeq = 0;
-
-function stableOptionKey(opt: ControlOption): string {
-  let key = optionKeys.get(opt);
-  if (!key) {
-    optionSeq += 1;
-    key = `opt-${optionSeq}`;
-    optionKeys.set(opt, key);
-  }
-  return key;
-}
-
 function updateOption(index: number, key: "value" | "label", val: string) {
-  const next: ControlOption[] = (props.item.options ?? []).map((opt, idx) => {
-    if (idx !== index) return opt;
-    const updated = { ...opt, [key]: val };
-    const existing = optionKeys.get(opt);
-    if (existing) optionKeys.set(updated, existing);
-    return updated;
-  });
+  const next = patchRow(props.item.options ?? [], index, { [key]: val });
   emit("update", props.item.instanceId, { options: next });
 }
 
@@ -72,7 +54,7 @@ function removeOption(index: number) {
     <div class="space-y-2">
       <div
         v-for="(opt, idx) in item.options ?? []"
-        :key="stableOptionKey(opt)"
+        :key="rowKey(opt)"
         class="flex items-center gap-1.5"
       >
         <input

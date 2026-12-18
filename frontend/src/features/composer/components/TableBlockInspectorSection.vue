@@ -2,6 +2,7 @@
 import { Trash2 } from "@lucide/vue";
 import { cn } from "@/lib/utils";
 import { FIELD_CLASS, FIELD_LABEL_CLASS, SECTION_TITLE_CLASS } from "../composerUi";
+import { patchRow, rowKey } from "../inspectorRows";
 import type { BlockField, BlockText, CanvasControl } from "../types";
 import ControlKindBadge from "./ControlKindBadge.vue";
 
@@ -13,25 +14,6 @@ const emit = defineEmits<{
   update: [instanceId: string, patch: Partial<CanvasControl>];
 }>();
 
-const rowKeys = new WeakMap<object, string>();
-let keySeq = 0;
-
-function stableKey(obj: object): string {
-  let key = rowKeys.get(obj);
-  if (!key) {
-    keySeq += 1;
-    key = `row-${keySeq}`;
-    rowKeys.set(obj, key);
-  }
-  return key;
-}
-
-function preserveKey<T extends object>(prev: T, next: T): T {
-  const existing = rowKeys.get(prev);
-  if (existing) rowKeys.set(next, existing);
-  return next;
-}
-
 function updateBorderWidth(raw: string) {
   const num = Number.parseFloat(raw);
   if (!Number.isFinite(num)) return;
@@ -39,9 +21,7 @@ function updateBorderWidth(raw: string) {
 }
 
 function updateBlockText(index: number, patch: Partial<BlockText>) {
-  const next = (props.item.blockTexts ?? []).map((bt, idx) =>
-    idx === index ? preserveKey(bt, { ...bt, ...patch }) : bt,
-  );
+  const next = patchRow(props.item.blockTexts ?? [], index, patch);
   emit("update", props.item.instanceId, { blockTexts: next });
 }
 
@@ -52,9 +32,7 @@ function removeBlockText(index: number) {
 }
 
 function updateBlockField(index: number, patch: Partial<BlockField>) {
-  const next = (props.item.blockFields ?? []).map((bf, idx) =>
-    idx === index ? preserveKey(bf, { ...bf, ...patch }) : bf,
-  );
+  const next = patchRow(props.item.blockFields ?? [], index, patch);
   emit("update", props.item.instanceId, { blockFields: next });
 }
 
@@ -89,7 +67,7 @@ function removeBlockField(index: number) {
       <div v-else class="space-y-2">
         <div
           v-for="(bt, idx) in item.blockTexts"
-          :key="stableKey(bt)"
+          :key="rowKey(bt)"
           class="flex items-center gap-1.5"
         >
           <input
@@ -119,7 +97,7 @@ function removeBlockField(index: number) {
       <div v-else class="space-y-2.5">
         <div
           v-for="(bf, idx) in item.blockFields"
-          :key="stableKey(bf)"
+          :key="rowKey(bf)"
           class="space-y-2 rounded-lg border border-border bg-secondary/40 p-2.5"
         >
           <div class="flex items-center justify-between gap-1.5">
