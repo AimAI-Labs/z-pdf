@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, toRef, useTemplateRef } from "vue";
 import CanvasControlRenderer from "./components/CanvasControlRenderer.vue";
+import CanvasControlToolbar from "./components/CanvasControlToolbar.vue";
 import { useCanvasInteraction } from "./composables/useCanvasInteraction";
 import { useCanvasKeyboard } from "./composables/useCanvasKeyboard";
 import { useCanvasWheelZoom } from "./composables/useCanvasWheelZoom";
@@ -15,6 +16,7 @@ const props = defineProps<{
   snapToGrid: boolean;
   items: CanvasControl[];
   selectedId: string | null;
+  activeFolderName: string;
   backgroundUrl?: string;
   showBackground?: boolean;
   keyboardDisabled?: boolean;
@@ -24,6 +26,8 @@ const emit = defineEmits<{
   "update:zoom": [zoom: number];
   select: [instanceId: string | null];
   updateItem: [instanceId: string, patch: Partial<CanvasControl>];
+  duplicateItem: [instanceId: string];
+  saveToFolder: [item: CanvasControl];
   deleteItem: [instanceId: string];
   dropLibraryItem: [payload: { kind: "saved" | "preset"; key: string; x: number; y: number }];
 }>();
@@ -50,6 +54,7 @@ onBeforeUnmount(() => observer.disconnect());
 
 const {
   dropOver,
+  interacting,
   startMove,
   startResize,
   handlePointerMove,
@@ -73,9 +78,10 @@ useCanvasKeyboard({
   items: toRef(props, "items"),
   pageWidth: toRef(props, "pageWidth"),
   pageHeight: toRef(props, "pageHeight"),
-  disabled: () => Boolean(props.keyboardDisabled),
+  disabled: () => Boolean(props.keyboardDisabled) || interacting.value,
   onUpdateItem: (id, patch) => emit("updateItem", id, patch),
   onDeleteItem: (id) => emit("deleteItem", id),
+  onDeselect: () => emit("select", null),
 });
 
 const sheetStyle = computed(() => {
@@ -142,6 +148,7 @@ function itemStyle(item: CanvasControl) {
           @pointermove="handlePointerMove"
           @pointerup="stopInteraction"
           @pointercancel="stopInteraction"
+          @lostpointercapture="stopInteraction"
         >
           <CanvasControlRenderer
             :item="item"
@@ -149,22 +156,31 @@ function itemStyle(item: CanvasControl) {
             @update="emit('updateItem', item.instanceId, $event)"
           />
 
-          <!-- 选中角标提示 & 缩放手柄 -->
-          <span
-            v-if="selectedId === item.instanceId"
-            class="pointer-events-none absolute -top-5 left-0 rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium whitespace-nowrap text-primary-foreground shadow-[0_1px_3px_rgb(0_0_0/0.18)]"
-          >
-            {{ CONTROL_KIND_META[item.kind].shortLabel }} · {{ item.name }}
-          </span>
-          <div
-            v-if="selectedId === item.instanceId"
-            class="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-full border-2 border-card bg-primary shadow-[0_1px_3px_rgb(0_0_0/0.18)] pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
-            title="拖拽调整尺寸"
-            @pointerdown="startResize($event, item)"
-            @pointermove="handlePointerMove"
-            @pointerup="stopInteraction"
-            @pointercancel="stopInteraction"
-          />
+          <template v-if="selectedId === item.instanceId">
+            <span
+              v-if="interacting"
+              class="pointer-events-none absolute -top-5 left-0 rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium whitespace-nowrap text-primary-foreground shadow-[0_1px_3px_rgb(0_0_0/0.18)]"
+            >
+              {{ CONTROL_KIND_META[item.kind].shortLabel }} · {{ item.name }}
+            </span>
+            <CanvasControlToolbar
+              v-else-if="stageRef && !dropOver && !keyboardDisabled"
+              :item="item"
+              :stage="stageRef"
+              :active-folder-name="activeFolderName"
+              :page-width="pageWidth"
+              :page-height="pageHeight"
+              @update="emit('updateItem', item.instanceId, $event)"
+              @duplicate="emit('duplicateItem', item.instanceId)"
+              @save-to-folder="emit('saveToFolder', item)"
+              @remove="emit('deleteItem', item.instanceId)"
+            />
+            <div
+              class="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-full border-2 border-card bg-primary shadow-[0_1px_3px_rgb(0_0_0/0.18)] pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
+              title="拖拽调整尺寸"
+              @pointerdown="startResize($event, item)"
+            />
+          </template>
         </div>
       </div>
 

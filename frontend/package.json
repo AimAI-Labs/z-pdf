@@ -12,6 +12,7 @@
     "check": "vp check"
   },
   "dependencies": {
+    "@floating-ui/vue": "2.0.1",
     "@lucide/vue": "1.87.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",

@@ -1,4 +1,4 @@
-import { ref, type Ref } from "vue";
+import { computed, ref, shallowRef, type Ref } from "vue";
 import {
   CONTROL_DRAG_MIME,
   MIN_CONTROL_HEIGHT,
@@ -50,7 +50,7 @@ export interface UseCanvasInteractionOptions {
 
 export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
   const dropOver = ref(false);
-  let activeInteraction: Interaction | null = null;
+  const activeInteraction = shallowRef<Interaction | null>(null);
 
   function startMove(event: PointerEvent, item: CanvasControl): void {
     if (event.button !== 0) return;
@@ -60,7 +60,7 @@ export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
     // Keep clicks on the original text element so double-click can enter editing.
     const target = event.target as Element;
     target.setPointerCapture(event.pointerId);
-    activeInteraction = {
+    activeInteraction.value = {
       type: "move",
       id: item.instanceId,
       pointerId: event.pointerId,
@@ -80,7 +80,7 @@ export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
 
     const target = event.currentTarget as HTMLElement;
     target.setPointerCapture(event.pointerId);
-    activeInteraction = {
+    activeInteraction.value = {
       type: "resize",
       id: item.instanceId,
       pointerId: event.pointerId,
@@ -94,7 +94,7 @@ export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
   }
 
   function handlePointerMove(event: PointerEvent): void {
-    const action = activeInteraction;
+    const action = activeInteraction.value;
     if (!action || action.pointerId !== event.pointerId) return;
     const dxPt = (event.clientX - action.startX) / options.zoom.value;
     const dyPt = (event.clientY - action.startY) / options.zoom.value;
@@ -122,8 +122,7 @@ export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
   }
 
   function stopInteraction(event: PointerEvent): void {
-    if (!activeInteraction || activeInteraction.pointerId !== event.pointerId) return;
-    activeInteraction = null;
+    if (activeInteraction.value?.pointerId === event.pointerId) activeInteraction.value = null;
   }
 
   function handleDragOver(event: DragEvent): void {
@@ -170,6 +169,7 @@ export function useCanvasInteraction(options: UseCanvasInteractionOptions) {
 
   return {
     dropOver,
+    interacting: computed(() => activeInteraction.value !== null),
     startMove,
     startResize,
     handlePointerMove,

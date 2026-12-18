@@ -24,6 +24,7 @@ import ControlLibrarySidebar from "./components/ControlLibrarySidebar.vue";
 import { useComposerDocument } from "./composables/useComposerDocument";
 import { useComposerLibrary } from "./composables/useComposerLibrary";
 import { useTemplateImport } from "./composables/useTemplateImport";
+import type { CanvasControl } from "./types";
 
 const templateFileInput = useTemplateRef<HTMLInputElement>("templateFileInput");
 const panes = [
@@ -49,6 +50,7 @@ const {
 } = useConfirmDialog();
 
 const library = useComposerLibrary(openConfirm);
+const activeFolderName = computed(() => library.activeFolder.value?.name ?? "默认项目");
 
 let importRef: ReturnType<typeof useTemplateImport> | undefined;
 
@@ -60,6 +62,10 @@ const doc = useComposerDocument({
   appendEmptyBackground: () => importRef?.appendEmptyBackground(),
   openConfirm,
 });
+
+function saveToFolder(item: CanvasControl) {
+  return library.saveCanvasItemToFolder(item, doc.currentPageIndex.value + 1);
+}
 
 const templateImport = useTemplateImport({
   currentPageIndex: doc.currentPageIndex,
@@ -253,11 +259,14 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
             :snap-to-grid="doc.snapToGrid.value"
             :items="doc.currentPage.value.items"
             :selected-id="doc.selectedInstanceId.value"
+            :active-folder-name="activeFolderName"
             :background-url="templateImport.currentBackgroundUrl.value"
             :show-background="templateImport.showBackground.value"
             :keyboard-disabled="anyDialogOpen || (activePane !== 'canvas' && compact)"
             @select="doc.selectedInstanceId.value = $event"
             @update-item="doc.updateCanvasItem"
+            @duplicate-item="doc.duplicateCanvasItem"
+            @save-to-folder="saveToFolder"
             @delete-item="doc.removeCanvasItem"
             @drop-library-item="doc.handleCanvasDrop"
           />
@@ -282,13 +291,11 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
             :page-items="doc.currentPage.value.items"
             :page-width="doc.currentPage.value.width"
             :page-height="doc.currentPage.value.height"
-            :active-folder-name="library.activeFolder.value?.name ?? '默认项目'"
+            :active-folder-name="activeFolderName"
             @select="doc.selectedInstanceId.value = $event"
             @update="doc.updateCanvasItem"
             @duplicate="doc.duplicateCanvasItem"
-            @save-to-folder="
-              (item) => library.saveCanvasItemToFolder(item, doc.currentPageIndex.value + 1)
-            "
+            @save-to-folder="saveToFolder"
             @remove="doc.removeCanvasItem"
           />
         </SplitterPanel>

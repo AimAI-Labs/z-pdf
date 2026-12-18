@@ -10,24 +10,38 @@ export interface UseCanvasKeyboardOptions {
   disabled?: () => boolean;
   onUpdateItem: (instanceId: string, patch: Partial<CanvasControl>) => void;
   onDeleteItem: (instanceId: string) => void;
+  onDeselect: () => void;
 }
 
 export function useCanvasKeyboard(options: UseCanvasKeyboardOptions) {
   function handleKeyDown(event: KeyboardEvent): void {
-    if (event.defaultPrevented || options.disabled?.() || !options.selectedId.value) return;
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      options.disabled?.() ||
+      !options.selectedId.value
+    )
+      return;
     const target = event.target as HTMLElement | null;
     if (
       target &&
       (target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
         target.tagName === "SELECT" ||
-        target.isContentEditable)
+        target.isContentEditable ||
+        target.closest('[role="dialog"], [role="listbox"]') ||
+        (event.key !== "Escape" && target.closest('[role="toolbar"]')))
     ) {
       return;
     }
 
     const item = options.items.value.find((c) => c.instanceId === options.selectedId.value);
     if (!item) return;
+
+    if (event.key === "Escape") {
+      options.onDeselect();
+      return;
+    }
 
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
