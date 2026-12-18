@@ -78,21 +78,21 @@ function updateNumber(key: "width" | "height" | "fontSize", input: HTMLInputElem
         @input="emit('update', { [field.key]: ($event.target as HTMLInputElement).value })"
       />
     </label>
-    <label v-if="item.kind === 'CHECKBOX'" class="flex items-center gap-2 text-[13px]">
+    <label v-if="item.kind === 'CHECKBOX'" class="flex items-center gap-1.5 text-[12px]">
       <input
         type="checkbox"
-        class="size-4 accent-primary"
+        class="size-3.5 accent-primary"
         :checked="item.defaultValue === true"
         @change="emit('update', { defaultValue: ($event.target as HTMLInputElement).checked })"
       />
       默认勾选
     </label>
-    <div class="flex gap-2">
+    <div class="flex gap-1.5">
       <label v-for="field in dimensions" :key="field.key" class="min-w-0 flex-1 space-y-1">
         <span :class="FIELD_HINT_LABEL_CLASS">{{ field.label }} (pt)</span>
         <input
           type="number"
-          :class="[FIELD_CLASS, 'px-2!']"
+          :class="[FIELD_CLASS, 'px-2! font-mono text-[11px] tabular-nums']"
           :min="field.min"
           :max="field.key === 'fontSize' ? 48 : undefined"
           :step="field.step"

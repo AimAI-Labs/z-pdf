@@ -78,19 +78,21 @@ function handleSubmit() {
         }
       "
     >
-      <form class="flex flex-col gap-5 p-6" novalidate @submit.prevent="handleSubmit">
-        <div class="flex items-start justify-between gap-3">
-          <div class="flex items-center gap-3">
+      <form class="flex flex-col overflow-hidden" novalidate @submit.prevent="handleSubmit">
+        <div
+          class="flex shrink-0 items-start justify-between gap-3 border-b border-foreground/[0.06] px-5 py-3.5"
+        >
+          <div class="flex min-w-0 items-center gap-2.5">
             <div
-              class="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/[0.08] text-primary"
+              class="flex size-8 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-primary"
             >
-              <FolderPlus class="size-5" />
+              <FolderPlus class="size-4" />
             </div>
-            <div class="space-y-0.5">
-              <DialogTitle class="font-display text-[19px] font-semibold tracking-[-0.025em]">
+            <div class="min-w-0">
+              <DialogTitle class="text-[15px] font-semibold tracking-[-0.015em] text-foreground">
                 {{ mode === "create" ? "新建项目文件夹" : "重命名项目文件夹" }}
               </DialogTitle>
-              <DialogDescription class="text-[13px] text-muted-foreground">
+              <DialogDescription class="mt-0.5 text-[12px] text-muted-foreground">
                 用于归类保存在浏览器 IndexedDB 的控件模板
               </DialogDescription>
             </div>
@@ -98,7 +100,7 @@ function handleSubmit() {
           <DialogClose as-child>
             <button
               type="button"
-              class="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              class="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-accent hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
               aria-label="关闭弹窗"
             >
               <X class="size-4" />
@@ -106,8 +108,8 @@ function handleSubmit() {
           </DialogClose>
         </div>
 
-        <div class="space-y-4">
-          <div class="space-y-1.5">
+        <div class="space-y-3 px-5 py-4">
+          <div class="space-y-1">
             <label for="composer-folder-name" :class="FIELD_LABEL_CLASS">
               文件夹名称 <span class="text-destructive" aria-hidden="true">*</span>
             </label>
@@ -130,13 +132,13 @@ function handleSubmit() {
               id="composer-folder-error"
               role="status"
               aria-live="polite"
-              class="text-[12px] text-destructive"
+              class="text-[11px] text-destructive"
             >
               {{ errorMsg }}
             </p>
           </div>
 
-          <div class="space-y-1.5">
+          <div class="space-y-1">
             <label for="composer-folder-desc" :class="FIELD_LABEL_CLASS"> 备注说明（可选） </label>
             <input
               id="composer-folder-desc"
@@ -150,16 +152,10 @@ function handleSubmit() {
           </div>
         </div>
 
-        <div class="flex justify-end gap-1.5 pt-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="rounded-full"
-            @click="emit('close')"
-          >
-            取消
-          </Button>
+        <div
+          class="flex shrink-0 items-center justify-end gap-2 border-t border-foreground/[0.06] bg-background/50 px-5 py-3"
+        >
+          <Button type="button" variant="outline" size="sm" @click="emit('close')"> 取消 </Button>
           <Button type="submit" variant="default" size="sm">
             {{ mode === "create" ? "创建文件夹" : "保存修改" }}
           </Button>

@@ -37,21 +37,21 @@ function removeOption(index: number) {
 </script>
 
 <template>
-  <section class="space-y-3 border-t border-foreground/[0.06] pt-3">
+  <section class="space-y-2 border-t border-foreground/[0.06] pt-2.5">
     <div class="flex items-center justify-between gap-2">
       <h3 :class="SECTION_TITLE_CLASS">选项配置</h3>
       <Button
         type="button"
         variant="ghost"
         size="xs"
-        class="rounded-full text-primary hover:bg-primary/[0.07] hover:text-primary"
+        class="min-h-6 px-1.5 text-[11px] text-primary hover:bg-primary/[0.07] hover:text-primary"
         @click="addOption"
       >
-        <Plus class="size-3.5" />
+        <Plus class="size-3" />
         添加选项
       </Button>
     </div>
-    <div class="space-y-2">
+    <div class="space-y-1.5">
       <div
         v-for="(opt, idx) in item.options ?? []"
         :key="rowKey(opt)"
@@ -62,7 +62,7 @@ function removeOption(index: number) {
           type="text"
           aria-label="选项显示文字"
           placeholder="显示名"
-          :class="cn(FIELD_CLASS, 'h-8 min-w-0 flex-1 px-2.5 text-[12px]')"
+          :class="cn(FIELD_CLASS, 'h-7.5 min-w-0 flex-1 px-2 text-[12px]')"
           @input="updateOption(idx, 'label', ($event.target as HTMLInputElement).value)"
         />
         <input
@@ -70,17 +70,17 @@ function removeOption(index: number) {
           type="text"
           aria-label="选项导出值"
           placeholder="导出值"
-          :class="cn(FIELD_CLASS, 'h-8 w-20 px-2.5 font-mono text-[11px]')"
+          :class="cn(FIELD_CLASS, 'h-7.5 w-20 px-2 font-mono text-[11px]')"
           @input="updateOption(idx, 'value', ($event.target as HTMLInputElement).value)"
         />
         <button
           type="button"
-          class="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
+          class="flex size-6 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
           :disabled="(item.options?.length ?? 0) <= 1"
           aria-label="删除选项"
           @click="removeOption(idx)"
         >
-          <Trash2 class="size-3.5" />
+          <Trash2 class="size-3" />
         </button>
       </div>
     </div>

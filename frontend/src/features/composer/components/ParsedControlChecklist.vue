@@ -24,64 +24,66 @@ const allSelected = computed(
 
 <template>
   <div
-    class="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:flex-none max-sm:max-h-[50dvh] max-md:min-h-40"
+    class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-3.5 [scrollbar-gutter:stable] max-sm:flex-none max-sm:max-h-[50dvh] max-md:min-h-40"
   >
     <div
       v-if="controls.length === 0"
-      class="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-secondary/40 px-6 py-10 text-center"
+      class="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-input bg-background/70 px-4 py-7 text-center"
     >
       <div
-        class="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        class="flex size-9 items-center justify-center rounded-full bg-muted text-muted-foreground"
       >
-        <Image class="size-5" />
+        <Image class="size-4" />
       </div>
-      <p class="text-[13px] text-muted-foreground">{{ emptyMessage }}</p>
+      <p class="text-[12px] text-muted-foreground">{{ emptyMessage }}</p>
     </div>
 
     <template v-else>
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[13px] font-medium tracking-[-0.01em] text-primary transition-colors duration-150 hover:bg-primary/[0.07] focus-visible:outline-2 focus-visible:outline-ring"
+          class="inline-flex items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-[12px] font-medium tracking-[-0.01em] text-primary transition-colors duration-150 hover:bg-primary/[0.07] focus-visible:outline-2 focus-visible:outline-ring"
           @click="emit('toggle-all')"
         >
-          <CheckSquare v-if="allSelected" class="size-4" />
-          <Square v-else class="size-4" />
+          <CheckSquare v-if="allSelected" class="size-3.5" />
+          <Square v-else class="size-3.5" />
           {{ allSelected ? "取消本组全选" : "全选本组" }}
         </button>
-        <span class="text-[12px] tabular-nums text-muted-foreground">
+        <span class="text-[11px] tabular-nums text-muted-foreground">
           已选择 {{ selectedCount }} / {{ controls.length }} 项
         </span>
       </div>
 
       <ul
-        class="divide-y divide-foreground/[0.06] overflow-hidden rounded-lg border border-border bg-card"
+        class="divide-y divide-foreground/[0.06] overflow-hidden rounded-sm border border-foreground/[0.08] bg-card"
       >
         <li
           v-for="item in controls"
           :key="item.tempId"
-          class="flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-muted/60"
+          class="flex items-center gap-2.5 px-3 py-2 transition-colors duration-150 hover:bg-background"
         >
           <input
             :id="`parsed-${item.tempId}`"
             type="checkbox"
             :checked="selectedIds.has(item.tempId)"
-            class="size-4 cursor-pointer accent-primary"
+            class="size-3.5 cursor-pointer accent-primary"
             @change="emit('toggle-one', item.tempId)"
           />
           <label
             :for="`parsed-${item.tempId}`"
-            class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3"
+            class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2.5"
           >
-            <div class="min-w-0 space-y-1">
-              <div class="flex items-center gap-2">
-                <ControlKindBadge :kind="item.kind" size="sm" />
-                <span class="truncate text-[13px] font-medium tracking-[-0.01em] text-foreground">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex items-center gap-1.5">
+                <ControlKindBadge :kind="item.kind" />
+                <span class="truncate text-[12px] font-medium tracking-[-0.01em] text-foreground">
                   {{ item.label }}
                 </span>
-                <StatusBadge v-if="item.required" tone="warn">必填</StatusBadge>
+                <StatusBadge v-if="item.required" tone="warn" class="px-1.5 py-0 text-[10px]">
+                  必填
+                </StatusBadge>
               </div>
-              <p class="truncate font-mono text-[11px] text-muted-foreground">
+              <p class="truncate font-mono text-[10px] text-muted-foreground">
                 字段名: {{ item.name }}
                 <span v-if="item.kind === 'TABLE_BLOCK'">
                   · 含 {{ item.blockTexts?.length ?? 0 }} 段文字 ·
@@ -91,9 +93,9 @@ const allSelected = computed(
               </p>
             </div>
 
-            <div class="shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
-              <div>第 {{ item.pageNumber }} 页</div>
-              <div>{{ Math.round(item.width) }}×{{ Math.round(item.height) }} pt</div>
+            <div class="shrink-0 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
+              <div>P{{ item.pageNumber }}</div>
+              <div>{{ Math.round(item.width) }}×{{ Math.round(item.height) }}pt</div>
             </div>
           </label>
         </li>

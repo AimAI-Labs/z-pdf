@@ -84,9 +84,9 @@ const ZOOM_OPTIONS = [
           <ArrowLeft aria-hidden="true" />
         </RouterLink>
       </Button>
-      <div class="flex min-w-0 shrink items-center gap-2.5">
+      <div class="flex min-w-0 shrink items-center gap-2">
         <h1
-          class="min-w-0 truncate font-display text-[17px] font-semibold tracking-[-0.02em] text-foreground"
+          class="min-w-0 truncate font-display text-[16px] font-semibold tracking-[-0.018em] text-foreground"
         >
           <span class="max-sm:hidden">表单控件</span>拼装器
         </h1>
@@ -96,13 +96,13 @@ const ZOOM_OPTIONS = [
     <template #right>
       <ToolbarOverflow label="页面与画布设置">
         <template #settings>
-          <label class="flex items-center gap-2 text-[13px]">
+          <label class="flex items-center gap-2 text-[12px]">
             <span class="shrink-0 min-[1100px]:hidden">文件名</span>
             <input
               v-model="exportFilename"
               type="text"
               aria-label="导出 PDF 文件名"
-              class="h-8 w-40 min-w-0 max-[1100px]:h-11 max-[1100px]:flex-1 max-[1100px]:text-base rounded-md border border-input bg-card px-3 text-[13px] tracking-[-0.01em] text-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring"
+              class="h-8 w-36 min-w-0 max-[1100px]:h-11 max-[1100px]:flex-1 max-[1100px]:text-base rounded-sm border border-input bg-card px-2.5 text-[12px] tracking-[-0.01em] text-foreground transition-colors duration-150 focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring"
             />
           </label>
           <div :class="CAPSULE_GROUP_CLASS">
@@ -134,7 +134,7 @@ const ZOOM_OPTIONS = [
             >
               <ChevronLeft class="size-3.5" aria-hidden="true" />
             </button>
-            <span class="px-1 text-[12px] font-medium tabular-nums text-foreground">
+            <span class="px-1 text-[11px] font-medium tabular-nums text-foreground">
               {{ currentPageIndex + 1 }} / {{ pageCount }}
             </span>
             <button
@@ -227,7 +227,7 @@ const ZOOM_OPTIONS = [
 
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="icon"
           aria-label="清空画布"
           title="清空画布"
@@ -236,11 +236,16 @@ const ZOOM_OPTIONS = [
         >
           <Eraser aria-hidden="true" />
         </Button>
+        <span
+          aria-hidden="true"
+          class="max-[1100px]:hidden mx-0.5 h-5 w-px shrink-0 bg-foreground/10"
+        />
       </ToolbarOverflow>
       <Button
         type="button"
         variant="secondary-pill"
         size="sm"
+        class="h-8 min-h-8 px-2.5 text-[12px]"
         :aria-label="busyParsing ? '正在拆分模板' : '导入模板'"
         :title="busyParsing ? '正在拆分模板' : '导入模板'"
         :disabled="busyParsing || busyExporting"
@@ -268,6 +273,7 @@ const ZOOM_OPTIONS = [
         type="button"
         variant="default"
         size="sm"
+        class="h-8 min-h-8 px-3 text-[12px]"
         :aria-label="busyExporting ? '正在生成 PDF' : '导出 PDF'"
         :title="busyExporting ? '正在生成 PDF' : `导出 PDF（${totalCanvasControls} 个控件）`"
         :disabled="totalCanvasControls === 0 || busyExporting"
@@ -284,6 +290,7 @@ const ZOOM_OPTIONS = [
 <style scoped>
 @media (width < 1100px) {
   .composer-controls {
+    height: auto;
     justify-content: space-between;
   }
   .composer-controls button:not([role="combobox"]) {

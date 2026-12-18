@@ -72,9 +72,9 @@ defineExpose({ resetInline });
 </script>
 
 <template>
-  <div class="space-y-3 border-b border-foreground/[0.06] bg-secondary/40 px-6 py-4">
-    <div class="flex flex-wrap items-center justify-between gap-2.5">
-      <div class="flex min-w-0 flex-1 items-center gap-2.5 max-sm:basis-full">
+  <div class="space-y-2.5 border-b border-foreground/[0.06] bg-background/70 px-5 py-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex min-w-0 flex-1 items-center gap-2 max-sm:basis-full">
         <label for="import-target-folder" :class="[FIELD_LABEL_CLASS, 'shrink-0']">
           保存至项目文件夹
         </label>
@@ -83,36 +83,36 @@ defineExpose({ resetInline });
           v-model="selectedFolderId"
           :options="folderOptions"
           placeholder="选择项目文件夹"
-          class="h-8 min-h-8 min-w-0 max-w-xs flex-1 px-2.5 text-[13px]"
+          class="min-w-0 max-w-xs flex-1"
         />
       </div>
       <Button
         type="button"
-        variant="secondary-pill"
+        variant="outline"
         size="xs"
         @click="creatingInlineFolder = !creatingInlineFolder"
       >
-        <FolderPlus class="size-3.5" />
+        <FolderPlus class="size-3" />
         新建文件夹
       </Button>
     </div>
 
-    <div v-if="creatingInlineFolder" class="flex flex-wrap items-center gap-2 pt-0.5">
+    <div v-if="creatingInlineFolder" class="flex flex-wrap items-center gap-1.5 pt-0.5">
       <input
         v-model="inlineFolderName"
         type="text"
         maxlength="48"
         placeholder="输入新项目文件夹名称"
-        :class="cn(FIELD_CLASS, 'h-8 min-w-[13rem] flex-1 px-2.5 text-[13px]')"
+        :class="cn(FIELD_CLASS, 'min-w-[13rem] flex-1')"
         @keydown.enter.prevent="submitInlineFolder"
       />
       <Button type="button" variant="default" size="xs" @click="submitInlineFolder">
         确认创建
       </Button>
-      <Button type="button" variant="ghost" size="xs" @click="creatingInlineFolder = false">
+      <Button type="button" variant="outline" size="xs" @click="creatingInlineFolder = false">
         取消
       </Button>
-      <span v-if="inlineError" class="text-[12px] text-destructive">{{ inlineError }}</span>
+      <span v-if="inlineError" class="text-[11px] text-destructive">{{ inlineError }}</span>
     </div>
   </div>
 </template>

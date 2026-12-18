@@ -45,10 +45,10 @@ const model = computed({
 });
 
 const FIELD_TRIGGER_CLASS =
-  "h-9 min-h-9 w-full rounded-md border border-input bg-card px-3 text-[13px] tracking-[-0.01em] hover:border-foreground/25 hover:bg-muted/35";
+  "h-8 min-h-8 w-full rounded-sm border border-input bg-card px-2.5 text-[12px] tracking-[-0.01em] hover:border-foreground/25 hover:bg-muted/35";
 
 const CAPSULE_TRIGGER_CLASS =
-  "h-7 min-h-7 w-auto rounded-full border border-transparent bg-transparent px-2.5 text-[12px] font-medium tracking-[-0.01em] hover:border-transparent hover:bg-accent";
+  "h-7 min-h-7 w-auto rounded-[7px] border border-transparent bg-transparent px-2 text-[12px] font-medium tracking-[-0.01em] hover:border-transparent hover:bg-foreground/[0.05]";
 
 const triggerClass = computed(() =>
   cn(props.variant === "capsule" ? CAPSULE_TRIGGER_CLASS : FIELD_TRIGGER_CLASS, props.class),

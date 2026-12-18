@@ -15,53 +15,55 @@ const emit = defineEmits<{
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div
-      v-if="items.length === 0"
-      class="flex flex-1 flex-col items-center justify-center gap-2.5 p-8 text-center"
-    >
+    <div v-if="items.length === 0" class="p-3">
       <div
-        class="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        class="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-input bg-background/70 px-3 py-6 text-center"
       >
-        <Layers class="size-5" />
+        <div
+          class="flex size-9 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        >
+          <Layers class="size-4" />
+        </div>
+        <p class="text-[12px] font-semibold tracking-[-0.01em] text-foreground">画布尚无控件</p>
+        <p class="max-w-[14rem] text-[11px] leading-relaxed text-muted-foreground">
+          在控件库中添加控件后，即可调整位置、编辑属性并导出 PDF。
+        </p>
       </div>
-      <p class="font-display text-[16px] font-semibold tracking-[-0.02em] text-foreground">
-        画布尚无控件
-      </p>
-      <p class="max-w-[16rem] text-[13px] leading-relaxed text-muted-foreground">
-        在控件库中添加控件后，即可调整位置、编辑属性并导出 PDF。
-      </p>
     </div>
 
-    <ul v-else class="min-h-0 flex-1 divide-y divide-foreground/[0.06] overflow-y-auto">
+    <ul
+      v-else
+      class="m-0 min-h-0 flex-1 list-none space-y-1.5 overflow-y-auto overscroll-contain p-2.5 [scrollbar-gutter:stable]"
+    >
       <li
         v-for="el in items"
         :key="el.instanceId"
-        class="flex items-center justify-between gap-2 px-4 py-3 transition-colors duration-150 hover:bg-muted/60"
+        class="flex items-center justify-between gap-1.5 rounded-sm border border-foreground/[0.08] bg-card px-2.5 py-1.5 transition-colors duration-150 hover:bg-background"
       >
         <button
           type="button"
-          class="flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring"
+          class="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-ring"
           @click="emit('select', el.instanceId)"
         >
           <ControlKindBadge :kind="el.kind" />
           <div class="min-w-0 flex-1">
-            <div class="truncate text-[13px] font-medium tracking-[-0.01em] text-foreground">
+            <div class="truncate text-[12px] font-medium tracking-[-0.01em] text-foreground">
               {{ el.label || el.name }}
             </div>
-            <div class="truncate font-mono text-[11px] text-muted-foreground">
-              {{ Math.round(el.x) }},{{ Math.round(el.y) }} · {{ Math.round(el.width) }}×{{
+            <div class="truncate font-mono text-[10px] tabular-nums text-muted-foreground">
+              x={{ Math.round(el.x) }}, y={{ Math.round(el.y) }} · {{ Math.round(el.width) }}×{{
                 Math.round(el.height)
-              }}
+              }}pt
             </div>
           </div>
         </button>
         <button
           type="button"
-          class="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
+          class="flex size-6 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
           aria-label="删除此控件"
           @click="emit('remove', el.instanceId)"
         >
-          <Trash2 class="size-3.5" />
+          <Trash2 class="size-3" />
         </button>
       </li>
     </ul>

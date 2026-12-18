@@ -106,7 +106,7 @@ function itemStyle(item: CanvasControl) {
 <template>
   <div
     ref="stageRef"
-    class="composer-stage relative min-w-0 flex-1 overflow-auto bg-background px-4 py-8 sm:p-12"
+    class="composer-stage relative min-w-0 flex-1 overflow-auto bg-background px-4 py-6 sm:p-8"
     @wheel="handleWheel"
     @click.self="emit('select', null)"
   >
@@ -159,7 +159,7 @@ function itemStyle(item: CanvasControl) {
           <template v-if="selectedId === item.instanceId">
             <span
               v-if="interacting"
-              class="pointer-events-none absolute -top-5 left-0 rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium whitespace-nowrap text-primary-foreground shadow-[0_1px_3px_rgb(0_0_0/0.18)]"
+              class="pointer-events-none absolute -top-5 left-0 rounded-[5px] bg-primary px-1.5 py-0.5 font-mono text-[10px] font-medium whitespace-nowrap text-primary-foreground"
             >
               {{ CONTROL_KIND_META[item.kind].shortLabel }} · {{ item.name }}
             </span>
@@ -176,7 +176,7 @@ function itemStyle(item: CanvasControl) {
               @remove="emit('deleteItem', item.instanceId)"
             />
             <div
-              class="absolute -right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize rounded-full border-2 border-card bg-primary shadow-[0_1px_3px_rgb(0_0_0/0.18)] pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
+              class="absolute -right-1 -bottom-1 size-2.5 cursor-nwse-resize rounded-full border-[1.5px] border-card bg-primary pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
               title="拖拽调整尺寸"
               @pointerdown="startResize($event, item)"
             />
@@ -185,7 +185,7 @@ function itemStyle(item: CanvasControl) {
       </div>
 
       <p
-        class="apple-frosted rounded-full border border-foreground/[0.06] px-4 py-1.5 text-center text-[12px] tabular-nums text-muted-foreground shadow-[0_1px_2px_rgb(0_0_0/0.04)]"
+        class="apple-frosted-white rounded-[10px] border border-foreground/[0.08] px-3 py-1 text-center text-[11px] tabular-nums text-muted-foreground"
       >
         画布尺寸 {{ pageWidth }} × {{ pageHeight }} pt · 缩放 {{ Math.round(zoom * 100) }}%
         <span class="max-[1100px]:hidden">

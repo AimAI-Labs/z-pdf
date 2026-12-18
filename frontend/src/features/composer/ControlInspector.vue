@@ -81,9 +81,9 @@ function updateNumber(
   <aside
     class="flex h-full min-h-0 w-full flex-col border-l border-border bg-card max-[1100px]:border-l-0 max-[1100px]:overflow-y-auto max-[1100px]:[&_:is(input:not([type=checkbox]),select,[role=combobox])]:min-h-11 max-[1100px]:[&_:is(input:not([type=checkbox]),select,[role=combobox])]:text-base"
   >
-    <div class="shrink-0 border-b border-foreground/[0.06] px-3.5 py-2.5">
+    <div class="shrink-0 border-b border-foreground/[0.06] px-3 py-2">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="font-display text-[16px] font-semibold tracking-[-0.025em] text-foreground">
+        <h2 class="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
           {{ item ? "控件属性" : "当前页图层" }}
         </h2>
         <ControlKindBadge v-if="item" :kind="item.kind" full size="sm" />
@@ -92,7 +92,7 @@ function updateNumber(
 
     <template v-if="item">
       <div
-        class="@container min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5 text-[13px] min-[1100px]:[&_:is(input:not([type=checkbox]),[role=combobox])]:h-8 min-[1100px]:[&_:is(input:not([type=checkbox]),[role=combobox])]:min-h-8 min-[1100px]:[&_:is(input:not([type=checkbox]),[role=combobox])]:px-2 max-[1100px]:min-h-44"
+        class="@container min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-3 text-[12px] [scrollbar-gutter:stable] max-[1100px]:min-h-44"
       >
         <section class="space-y-2">
           <div class="grid gap-2 @min-[24rem]:grid-cols-2">
@@ -189,9 +189,9 @@ function updateNumber(
           </div>
         </section>
 
-        <section class="space-y-2 border-t border-foreground/[0.06] pt-3">
+        <section class="space-y-2 rounded-md border border-foreground/[0.08] bg-background p-2.5">
           <h3 :class="SECTION_TITLE_CLASS">位置与尺寸 (pt)</h3>
-          <div class="grid grid-cols-2 gap-2 @min-[18rem]:grid-cols-4">
+          <div class="grid grid-cols-2 gap-1.5 @min-[18rem]:grid-cols-4">
             <div class="space-y-1">
               <label for="insp-x" :class="FIELD_HINT_LABEL_CLASS">X 坐标</label>
               <input
@@ -199,7 +199,7 @@ function updateNumber(
                 :value="Math.round(item.x * 10) / 10"
                 type="number"
                 step="1"
-                :class="FIELD_CLASS"
+                :class="[FIELD_MONO_CLASS, 'px-2 tabular-nums']"
                 @change="updateNumber('x', ($event.target as HTMLInputElement).value)"
               />
             </div>
@@ -210,7 +210,7 @@ function updateNumber(
                 :value="Math.round(item.y * 10) / 10"
                 type="number"
                 step="1"
-                :class="FIELD_CLASS"
+                :class="[FIELD_MONO_CLASS, 'px-2 tabular-nums']"
                 @change="updateNumber('y', ($event.target as HTMLInputElement).value)"
               />
             </div>
@@ -222,7 +222,7 @@ function updateNumber(
                 type="number"
                 min="20"
                 step="1"
-                :class="FIELD_CLASS"
+                :class="[FIELD_MONO_CLASS, 'px-2 tabular-nums']"
                 @change="updateNumber('width', ($event.target as HTMLInputElement).value)"
               />
             </div>
@@ -234,7 +234,7 @@ function updateNumber(
                 type="number"
                 min="8"
                 step="1"
-                :class="FIELD_CLASS"
+                :class="[FIELD_MONO_CLASS, 'px-2 tabular-nums']"
                 @change="updateNumber('height', ($event.target as HTMLInputElement).value)"
               />
             </div>
@@ -249,11 +249,11 @@ function updateNumber(
 
         <section
           v-else-if="item.kind !== 'DIVIDER'"
-          class="space-y-2 border-t border-foreground/[0.06] pt-3"
+          class="space-y-2 border-t border-foreground/[0.06] pt-2.5"
         >
           <h3 :class="SECTION_TITLE_CLASS">内容与属性</h3>
 
-          <div v-if="item.kind === 'CHECKBOX'" class="space-y-2.5">
+          <div v-if="item.kind === 'CHECKBOX'" class="space-y-2">
             <div class="space-y-1">
               <label for="insp-placeholder" :class="FIELD_LABEL_CLASS"> 右侧勾选说明文字 </label>
               <input
@@ -268,11 +268,11 @@ function updateNumber(
                 "
               />
             </div>
-            <label class="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+            <label class="flex cursor-pointer items-center gap-1.5 text-[12px] text-foreground">
               <input
                 type="checkbox"
                 :checked="item.defaultValue === true"
-                class="size-4 accent-primary"
+                class="size-3.5 accent-primary"
                 @change="
                   emit('update', item.instanceId, {
                     defaultValue: ($event.target as HTMLInputElement).checked,
@@ -371,11 +371,11 @@ function updateNumber(
               />
             </div>
             <div v-if="item.kind === 'LABEL'" class="flex items-end pb-1.5">
-              <label class="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+              <label class="flex cursor-pointer items-center gap-1.5 text-[12px] text-foreground">
                 <input
                   type="checkbox"
                   :checked="Boolean(item.bold)"
-                  class="size-4 accent-primary"
+                  class="size-3.5 accent-primary"
                   @change="
                     emit('update', item.instanceId, {
                       bold: ($event.target as HTMLInputElement).checked,
@@ -403,12 +403,12 @@ function updateNumber(
               />
             </div>
           </div>
-          <div v-if="item.kind !== 'LABEL'" class="flex items-center gap-5 pt-1">
-            <label class="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+          <div v-if="item.kind !== 'LABEL'" class="flex items-center gap-4 pt-0.5">
+            <label class="flex cursor-pointer items-center gap-1.5 text-[12px] text-foreground">
               <input
                 type="checkbox"
                 :checked="item.required"
-                class="size-4 accent-primary"
+                class="size-3.5 accent-primary"
                 @change="
                   emit('update', item.instanceId, {
                     required: ($event.target as HTMLInputElement).checked,
@@ -417,11 +417,11 @@ function updateNumber(
               />
               必填字段
             </label>
-            <label class="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+            <label class="flex cursor-pointer items-center gap-1.5 text-[12px] text-foreground">
               <input
                 type="checkbox"
                 :checked="item.readOnly"
-                class="size-4 accent-primary"
+                class="size-3.5 accent-primary"
                 @change="
                   emit('update', item.instanceId, {
                     readOnly: ($event.target as HTMLInputElement).checked,
@@ -441,13 +441,13 @@ function updateNumber(
       </div>
 
       <div
-        class="flex shrink-0 items-center gap-1.5 border-t border-border bg-secondary/50 p-2.5 max-[1100px]:[&_button]:min-h-11 max-[1100px]:[&_button]:min-w-11"
+        class="flex shrink-0 items-center gap-1.5 border-t border-foreground/[0.06] bg-background/60 p-2.5 max-[1100px]:[&_button]:min-h-11 max-[1100px]:[&_button]:min-w-11"
       >
         <Button
           type="button"
-          variant="secondary-pill"
-          size="sm"
-          class="min-w-0 flex-1"
+          variant="outline"
+          size="xs"
+          class="min-h-8 min-w-0 flex-1 rounded-sm text-[12px] text-primary hover:border-primary/40 hover:bg-primary/[0.06] hover:text-primary"
           :title="`存入「${activeFolderName}」以便复用`"
           @click="emit('saveToFolder', item)"
         >
@@ -457,7 +457,8 @@ function updateNumber(
         <Button
           type="button"
           variant="outline"
-          size="icon"
+          size="xs"
+          class="size-8 shrink-0 rounded-sm p-0"
           title="复制控件"
           aria-label="复制控件"
           @click="emit('duplicate', item.instanceId)"
@@ -467,10 +468,10 @@ function updateNumber(
         <Button
           type="button"
           variant="outline"
-          size="icon"
+          size="xs"
           title="删除控件"
           aria-label="删除控件"
-          class="text-destructive hover:border-destructive/40 hover:bg-destructive/5 hover:text-destructive"
+          class="size-8 shrink-0 rounded-sm p-0 text-destructive hover:border-destructive/40 hover:bg-destructive/5 hover:text-destructive"
           @click="emit('remove', item.instanceId)"
         >
           <Trash2 class="size-3.5" />

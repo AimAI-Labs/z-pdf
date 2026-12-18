@@ -192,16 +192,16 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
       v-model="activePane"
       orientation="horizontal"
       aria-label="拼装器视图"
-      class="mx-3 my-2 flex shrink-0 gap-0.5 rounded-full bg-muted p-1 min-[1100px]:hidden"
+      class="mx-3 my-2 flex shrink-0 gap-0.5 rounded-[10px] bg-muted p-[3px] min-[1100px]:hidden"
     >
       <RadioGroupItem
         v-for="pane in panes"
         :key="pane.id"
         :value="pane.id"
         :aria-controls="`composer-${pane.id}`"
-        class="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full border border-transparent px-3 text-[13px] font-medium tracking-[-0.01em] text-muted-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring data-[state=checked]:border-foreground/[0.06] data-[state=checked]:bg-card data-[state=checked]:font-semibold data-[state=checked]:text-foreground data-[state=checked]:shadow-[0_1px_2px_rgb(0_0_0/0.08)]"
+        class="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-[7px] border border-transparent px-3 text-[12px] font-normal tracking-[-0.01em] text-muted-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring data-[state=checked]:border-foreground/[0.06] data-[state=checked]:bg-card data-[state=checked]:font-semibold data-[state=checked]:text-foreground"
       >
-        <component :is="pane.icon" class="size-4" aria-hidden="true" />
+        <component :is="pane.icon" class="size-3.5" aria-hidden="true" />
         {{ pane.label }}
       </RadioGroupItem>
     </RadioGroupRoot>
@@ -275,13 +275,18 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
           v-if="!compact"
           aria-label="调整属性栏宽度"
           title="拖动调整属性栏宽度"
-          class="relative w-1.5 shrink-0 cursor-col-resize bg-muted outline-none after:absolute after:inset-x-0.5 after:top-1/2 after:h-8 after:-translate-y-1/2 after:rounded-full after:bg-muted-foreground/50 hover:bg-primary/25 focus-visible:bg-primary/30 data-[state=drag]:bg-primary/40"
+          class="group/splitter relative -mx-1 z-20 w-2 shrink-0 cursor-col-resize touch-none bg-transparent outline-none"
           @keydown.stop
-        />
+        >
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors duration-150 group-hover/splitter:bg-foreground/25 group-focus-visible/splitter:bg-foreground/35 group-data-[state=drag]/splitter:bg-primary/50"
+          />
+        </SplitterResizeHandle>
         <SplitterPanel
           size-unit="px"
-          :default-size="320"
-          :min-size="compact ? 0 : 264"
+          :default-size="300"
+          :min-size="compact ? 0 : 256"
           class="min-w-0 max-[1100px]:flex-1!"
           :class="{ 'max-[1100px]:hidden': activePane !== 'inspector' }"
         >

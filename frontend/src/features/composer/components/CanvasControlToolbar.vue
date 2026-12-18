@@ -45,7 +45,7 @@ const flags = [
 ] as const;
 const iconButton = cn(
   CAPSULE_ICON_BUTTON_CLASS,
-  "size-8 shrink text-foreground pointer-coarse:size-11 aria-pressed:bg-primary/12 aria-pressed:text-primary",
+  "size-7 shrink text-foreground pointer-coarse:size-10 aria-pressed:bg-primary/12 aria-pressed:text-primary",
 );
 const isField = computed(() => !["LABEL", "TABLE_BLOCK", "DIVIDER"].includes(props.item.kind));
 const editing = ref(false);
@@ -88,7 +88,7 @@ watch(hidden, (value) => {
     <ToolbarRoot
       loop
       aria-label="控件快捷操作"
-      class="apple-frosted-white apple-overlay-shadow flex items-center gap-0.5 rounded-full border border-foreground/10 p-1 text-xs font-medium whitespace-nowrap [&_svg]:size-4"
+      class="apple-frosted-white apple-overlay-shadow flex items-center gap-0.5 rounded-[12px] border border-foreground/[0.08] p-1 text-[11px] font-medium whitespace-nowrap [&_svg]:size-3.5"
     >
       <Popover v-model:open="editing">
         <PopoverTrigger as-child>
@@ -96,7 +96,7 @@ watch(hidden, (value) => {
             :class="
               cn(
                 iconButton,
-                'w-auto shrink-0 gap-1.5 bg-primary/10 px-2.5 text-primary hover:bg-primary/15 hover:text-primary pointer-coarse:w-auto',
+                'w-auto shrink-0 gap-1 bg-primary/10 px-2 text-primary hover:bg-primary/15 hover:text-primary pointer-coarse:w-auto',
               )
             "
             aria-label="快速编辑"
@@ -154,7 +154,7 @@ watch(hidden, (value) => {
         <ToolbarButton
           v-for="flag in flags"
           :key="flag.key"
-          :class="cn(iconButton, 'w-11')"
+          :class="cn(iconButton, 'w-auto px-2')"
           :aria-pressed="item[flag.key]"
           @click="emit('update', { [flag.key]: !item[flag.key] })"
         >

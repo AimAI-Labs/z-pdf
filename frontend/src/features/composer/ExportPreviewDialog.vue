@@ -30,29 +30,38 @@ const zoom = ref(1);
       <DialogContent
         class="apple-overlay-shadow fixed inset-0 z-[60] m-auto flex h-dvh w-full flex-col overflow-hidden bg-card text-foreground outline-none sm:h-[92dvh] sm:w-[min(94vw,72rem)] sm:rounded-xl"
       >
-        <header class="flex items-center gap-3 border-b px-4 py-3">
+        <header class="flex items-center gap-2.5 border-b border-foreground/[0.06] px-5 py-3">
           <div class="min-w-0 flex-1">
-            <DialogTitle class="text-base font-semibold">导出预览</DialogTitle>
-            <DialogDescription class="truncate text-xs text-muted-foreground">
+            <DialogTitle class="text-[15px] font-semibold tracking-[-0.015em] text-foreground">
+              导出预览
+            </DialogTitle>
+            <DialogDescription class="mt-0.5 truncate text-[12px] text-muted-foreground">
               {{ pdf ? pdf.filename + " · " + formatBytes(pdf.bytes.byteLength) : "正在生成 PDF…" }}
             </DialogDescription>
           </div>
           <Button
             variant="default"
             size="sm"
+            class="h-8 min-h-8 px-3 text-[12px]"
             :disabled="!pdf"
             @click="pdf && triggerPdfDownload(pdf.bytes, pdf.filename)"
           >
             <Download /> 下载 PDF
           </Button>
           <DialogClose as-child>
-            <Button variant="ghost" size="icon" aria-label="关闭预览"><X /></Button>
+            <button
+              type="button"
+              class="flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-accent hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-ring"
+              aria-label="关闭预览"
+            >
+              <X class="size-4" />
+            </button>
           </DialogClose>
         </header>
         <p
           v-if="pdf?.fontWarning"
           role="status"
-          class="border-b bg-muted px-4 py-2 text-xs text-foreground"
+          class="border-b border-foreground/[0.06] bg-background px-5 py-1.5 text-[11px] text-muted-foreground"
         >
           {{ pdf.fontWarning }}
         </p>
@@ -62,52 +71,56 @@ const zoom = ref(1);
         </div>
         <footer
           v-if="pdf"
-          class="flex flex-wrap items-center justify-center gap-1 border-t p-2 text-[13px] tabular-nums sm:gap-2"
+          class="flex flex-wrap items-center justify-center gap-1 border-t border-foreground/[0.06] bg-card px-3 py-1.5 text-[12px] tabular-nums"
         >
-          <Button
-            variant="ghost"
-            size="icon"
+          <button
+            type="button"
             aria-label="上一页"
             :disabled="page <= 1"
+            class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
             @click="page--"
-            ><ChevronLeft
-          /></Button>
-          <span aria-live="polite" class="min-w-16 text-center"
-            >{{ page }} / {{ pdf.pageCount }}</span
           >
-          <Button
-            variant="ghost"
-            size="icon"
+            <ChevronLeft class="size-3.5" />
+          </button>
+          <span aria-live="polite" class="min-w-12 text-center text-muted-foreground">
+            {{ page }} / {{ pdf.pageCount }}
+          </span>
+          <button
+            type="button"
             aria-label="下一页"
             :disabled="page >= pdf.pageCount"
+            class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
             @click="page++"
-            ><ChevronRight
-          /></Button>
-          <span class="mx-2 h-5 w-px bg-border" />
-          <Button
-            variant="ghost"
-            size="icon"
+          >
+            <ChevronRight class="size-3.5" />
+          </button>
+          <span aria-hidden="true" class="mx-1.5 h-4 w-px bg-foreground/[0.08]" />
+          <button
+            type="button"
             aria-label="缩小"
             :disabled="zoom <= MIN_ZOOM"
+            class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
             @click="zoom = stepZoom(zoom, -1)"
-            ><Minus
-          /></Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            class="w-20"
+          >
+            <Minus class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            class="inline-flex h-7 w-18 items-center justify-center rounded-[8px] px-2 text-[12px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.96] motion-reduce:active:scale-100"
             title="点击适合整页，按住 Ctrl 或 ⌘ 滚动预览区缩放"
             @click="zoom = 1"
-            >{{ zoom === 1 ? "适合整页" : Math.round(zoom * 100) + "%" }}</Button
           >
-          <Button
-            variant="ghost"
-            size="icon"
+            {{ zoom === 1 ? "适合整页" : Math.round(zoom * 100) + "%" }}
+          </button>
+          <button
+            type="button"
             aria-label="放大"
             :disabled="zoom >= MAX_ZOOM"
+            class="inline-flex size-7 items-center justify-center rounded-[8px] text-foreground transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 active:scale-[0.95] motion-reduce:active:scale-100"
             @click="zoom = stepZoom(zoom, 1)"
-            ><Plus
-          /></Button>
+          >
+            <Plus class="size-3.5" />
+          </button>
         </footer>
       </DialogContent>
     </DialogPortal>
