@@ -10,6 +10,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import com.itextpdf.kernel.font.PdfFont;
 import com.itextpdf.kernel.geom.IShape;
@@ -33,14 +34,19 @@ final class TemplatePageGeometry {
     }
 
     static Geometry collect(PdfPage page) {
-        return collect(page, page.getCropBox());
+        return collect(page, page.getCropBox(), false);
     }
 
-    static Geometry collect(PdfPage page, Rectangle crop) {
-        var collector = new PageGeometryCollector(crop);
+    static Geometry collectLayout(PdfPage page, Rectangle crop) {
+        return collect(page, crop, true);
+    }
+
+    private static Geometry collect(PdfPage page, Rectangle crop, boolean layout) {
+        var collector = new PageGeometryCollector(crop, layout);
         new PdfCanvasProcessor(collector).processPageContent(page);
-        return new Geometry(mergeSpansIntoLines(collector.spans), collector.hLines, collector.vLines,
-                collector.checkSquares);
+        List<TextSpan> lines = mergeSpansIntoLines(collector.spans, layout);
+        return new Geometry(layout ? VisualFieldDetector.splitLines(lines, collector.hLines) : lines,
+                collector.hLines, collector.vLines, collector.checkSquares);
     }
 
     record HLine(float y, float x1, float x2) {
@@ -50,9 +56,21 @@ final class TemplatePageGeometry {
     }
 
     record Box(float x, float y, float width, float height) {
+        float right() {
+            return x + width;
+        }
+
+        float bottom() {
+            return y + height;
+        }
     }
 
-    record TextSpan(String text, float x, float y, float width, float height, float fontSize, boolean bold) {
+    record TextSpan(String text, float x, float y, float width, float height, float fontSize, boolean bold,
+            float[] positions) {
+        TextSpan(String text, float x, float y, float width, float height, float fontSize, boolean bold) {
+            this(text, x, y, width, height, fontSize, bold, null);
+        }
+
         float right() {
             return x + width;
         }
@@ -60,18 +78,32 @@ final class TemplatePageGeometry {
         Box box() {
             return new Box(x, y, width, height);
         }
+
+        float xAt(int index) {
+            if (index == text.length()) {
+                return right();
+            }
+            return positions == null ? x + width * index / text.length() : positions[index];
+        }
+
+        TextSpan slice(int start, int end) {
+            return new TextSpan(text.substring(start, end), xAt(start), y, xAt(end) - xAt(start), height, fontSize, bold);
+        }
     }
 
     private static final class PageGeometryCollector implements IEventListener {
         private static final Set<EventType> SUPPORTED = EnumSet.of(EventType.RENDER_TEXT, EventType.RENDER_PATH);
+        private static final Pattern FIELD_MARK = Pattern.compile("[□☐☑☒○◯_＿（()）]|^[\\s\\p{Zs}]|[\\s\\p{Zs}]{2,}|[\\s\\p{Zs}]$");
         private final Rectangle cropBox;
+        private final boolean layout;
         private final List<TextSpan> spans = new ArrayList<>();
         private final List<HLine> hLines = new ArrayList<>();
         private final List<VLine> vLines = new ArrayList<>();
         private final List<Box> checkSquares = new ArrayList<>();
 
-        private PageGeometryCollector(Rectangle cropBox) {
+        private PageGeometryCollector(Rectangle cropBox, boolean layout) {
             this.cropBox = cropBox;
+            this.layout = layout;
         }
 
         @Override
@@ -113,7 +145,24 @@ final class TemplatePageGeometry {
             float h = Math.max(6f, maxY - minY);
             float fontSize = safeFontSize(info);
             boolean bold = isBoldText(info);
-            spans.add(new TextSpan(text, x, y, w, h, fontSize, bold));
+            // 中英文、序号和方框的字宽不同，按字符数等分会把控件放到序号或相邻文字上。
+            float[] positions = null;
+            if (layout && text.length() > 1 && FIELD_MARK.matcher(text).find()) {
+                var chars = info.getCharacterRenderInfos();
+                if (chars.size() == text.length()) {
+                    positions = new float[text.length()];
+                    for (int i = 0; i < chars.size(); i++) {
+                        float px = chars.get(i).getBaseline().getStartPoint().get(Vector.I1) - cropBox.getX();
+                        float previous = i == 0 ? x : positions[i - 1];
+                        if (!Float.isFinite(px) || px < previous - 0.1f || px > x + w + 0.1f) {
+                            positions = null;
+                            break;
+                        }
+                        positions[i] = px;
+                    }
+                }
+            }
+            spans.add(new TextSpan(text, x, y, w, h, fontSize, bold, positions));
         }
 
         private void collectPath(PathRenderInfo info) {
@@ -151,6 +200,32 @@ final class TemplatePageGeometry {
                     continue;
                 }
 
+                // 计算子路径包围盒，识别极细填充矩形（作为表格线）以及小方框（作为复选框）
+                float minX = Float.POSITIVE_INFINITY;
+                float minY = Float.POSITIVE_INFINITY;
+                float maxX = Float.NEGATIVE_INFINITY;
+                float maxY = Float.NEGATIVE_INFINITY;
+                for (Point pt : vertices) {
+                    minX = Math.min(minX, (float) pt.getX());
+                    minY = Math.min(minY, (float) pt.getY());
+                    maxX = Math.max(maxX, (float) pt.getX());
+                    maxY = Math.max(maxY, (float) pt.getY());
+                }
+                float w = maxX - minX;
+                float h = maxY - minY;
+                if (straightOnly && filled && w >= 16f && h > 0f && h <= 3.0f) {
+                    hLines.add(new HLine((minY + maxY) / 2f, minX, maxX));
+                } else if (straightOnly && filled && h >= 10f && w > 0f && w <= 3.0f) {
+                    vLines.add(new VLine((minX + maxX) / 2f, minY, maxY));
+                } else if (straightOnly && stroked && vertices.size() == 8
+                        && vertices.getFirst().distance(vertices.getLast()) <= 0.5
+                        && w >= 7f && w <= 17f && h >= 7f && h <= 17f
+                        && Math.abs(w - h) <= 4f) {
+                    // replaceCloseWithLine 已经把闭合标记转换为实体边，方框边缘不能再算作表格线。
+                    checkSquares.add(new Box(minX, minY, w, h));
+                    continue;
+                }
+
                 // 提取单条水平/垂直线段
                 for (int i = 0; i < subpath.getSegments().size(); i++) {
                     IShape seg = subpath.getSegments().get(i);
@@ -175,66 +250,60 @@ final class TemplatePageGeometry {
                         }
                     }
                 }
-
-                // 计算子路径包围盒，识别极细填充矩形（作为表格线）以及小方框（作为复选框）
-                if (!straightOnly) {
-                    continue;
-                }
-                float minX = Float.POSITIVE_INFINITY;
-                float minY = Float.POSITIVE_INFINITY;
-                float maxX = Float.NEGATIVE_INFINITY;
-                float maxY = Float.NEGATIVE_INFINITY;
-                for (Point pt : vertices) {
-                    minX = Math.min(minX, (float) pt.getX());
-                    minY = Math.min(minY, (float) pt.getY());
-                    maxX = Math.max(maxX, (float) pt.getX());
-                    maxY = Math.max(maxY, (float) pt.getY());
-                }
-                float w = maxX - minX;
-                float h = maxY - minY;
-                if (filled && w >= 16f && h > 0f && h <= 3.0f) {
-                    hLines.add(new HLine((minY + maxY) / 2f, minX, maxX));
-                } else if (filled && h >= 10f && w > 0f && w <= 3.0f) {
-                    vLines.add(new VLine((minX + maxX) / 2f, minY, maxY));
-                } else if (stroked && subpath.isClosed() && w >= 7f && w <= 17f && h >= 7f && h <= 17f
-                        && Math.abs(w - h) <= 4f) {
-                    checkSquares.add(new Box(minX, minY, w, h));
-                }
             }
         }
     }
 
-    private static List<TextSpan> mergeSpansIntoLines(List<TextSpan> raw) {
-        if (raw.isEmpty()) {
-            return List.of();
-        }
+    private static List<TextSpan> mergeSpansIntoLines(List<TextSpan> raw, boolean layout) {
         List<TextSpan> sorted = new ArrayList<>(raw);
         sorted.sort(Comparator.comparingDouble(TextSpan::y).thenComparingDouble(TextSpan::x));
-
         List<TextSpan> merged = new ArrayList<>();
-        TextSpan current = sorted.getFirst();
-        for (int i = 1; i < sorted.size(); i++) {
-            TextSpan next = sorted.get(i);
-            boolean sameLine = Math.abs(next.y() - current.y()) <= Math.max(4f, current.fontSize() * 0.45f);
-            float gap = next.x() - current.right();
-            if (sameLine && gap >= -2f && gap <= Math.max(8f, current.fontSize() * 0.85f)) {
-                String joiner = gap > current.fontSize() * 0.25f && !current.text().endsWith(" ")
-                        && !next.text().startsWith(" ") ? " " : "";
-                float right = Math.max(current.right(), next.right());
-                current = new TextSpan(
-                        current.text() + joiner + next.text(),
-                        current.x(),
-                        Math.min(current.y(), next.y()),
-                        right - current.x(),
-                        Math.max(current.height(), next.height()),
-                        Math.max(current.fontSize(), next.fontSize()),
-                        current.bold() || next.bold());
-            } else {
-                merged.add(current);
-                current = next;
+        for (int i = 0; i < sorted.size();) {
+            TextSpan first = sorted.get(i++);
+            float right = first.right();
+            float fontSize = first.fontSize();
+            float height = first.height();
+            boolean bold = first.bold();
+            StringBuilder text = new StringBuilder(first.text());
+            int start = i - 1;
+            while (i < sorted.size()) {
+                TextSpan next = sorted.get(i);
+                float gap = next.x() - right;
+                if (next.y() - first.y() > Math.max(4f, fontSize * 0.45f)
+                        || gap < -2f || gap > Math.max(8f, fontSize * 0.85f)) {
+                    break;
+                }
+                if (gap > fontSize * 0.25f && text.charAt(text.length() - 1) != ' ' && !next.text().startsWith(" ")) {
+                    text.append(' ');
+                }
+                text.append(next.text());
+                right = Math.max(right, next.right());
+                height = Math.max(height, next.height());
+                fontSize = Math.max(fontSize, next.fontSize());
+                bold |= next.bold();
+                i++;
             }
+            if (i == start + 1) {
+                merged.add(first);
+                continue;
+            }
+            float[] positions = null;
+            if (layout && PageGeometryCollector.FIELD_MARK.matcher(text).find()) {
+                positions = new float[text.length()];
+                int offset = 0;
+                for (int j = start; j < i; j++) {
+                    TextSpan piece = sorted.get(j);
+                    if (text.charAt(offset) == ' ' && !piece.text().startsWith(" ")) {
+                        positions[offset++] = sorted.get(j - 1).right();
+                    }
+                    for (int k = 0; k < piece.text().length(); k++) {
+                        positions[offset++] = piece.xAt(k);
+                    }
+                }
+            }
+            merged.add(new TextSpan(text.toString(), first.x(), first.y(), right - first.x(), height,
+                    fontSize, bold, positions));
         }
-        merged.add(current);
         return merged;
     }
 

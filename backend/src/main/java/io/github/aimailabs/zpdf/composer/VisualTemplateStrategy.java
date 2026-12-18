@@ -4,18 +4,15 @@ import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.MAX_CONTR
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.clamp;
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.cleanLabel;
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.firstNonBlank;
-import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.inferVisualControlKind;
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.round1;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.findNearbyLabel;
-import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.findRightSameLineSpan;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.isOccupied;
-import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.spansInside;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Set;
 
 import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfDocument;
@@ -27,12 +24,10 @@ import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParsedControl;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParsedPage;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.TextAlign;
 import io.github.aimailabs.zpdf.composer.TemplatePageGeometry.Box;
-import io.github.aimailabs.zpdf.composer.TemplatePageGeometry.HLine;
 import io.github.aimailabs.zpdf.composer.TemplatePageGeometry.TextSpan;
+import io.github.aimailabs.zpdf.composer.VisualFieldDetector.Check;
 
 final class VisualTemplateStrategy implements TemplateParsingStrategy {
-    private static final Pattern UNDERLINE_RUN = Pattern.compile("_{3,}");
-    private static final Pattern CHECK_GLYPH = Pattern.compile("[□☐☑☒○◯]");
 
     @Override
     public Result parse(PdfDocument document, List<ParsedPage> pages) {
@@ -48,31 +43,28 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
             float pageW = crop.getWidth();
             float pageH = crop.getHeight();
 
-            var geometry = TemplatePageGeometry.collect(page, crop);
+            var geometry = TemplatePageGeometry.collectLayout(page, crop);
             List<TextSpan> spans = geometry.spans();
             List<Box> occupied = new ArrayList<>();
             List<ParsedControl> pageControls = new ArrayList<>();
 
-            // 1. 识别复选框/单选组（矢量小方框或 □/☐ 字符）
-            detectCheckAndRadioControls(pageNumber, pageW, pageH, spans, geometry.checkSquares(), occupied, pageControls,
-                    seq);
-
-            // 2. 识别矢量表格单元格（空白填写格 + 邻格/格内标签）
-            VisualTableDetector.detect(pageNumber, pageW, pageH, spans, geometry.hLines(), geometry.vLines(), occupied,
-                    pageControls, seq);
-
-            // 3. 识别下划线填空项
-            detectUnderlineFields(pageNumber, pageW, pageH, spans, geometry.hLines(), occupied, pageControls, seq);
-
-            // 4. 识别页面顶部居中大标题
-            detectHeaderLabels(pageNumber, pageW, spans, occupied, pageControls, seq);
-
-            // 5. 若仍未提取出任何交互控件，兜底识别 "标签：" 右侧大留白
-            boolean hasInteractive = pageControls.stream()
-                    .anyMatch(c -> c.kind() != ControlKind.LABEL && c.kind() != ControlKind.DIVIDER);
-            if (!hasInteractive) {
-                detectColonPromptFields(pageNumber, pageW, pageH, spans, occupied, pageControls, seq);
+            Box bounds = new Box(0, 0, pageW, pageH);
+            Set<TextSpan> consumed = new HashSet<>();
+            var checks = VisualFieldDetector.checks(bounds, spans, geometry.checkSquares(), consumed);
+            detectCheckAndRadioControls(pageNumber, pageW, pageH, spans, checks, occupied, pageControls, seq);
+            List<Box> cells = VisualTableDetector.detect(pageNumber, pageW, pageH, spans, geometry.hLines(),
+                    geometry.vLines(), occupied, pageControls, seq);
+            for (var field : VisualFieldDetector.fields(bounds, cells, spans, geometry.hLines(), occupied,
+                    consumed, false)) {
+                Box box = field.box();
+                String label = firstNonBlank(field.label(), "填空项 " + (seq[0] + 1));
+                pageControls.add(new ParsedControl(
+                        "vis-" + pageNumber + "-" + (++seq[0]), field.prefix() + "_" + seq[0], label, field.kind(),
+                        pageNumber, round1(box.x()), round1(box.y()), round1(box.width()), round1(box.height()),
+                        null, false, false, null, 10.5f, false, TextAlign.LEFT, LabelPosition.NONE, null, null, null,
+                        field.kind() == ControlKind.SIGNATURE ? "签章处" : null, null, null, null, null));
             }
+            detectHeaderLabels(pageNumber, pageW, spans, occupied, pageControls, seq);
 
             // 按从上到下、从左到右排序
             pageControls.sort(Comparator.comparingDouble(ParsedControl::y).thenComparingDouble(ParsedControl::x));
@@ -87,55 +79,21 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
     }
 
     private static void detectCheckAndRadioControls(int pageNumber, float pageW, float pageH, List<TextSpan> spans,
-            List<Box> checkSquares, List<Box> occupied, List<ParsedControl> out, int[] seq) {
-        List<CheckCandidate> candidates = new ArrayList<>();
-
-        for (Box sq : checkSquares) {
-            if (isOccupied(sq, occupied)) {
-                continue;
-            }
-            TextSpan right = findRightSameLineSpan(spans, sq, 120f);
-            String optText = right == null ? "" : cleanLabel(right.text());
-            candidates.add(new CheckCandidate(sq, optText));
-        }
-
-        for (TextSpan span : spans) {
-            Matcher m = CHECK_GLYPH.matcher(span.text());
-            if (!m.find()) {
-                continue;
-            }
-            String rest = cleanLabel(CHECK_GLYPH.matcher(span.text()).replaceAll(""));
-            if (rest.isEmpty()) {
-                TextSpan right = findRightSameLineSpan(spans, span.box(), 100f);
-                rest = right == null ? "" : cleanLabel(right.text());
-            }
-            Box box = new Box(span.x(), span.y(), Math.min(14f, Math.max(10f, span.height())),
-                    Math.min(14f, Math.max(10f, span.height())));
-            if (!isOccupied(box, occupied)) {
-                candidates.add(new CheckCandidate(box, rest));
-            }
-        }
-
-        if (candidates.isEmpty()) {
-            return;
-        }
-        candidates.sort(Comparator.comparingDouble((CheckCandidate c) -> c.box().y())
-                .thenComparingDouble(c -> c.box().x()));
-
+            List<Check> candidates, List<Box> occupied, List<ParsedControl> out, int[] seq) {
         boolean[] used = new boolean[candidates.size()];
         for (int i = 0; i < candidates.size(); i++) {
             if (used[i]) {
                 continue;
             }
-            List<CheckCandidate> rowGroup = new ArrayList<>();
+            List<Check> rowGroup = new ArrayList<>();
             rowGroup.add(candidates.get(i));
             used[i] = true;
-            for (int j = i + 1; j < candidates.size(); j++) {
-                if (used[j]) {
+            for (int j = i + 1; candidates.get(i).radio() && j < candidates.size(); j++) {
+                if (used[j] || !candidates.get(j).radio()) {
                     continue;
                 }
-                CheckCandidate prev = rowGroup.getLast();
-                CheckCandidate cur = candidates.get(j);
+                Check prev = rowGroup.getLast();
+                Check cur = candidates.get(j);
                 if (Math.abs(cur.box().y() - prev.box().y()) <= 8f
                         && cur.box().x() - prev.box().x() <= 160f) {
                     rowGroup.add(cur);
@@ -147,7 +105,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                 float minX = rowGroup.getFirst().box().x();
                 float minY = rowGroup.getFirst().box().y() - 3f;
                 float lastX = rowGroup.getLast().box().x() + rowGroup.getLast().box().width()
-                        + Math.max(28f, rowGroup.getLast().optionText().length() * 11f);
+                        + Math.max(28f, rowGroup.getLast().caption().length() * 11f);
                 float groupW = clamp(lastX - minX, 120f, pageW - minX);
                 float groupH = 24f;
                 Box groupBox = new Box(minX, Math.max(0f, minY), groupW, Math.min(groupH, pageH - minY));
@@ -156,9 +114,12 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                 }
 
                 String groupLabel = firstNonBlank(findNearbyLabel(spans, groupBox), "单选组");
+                if (groupLabel.matches("[\\d.、()（）]+")) {
+                    groupLabel = "单选组";
+                }
                 List<Option> opts = new ArrayList<>();
                 for (int k = 0; k < rowGroup.size(); k++) {
-                    String txt = firstNonBlank(rowGroup.get(k).optionText(), "选项 " + (k + 1));
+                    String txt = firstNonBlank(rowGroup.get(k).caption(), "选项 " + (k + 1));
                     opts.add(new Option("opt_" + (k + 1), txt));
                 }
                 occupied.add(groupBox);
@@ -189,10 +150,16 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                         null,
                         null));
             } else {
-                CheckCandidate single = rowGroup.getFirst();
-                String caption = firstNonBlank(single.optionText(), findNearbyLabel(spans, single.box()), "复选框");
-                float w = clamp(single.box().width() + 10f + caption.length() * 11f, 60f, pageW - single.box().x());
-                Box cbBox = new Box(single.box().x(), Math.max(0f, single.box().y() - 3f), w, 22f);
+                Check single = rowGroup.getFirst();
+                String caption = firstNonBlank(single.caption(), findNearbyLabel(spans, single.box()), "复选框");
+                Box marker = single.box();
+                float right = Math.min(pageW, marker.right() + 10f + caption.length() * 11f);
+                for (Check other : candidates) {
+                    if (Math.abs(other.box().y() - marker.y()) <= 6f && other.box().x() > marker.x()) {
+                        right = Math.min(right, other.box().x());
+                    }
+                }
+                Box cbBox = new Box(marker.x(), marker.y(), right - marker.x(), marker.height());
                 if (isOccupied(cbBox, occupied)) {
                     continue;
                 }
@@ -207,7 +174,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                         round1(cbBox.y()),
                         round1(cbBox.width()),
                         round1(cbBox.height()),
-                        false,
+                        single.checked(),
                         false,
                         false,
                         null,
@@ -227,109 +194,11 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
         }
     }
 
-    private static void detectUnderlineFields(int pageNumber, float pageW, float pageH, List<TextSpan> spans,
-            List<HLine> hLines, List<Box> occupied, List<ParsedControl> out, int[] seq) {
-        // 1. 文本内的下划线占位符（例如：姓名：__________）
-        for (TextSpan span : spans) {
-            Matcher m = UNDERLINE_RUN.matcher(span.text());
-            if (!m.find()) {
-                continue;
-            }
-            String prefix = cleanLabel(span.text().substring(0, m.start()));
-            float ratioStart = (float) m.start() / Math.max(1, span.text().length());
-            float ratioEnd = (float) m.end() / Math.max(1, span.text().length());
-            float fieldX = span.x() + span.width() * ratioStart;
-            float fieldW = Math.max(60f, span.width() * (ratioEnd - ratioStart));
-            Box box = new Box(Math.max(0f, prefix.isEmpty() ? fieldX : span.x()), Math.max(0f, span.y() - 3f),
-                    Math.min(pageW - span.x(), prefix.isEmpty() ? fieldW : (span.x() + span.width() - span.x())),
-                    24f);
-            if (isOccupied(box, occupied)) {
-                continue;
-            }
-            String label = firstNonBlank(prefix, findNearbyLabel(spans, box), "填空项 " + (seq[0] + 1));
-            ControlKind kind = inferVisualControlKind(label, 24f);
-            occupied.add(box);
-            out.add(new ParsedControl(
-                    "vis-" + pageNumber + "-" + (++seq[0]),
-                    "line_" + seq[0],
-                    label,
-                    kind,
-                    pageNumber,
-                    round1(box.x()),
-                    round1(box.y()),
-                    round1(box.width()),
-                    24f,
-                    null,
-                    false,
-                    false,
-                    null,
-                    10.5f,
-                    false,
-                    TextAlign.LEFT,
-                    prefix.isEmpty() ? LabelPosition.NONE : LabelPosition.LEFT,
-                    prefix.isEmpty() ? null : Math.min(90f, Math.max(36f, round1(fieldX - span.x()))),
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null));
-        }
-
-        // 2. 独立水平下划线（非表格长横线，且右侧紧贴标签文本）
-        for (HLine line : hLines) {
-            float len = line.x2() - line.x1();
-            if (len < 40f || len > pageW * 0.72f) {
-                continue;
-            }
-            Box lineBox = new Box(line.x1(), Math.max(0f, line.y() - 20f), len, 22f);
-            if (isOccupied(lineBox, occupied)) {
-                continue;
-            }
-            // 仅当线段上方区域无文字覆盖时才视为填空下划线
-            if (!spansInside(spans, new Box(line.x1() + 4f, line.y() - 16f, len - 8f, 14f)).isEmpty()) {
-                continue;
-            }
-            String label = findLeftLabelForLine(spans, line);
-            if (label.isEmpty()) {
-                continue;
-            }
-            ControlKind kind = inferVisualControlKind(label, 22f);
-            occupied.add(lineBox);
-            out.add(new ParsedControl(
-                    "vis-" + pageNumber + "-" + (++seq[0]),
-                    "uline_" + seq[0],
-                    label,
-                    kind,
-                    pageNumber,
-                    round1(lineBox.x()),
-                    round1(lineBox.y()),
-                    round1(lineBox.width()),
-                    22f,
-                    null,
-                    false,
-                    false,
-                    null,
-                    10.5f,
-                    false,
-                    TextAlign.LEFT,
-                    LabelPosition.NONE,
-                    null,
-                    null,
-                    null,
-                    kind == ControlKind.SIGNATURE ? "签章处" : null,
-                    null,
-                    null,
-                    null,
-                    null));
-        }
-    }
-
     private static void detectHeaderLabels(int pageNumber, float pageW, List<TextSpan> spans, List<Box> occupied,
             List<ParsedControl> out, int[] seq) {
         for (TextSpan span : spans) {
-            if (span.y() > 140f || span.fontSize() < 14f || span.text().length() < 2 || span.text().length() > 36) {
+            if (span.y() > 140f || span.fontSize() < 14f || span.text().length() < 2 || span.text().length() > 36
+                    || span.text().endsWith(":") || span.text().endsWith("：")) {
                 continue;
             }
             Box box = span.box();
@@ -368,86 +237,5 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                     null,
                     null));
         }
-    }
-
-    private static void detectColonPromptFields(int pageNumber, float pageW, float pageH, List<TextSpan> spans,
-            List<Box> occupied, List<ParsedControl> out, int[] seq) {
-        for (TextSpan span : spans) {
-            String raw = span.text().trim();
-            if (!(raw.endsWith(":") || raw.endsWith("：")) || raw.length() > 24) {
-                continue;
-            }
-            String label = cleanLabel(raw);
-            if (label.isEmpty()) {
-                continue;
-            }
-            float startX = span.right() + 6f;
-            float maxRight = pageW - 28f;
-            for (TextSpan other : spans) {
-                if (other == span) {
-                    continue;
-                }
-                if (Math.abs(other.y() - span.y()) <= 8f && other.x() > span.right()) {
-                    maxRight = Math.min(maxRight, other.x() - 10f);
-                }
-            }
-            float availW = maxRight - startX;
-            if (availW < 45f) {
-                continue;
-            }
-            float w = clamp(Math.min(availW, 200f), 45f, pageW - startX);
-            Box box = new Box(startX, Math.max(0f, span.y() - 2f), w, 24f);
-            if (box.y() + box.height() > pageH || isOccupied(box, occupied)) {
-                continue;
-            }
-            ControlKind kind = inferVisualControlKind(label, 24f);
-            occupied.add(box);
-            out.add(new ParsedControl(
-                    "vis-" + pageNumber + "-" + (++seq[0]),
-                    "prompt_" + seq[0],
-                    label,
-                    kind,
-                    pageNumber,
-                    round1(box.x()),
-                    round1(box.y()),
-                    round1(box.width()),
-                    round1(box.height()),
-                    null,
-                    false,
-                    false,
-                    null,
-                    10.5f,
-                    false,
-                    TextAlign.LEFT,
-                    LabelPosition.NONE,
-                    null,
-                    null,
-                    null,
-                    kind == ControlKind.SIGNATURE ? "签章处" : null,
-                    null,
-                    null,
-                    null,
-                    null));
-        }
-    }
-
-    private record CheckCandidate(Box box, String optionText) {
-    }
-
-    private static String findLeftLabelForLine(List<TextSpan> spans, HLine line) {
-        String best = "";
-        float bestGap = Float.POSITIVE_INFINITY;
-        for (TextSpan span : spans) {
-            float dy = Math.abs((span.y() + span.height() * 0.8f) - line.y());
-            float gap = line.x1() - span.right();
-            if (dy <= 10f && gap >= -4f && gap <= 32f && gap < bestGap) {
-                String candidate = cleanLabel(span.text());
-                if (!candidate.isEmpty() && candidate.length() <= 24) {
-                    bestGap = gap;
-                    best = candidate;
-                }
-            }
-        }
-        return best;
     }
 }

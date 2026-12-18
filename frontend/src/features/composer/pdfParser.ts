@@ -51,7 +51,7 @@ function extractTextSpans(viewport: PdfViewport, items: PdfTextItem[]): TextSpan
   const spans: TextSpan[] = [];
   for (const item of items) {
     const raw = (item.str ?? "").trim();
-    if (!raw || raw.length > 60 || !Array.isArray(item.transform) || item.transform.length < 6) {
+    if (!raw || raw.length > 512 || !Array.isArray(item.transform) || item.transform.length < 6) {
       continue;
     }
     const tx = item.transform[4] ?? 0;
@@ -157,6 +157,24 @@ function inferVisualKind(label: string): ControlKind {
   return "TEXT";
 }
 
+// PDF.js 的文本项可能包含整行。离线模式没有逐字坐标，按全角、半角宽度估算分隔点。
+function splitFallbackSpan(span: TextSpan): TextSpan[] {
+  const parts = span.text.split(
+    /([□☐☑☒]|[_＿]{3,}|[（(][\p{Script=Han} ]{1,16}(?:单位|名称|姓名)[）)]|\s{2,})/u,
+  );
+  if (parts.length === 1) return [span];
+  const widths = parts.map((part) => part.replace(/\P{ASCII}/gu, "xx").length);
+  const unit = (span.right - span.x) / widths.reduce((a, b) => a + b, 0);
+  let x = span.x;
+  const result: TextSpan[] = [];
+  for (const [i, text] of parts.entries()) {
+    const right = x + widths[i]! * unit;
+    if (text.trim()) result.push({ ...span, text: text.trim(), x, right });
+    x = right;
+  }
+  return result;
+}
+
 function extractFallbackTextControls(
   pageNumber: number,
   pageWidth: number,
@@ -165,83 +183,85 @@ function extractFallbackTextControls(
   seqStart: number,
 ): ParsedPdfControl[] {
   const controls: ParsedPdfControl[] = [];
+  const parts = spans.flatMap(splitFallbackSpan);
   let seq = seqStart;
 
-  for (const span of spans) {
+  for (const span of parts) {
     if (controls.length >= 120) break;
-    const raw = span.text.trim();
-    if (!raw) continue;
-
-    if (/[□☐☑☒]/.test(raw)) {
-      const label = cleanLabelText(raw.replace(/[□☐☑☒]/g, "")) || `选项 ${++seq}`;
-      controls.push({
-        tempId: `local-vis-${pageNumber}-${++seq}`,
-        name: `checkbox_${seq}`,
-        label,
-        kind: "CHECKBOX",
-        pageNumber,
-        x: round1(Math.max(0, span.x)),
-        y: round1(Math.max(0, span.y)),
-        width: round1(Math.min(pageWidth - span.x, Math.max(90, label.length * 12 + 24))),
-        height: 22,
-        defaultValue: false,
-        required: false,
-        readOnly: false,
-        fontSize: 10.5,
-        labelPosition: "NONE",
-        placeholder: label,
-      });
+    const raw = span.text;
+    const check = /^[□☐☑☒]$/.test(raw);
+    const underline = /^[_＿]{3,}$/.test(raw);
+    const hint = /^[（(][\p{Script=Han} ]{1,16}(?:单位|名称|姓名)[）)]$/u.test(raw);
+    const seal = /^.{1,20}[（(]\s*(?:盖章|公章|章|签章|签字|签名)\s*[）)]$/.test(raw);
+    if (!check && !underline && !hint && !seal && !(raw.length <= 24 && /[:：]$/.test(raw)))
       continue;
+
+    let next: TextSpan | undefined;
+    let nextMark = pageWidth;
+    let nextY = pageHeight;
+    let followedByChoices = false;
+    for (const other of parts) {
+      if (other === span) continue;
+      const dy = other.y - span.y;
+      if (Math.abs(dy) <= 6 && other.x >= span.right - 1) {
+        if (!next || other.x < next.x) next = other;
+        if (/^[□☐☑☒]$/.test(other.text)) nextMark = Math.min(nextMark, other.x);
+      } else if (dy > 6) {
+        nextY = Math.min(nextY, other.y);
+        if (dy < span.height + 12 && /^[□☐☑☒]$/.test(other.text)) followedByChoices = true;
+      }
     }
 
-    const underlineMatch = /_{3,}/.exec(raw);
-    if (underlineMatch) {
-      const prefix = cleanLabelText(raw.slice(0, underlineMatch.index)) || `填空项 ${++seq}`;
-      const kind = inferVisualKind(prefix);
-      const w = round1(Math.min(pageWidth - span.x, Math.max(110, span.right - span.x)));
-      controls.push({
-        tempId: `local-vis-${pageNumber}-${++seq}`,
-        name: `line_${seq}`,
-        label: prefix,
-        kind,
-        pageNumber,
-        x: round1(Math.max(0, span.x)),
-        y: round1(Math.max(0, span.y)),
-        width: w,
-        height: kind === "TEXTAREA" ? 56 : 24,
-        required: false,
-        readOnly: false,
-        fontSize: 10.5,
-        labelPosition: prefix ? "LEFT" : "NONE",
-        labelWidth: prefix ? 68 : undefined,
-      });
-      continue;
+    let label: string;
+    let kind: ControlKind;
+    let x = span.x;
+    let y = span.y;
+    let width = span.right - x;
+    let height = span.height;
+    let prefix: string;
+    if (check) {
+      const caption = next && next.x < nextMark && next.x - span.right < 36 ? next.text : "";
+      label = cleanLabelText(caption.replace(/[/／、\s]+$/, "")) || `选项 ${seq + 1}`;
+      kind = "CHECKBOX";
+      prefix = "checkbox";
+      width = Math.min(nextMark - x, width + 10 + label.length * 11);
+    } else if (underline || hint) {
+      label = hint ? raw.slice(1, -1).trim() : findNearbyLabel(parts, { x, y, width, height });
+      label ||= `填空项 ${seq + 1}`;
+      prefix = hint ? "hint" : "line";
+      kind = inferVisualKind(label);
+    } else {
+      label = cleanLabelText(raw);
+      if (!label || (followedByChoices && label.includes("意见"))) continue;
+      kind = seal ? "SIGNATURE" : inferVisualKind(label);
+      prefix = seal ? "seal" : "prompt";
+      x = span.right + 4;
+      width = Math.min(seal ? 76 : 200, (next ? next.x - 4 : pageWidth - 28) - x);
+      if (width < (seal ? 24 : 40)) continue;
+      y = Math.max(0, y - 2);
+      height = Math.min(seal ? 28 : kind === "TEXTAREA" ? 56 : 20, nextY - y - 2);
     }
 
-    if ((raw.endsWith(":") || raw.endsWith("：")) && raw.length <= 24) {
-      const label = cleanLabelText(raw);
-      if (!label) continue;
-      const startX = span.right + 6;
-      const avail = pageWidth - 28 - startX;
-      if (avail < 48 || span.y + 24 > pageHeight) continue;
-      const kind = inferVisualKind(label);
-      controls.push({
-        tempId: `local-vis-${pageNumber}-${++seq}`,
-        name: `prompt_${seq}`,
-        label,
-        kind,
-        pageNumber,
-        x: round1(startX),
-        y: round1(Math.max(0, span.y - 2)),
-        width: round1(Math.min(200, avail)),
-        height: kind === "TEXTAREA" ? 56 : 24,
-        required: false,
-        readOnly: false,
-        fontSize: 10.5,
-        labelPosition: "NONE",
-        placeholder: kind === "SIGNATURE" ? "签章处" : undefined,
-      });
-    }
+    width = Math.min(width, pageWidth - x);
+    height = Math.min(height, pageHeight - y);
+    if (width < 8 || height < 6) continue;
+    controls.push({
+      tempId: `local-vis-${pageNumber}-${++seq}`,
+      name: `${prefix}_${seq}`,
+      label,
+      kind,
+      pageNumber,
+      x: round1(Math.max(0, x)),
+      y: round1(Math.max(0, y)),
+      width: round1(width),
+      height: round1(height),
+      defaultValue: check ? "☑☒".includes(raw) : undefined,
+      required: false,
+      readOnly: false,
+      fontSize: 10.5,
+      labelPosition: "NONE",
+      placeholder: check ? label : kind === "SIGNATURE" ? "签章处" : undefined,
+    });
   }
   return controls;
 }

@@ -137,18 +137,19 @@ function textFieldPreviewText(): string {
     >
       <div
         v-if="bf.kind === 'CHECKBOX'"
-        class="flex h-full w-full items-center gap-1 px-0.5 text-[#1d1d1f]"
+        class="flex h-full w-full items-center text-[#1d1d1f]"
+        :class="bf.width <= 18 ? 'justify-center' : 'gap-1 px-0.5'"
       >
         <span
           class="flex shrink-0 items-center justify-center rounded-[2px] border border-[#333333] bg-[#fafafc]/90"
           :style="{
-            width: `${Math.min(12, bf.height) * zoom}px`,
-            height: `${Math.min(12, bf.height) * zoom}px`,
+            width: `${Math.min(12, bf.width, bf.height) * zoom}px`,
+            height: `${Math.min(12, bf.width, bf.height) * zoom}px`,
           }"
         >
           <span v-if="bf.defaultValue === true" class="text-[9px] font-bold text-primary">✓</span>
         </span>
-        <span class="truncate">{{ bf.placeholder || bf.label }}</span>
+        <span v-if="bf.width > 18" class="truncate">{{ bf.placeholder || bf.label }}</span>
       </div>
 
       <div
@@ -211,8 +212,12 @@ function textFieldPreviewText(): string {
 
     <div
       v-if="item.kind === 'CHECKBOX'"
-      class="flex min-w-0 flex-1 items-center gap-1.5 px-0.5 text-[#1d1d1f]"
-      :style="{ fontSize: `${Math.min(displayFontSize(10.5), 12) * zoom}px` }"
+      class="flex min-w-0 flex-1 items-center text-[#1d1d1f]"
+      :class="item.height > 17 && 'gap-1.5 px-0.5'"
+      :style="{
+        fontSize: `${Math.min(displayFontSize(10.5), 12) * zoom}px`,
+        gap: item.height <= 17 ? `${2 * zoom}px` : undefined,
+      }"
     >
       <span
         class="flex shrink-0 items-center justify-center rounded-[2px] border border-[#b8b8bf] bg-[#fafafc]/90"

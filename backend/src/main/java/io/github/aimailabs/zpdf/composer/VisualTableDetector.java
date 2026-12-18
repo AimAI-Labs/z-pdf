@@ -24,15 +24,15 @@ import io.github.aimailabs.zpdf.composer.TemplatePageGeometry.TextSpan;
 import io.github.aimailabs.zpdf.composer.TemplatePageGeometry.VLine;
 
 final class VisualTableDetector {
-    static void detect(int pageNumber, float pageW, float pageH, List<TextSpan> spans,
+    static List<Box> detect(int pageNumber, float pageW, float pageH, List<TextSpan> spans,
             List<HLine> hLines, List<VLine> vLines, List<Box> occupied, List<ParsedControl> out, int[] seq) {
         if (hLines.size() < 2 || vLines.size() < 2) {
-            return;
+            return List.of();
         }
         List<Float> ys = clusterCoords(hLines.stream().map(HLine::y).toList(), 2.5f);
         List<Float> xs = clusterCoords(vLines.stream().map(VLine::x).toList(), 2.5f);
         if (ys.size() < 2 || xs.size() < 2 || ys.size() > 140 || xs.size() > 80) {
-            return;
+            return List.of();
         }
 
         int rows = ys.size() - 1;
@@ -85,7 +85,7 @@ final class VisualTableDetector {
         }
 
         if (cells.isEmpty()) {
-            return;
+            return List.of();
         }
 
         for (TableCell cell : cells) {
@@ -144,15 +144,12 @@ final class VisualTableDetector {
                         null,
                         null,
                         null));
-            } else if (cell.inside().size() <= 2 && cell.text().length() <= 20) {
-                // 单元格内含短提示词 + 留白区（例如“审批意见：\n\n”或“签字：”）
+            } else if (cell.inside().size() == 1 && cell.text().length() <= 20) {
+                // 带冒号、括号或下划线的提示由同行字段识别处理。
                 TextSpan firstSpan = cell.inside().getFirst();
                 String raw = cell.text();
-                boolean hasColon = raw.endsWith(":") || raw.endsWith("：");
-                float rightBlank = (box.x() + box.width()) - firstSpan.right();
-                float bottomBlank = (box.y() + box.height()) - (firstSpan.y() + firstSpan.height());
-
-                if (box.height() >= 48f && bottomBlank >= 28f) {
+                float bottomBlank = box.bottom() - firstSpan.box().bottom();
+                if (box.height() >= 48f && bottomBlank >= 28f && !raw.matches(".*[:：_＿（(].*")) {
                     String label = cleanLabel(raw);
                     ControlKind kind = inferVisualControlKind(label, bottomBlank);
                     Box area = new Box(box.x() + 4f, firstSpan.y() + firstSpan.height() + 4f,
@@ -184,41 +181,10 @@ final class VisualTableDetector {
                             null,
                             null,
                             null));
-                } else if (hasColon && rightBlank >= 48f) {
-                    String label = cleanLabel(raw);
-                    ControlKind kind = inferVisualControlKind(label, box.height());
-                    Box area = new Box(firstSpan.right() + 4f, box.y() + 3f,
-                            Math.max(24f, rightBlank - 8f), Math.max(16f, box.height() - 6f));
-                    occupied.add(box);
-                    out.add(new ParsedControl(
-                            "vis-" + pageNumber + "-" + (++seq[0]),
-                            "field_" + seq[0],
-                            firstNonBlank(label, "输入项"),
-                            kind,
-                            pageNumber,
-                            round1(area.x()),
-                            round1(area.y()),
-                            round1(area.width()),
-                            round1(area.height()),
-                            null,
-                            false,
-                            false,
-                            null,
-                            10.5f,
-                            false,
-                            TextAlign.LEFT,
-                            LabelPosition.NONE,
-                            null,
-                            null,
-                            null,
-                            kind == ControlKind.SIGNATURE ? "签章处" : null,
-                            null,
-                            null,
-                            null,
-                            null));
                 }
             }
         }
+        return cells.stream().map(TableCell::box).toList();
     }
 
     private record TableCell(int r1, int r2, int c1, int c2, Box box, List<TextSpan> inside, String text) {

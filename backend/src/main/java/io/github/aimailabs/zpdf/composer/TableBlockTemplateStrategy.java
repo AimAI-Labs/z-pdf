@@ -8,10 +8,8 @@ import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.inferVisu
 import static io.github.aimailabs.zpdf.composer.TemplateControlSupport.round1;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.clusterCoords;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.findNearbyLabel;
-import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.findRightSameLineSpan;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.hasHorizontalWall;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.hasVerticalWall;
-import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.isOccupied;
 import static io.github.aimailabs.zpdf.composer.TemplatePageGeometry.spansInside;
 
 import java.util.ArrayList;
@@ -19,8 +17,6 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfDocument;
@@ -42,8 +38,6 @@ import io.github.aimailabs.zpdf.composer.TemplatePageGeometry.VLine;
  * 按表格框线拆解模板：每个闭合表格单元格保留外边框、内部静态文本与子交互域，作为整体可复用的 TABLE_BLOCK 控件。
  */
 final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
-    private static final Pattern UNDERLINE_RUN = Pattern.compile("_{3,}");
-    private static final Pattern CHECK_GLYPH = Pattern.compile("[□☐☑☒○◯]");
     private static final int MAX_BLOCK_TEXTS = 200;
     private static final int MAX_BLOCK_FIELDS = 60;
     private static final int MAX_BLOCK_LINES = 200;
@@ -64,7 +58,7 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
             float pageW = crop.getWidth();
             float pageH = crop.getHeight();
 
-            var geometry = TemplatePageGeometry.collect(page, crop);
+            var geometry = TemplatePageGeometry.collectLayout(page, crop);
             List<HLine> mergedH = mergeHLines(geometry.hLines());
             List<VLine> mergedV = mergeVLines(geometry.vLines());
             if (mergedH.size() < 2 || mergedV.size() < 2) {
@@ -313,23 +307,39 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
         List<BlockField> blockFields = new ArrayList<>();
         List<BlockLine> blockLines = new ArrayList<>();
 
-        // 0. 保留单元格内部的矢量下划线与分隔短线
+        // 保留单元格内部的矢量下划线与分隔短线
         extractCellInnerLines(cellBox, innerHLines, innerVLines, checkSquares, blockLines);
 
-        // 1. 复选框提取（矢量小方框与 □/☐/☑/☒ 字符）
-        extractCellCheckboxes(cellBox, cellSpans, checkSquares, consumedSpans, innerOccupied, blockFields, fieldSeq);
+        // 方框旁的文字保留为静态文本，避免整行被第一个方框吞掉或重复绘制。
+        for (var check : VisualFieldDetector.checks(cellBox, cellSpans, checkSquares, consumedSpans)) {
+            Box box = check.box();
+            innerOccupied.add(box);
+            String label = firstNonBlank(check.caption(), "复选框 " + (fieldSeq[0] + 1));
+            addBlockField(blockFields, cellBox, "checkbox_" + (++fieldSeq[0]), label, ControlKind.CHECKBOX,
+                    box.x(), box.y(), box.width(), box.height(), check.checked(), 10.5f, null);
+        }
+        for (var field : VisualFieldDetector.fields(cellBox, List.of(), cellSpans, innerHLines, innerOccupied,
+                consumedSpans, true)) {
+            Box box = field.box();
+            String label = firstNonBlank(field.label(), "填空项 " + (fieldSeq[0] + 1));
+            addBlockField(blockFields, cellBox, field.prefix() + "_" + (++fieldSeq[0]), label, field.kind(),
+                    box.x(), box.y(), box.width(), box.height(), null, 10.5f,
+                    field.kind() == ControlKind.SIGNATURE ? "签章处" : null);
+            if ("line".equals(field.prefix())) {
+                addBlockLine(blockLines, cellBox, box.x(), box.bottom(), box.right(), box.bottom(), 0.75f);
+            }
+        }
+        for (TextSpan span : cellSpans) {
+            if (!consumedSpans.contains(span)) {
+                boolean centered = isSoleSpanOnLine(cellSpans, span)
+                        && Math.abs(span.x() + span.width() / 2f - cellBox.x() - cellBox.width() / 2f)
+                        <= cellBox.width() * 0.12f;
+                addBlockText(blockTexts, cellBox, span.text().strip(), span.x(), span.y(), span.width(), span.height(),
+                        clamp(round1(span.fontSize()), 6f, 48f), span.bold(), centered ? TextAlign.CENTER : TextAlign.LEFT);
+            }
+        }
 
-        // 2. 文本内下划线占位符（例如：特此申请_____开工）
-        extractCellInlineUnderlines(cellBox, cellSpans, consumedSpans, innerOccupied, blockTexts, blockFields,
-                blockLines, fieldSeq);
-
-        // 3. 格内矢量短横线（例如：项目经理________、日   期________）
-        extractCellVectorUnderlines(cellBox, cellSpans, innerHLines, innerOccupied, blockFields, fieldSeq);
-
-        // 4. 静态文本入块 + 冒号同行留白 / 意见类下方留白
-        extractCellTextsAndPrompts(cellBox, cellSpans, consumedSpans, innerOccupied, blockTexts, blockFields, fieldSeq);
-
-        // 5. 纯空白单元格：参考邻格名称填充整格填报项
+        // 纯空白单元格：参考邻格名称填充整格填报项
         if (cellSpans.isEmpty() && blockFields.isEmpty()) {
             String neighborLabel = resolveNeighborLabel(allCells, allSpans, cell);
             String finalLabel = firstNonBlank(neighborLabel, "填写项 " + (fieldSeq[0] + 1));
@@ -419,234 +429,6 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
         }
     }
 
-    private static void extractCellCheckboxes(Box cellBox, List<TextSpan> cellSpans, List<Box> checkSquares,
-            Set<TextSpan> consumedSpans, List<Box> innerOccupied, List<BlockField> blockFields, int[] fieldSeq) {
-        // 1a. 矢量小方框
-        for (Box sq : checkSquares) {
-            if (!boxCenterInside(sq, cellBox) || isOccupied(sq, innerOccupied)) {
-                continue;
-            }
-            TextSpan right = findRightSameLineSpan(cellSpans, sq, 180f);
-            String caption = "";
-            if (right != null && !consumedSpans.contains(right)) {
-                caption = cleanLabel(right.text());
-                consumedSpans.add(right);
-            }
-            float w = clamp(sq.width() + (caption.isEmpty() ? 6f : 12f + caption.length() * 11f), 20f,
-                    cellBox.x() + cellBox.width() - sq.x() - 2f);
-            Box cbBox = new Box(sq.x(), Math.max(cellBox.y() + 1f, sq.y() - 3f), w, 20f);
-            innerOccupied.add(cbBox);
-            String label = firstNonBlank(caption, "复选框 " + (fieldSeq[0] + 1));
-            addBlockField(blockFields, cellBox, "checkbox_" + (++fieldSeq[0]), label, ControlKind.CHECKBOX,
-                    cbBox.x(), cbBox.y(), cbBox.width(), cbBox.height(), Boolean.FALSE, 10.5f, caption);
-        }
-
-        // 1b. Unicode 复选框字符（□/☐/☑/☒）
-        for (TextSpan span : cellSpans) {
-            if (consumedSpans.contains(span)) {
-                continue;
-            }
-            Matcher m = CHECK_GLYPH.matcher(span.text());
-            if (!m.find()) {
-                continue;
-            }
-            consumedSpans.add(span);
-            String rest = cleanLabel(CHECK_GLYPH.matcher(span.text()).replaceAll(""));
-            float spanRight = span.right();
-            if (rest.isEmpty()) {
-                TextSpan right = findRightSameLineSpan(cellSpans, span.box(), 140f);
-                if (right != null && !consumedSpans.contains(right)) {
-                    rest = cleanLabel(right.text());
-                    spanRight = right.right();
-                    consumedSpans.add(right);
-                }
-            }
-            float availW = cellBox.x() + cellBox.width() - span.x() - 2f;
-            float estW = Math.max(span.width(), spanRight - span.x()) + (rest.isEmpty() ? 4f : 14f);
-            float w = clamp(Math.max(48f, estW), 20f, Math.max(20f, availW));
-            Box cbBox = new Box(span.x(), Math.max(cellBox.y() + 1f, span.y() - 2f), w,
-                    Math.max(18f, span.height() + 4f));
-            if (isOccupied(cbBox, innerOccupied)) {
-                continue;
-            }
-            innerOccupied.add(cbBox);
-            String label = firstNonBlank(rest, "复选框 " + (fieldSeq[0] + 1));
-            addBlockField(blockFields, cellBox, "checkbox_" + (++fieldSeq[0]), label, ControlKind.CHECKBOX,
-                    cbBox.x(), cbBox.y(), cbBox.width(), cbBox.height(), false,
-                    clamp(round1(span.fontSize()), 6f, 48f), rest);
-        }
-    }
-
-    private static void extractCellInlineUnderlines(Box cellBox, List<TextSpan> cellSpans, Set<TextSpan> consumedSpans,
-            List<Box> innerOccupied, List<BlockText> blockTexts, List<BlockField> blockFields,
-            List<BlockLine> blockLines, int[] fieldSeq) {
-        for (TextSpan span : cellSpans) {
-            if (consumedSpans.contains(span)) {
-                continue;
-            }
-            String text = span.text();
-            Matcher m = UNDERLINE_RUN.matcher(text);
-            if (!m.find()) {
-                continue;
-            }
-            consumedSpans.add(span);
-            int totalLen = Math.max(1, text.length());
-            float spanFont = clamp(round1(span.fontSize()), 6f, 48f);
-
-            // 使用前一段最后一个下划线前的静态文本、以及多个下划线分别生成字段
-            int lastEnd = 0;
-            String lastPrefixLabel = "";
-            do {
-                String before = text.substring(lastEnd, m.start());
-                if (!before.isBlank()) {
-                    float bx = span.x() + span.width() * ((float) lastEnd / totalLen);
-                    float bw = Math.max(8f, span.width() * ((float) (m.start() - lastEnd) / totalLen));
-                    addBlockText(blockTexts, cellBox, before.strip(), bx, span.y(), bw, span.height(),
-                            spanFont, span.bold(), TextAlign.LEFT);
-                    lastPrefixLabel = cleanLabel(before);
-                }
-
-                float fx = span.x() + span.width() * ((float) m.start() / totalLen);
-                float fw = Math.max(40f, span.width() * ((float) (m.end() - m.start()) / totalLen));
-                Box fieldBox = new Box(fx, Math.max(cellBox.y() + 1f, span.y() - 2f),
-                        Math.min(fw, Math.max(20f, cellBox.x() + cellBox.width() - fx - 2f)),
-                        Math.max(18f, span.height() + 4f));
-                if (!isOccupied(fieldBox, innerOccupied)) {
-                    innerOccupied.add(fieldBox);
-                    String label = firstNonBlank(lastPrefixLabel, "填空项 " + (fieldSeq[0] + 1));
-                    ControlKind kind = inferVisualControlKind(label, fieldBox.height());
-                    addBlockField(blockFields, cellBox, "line_" + (++fieldSeq[0]), label, kind,
-                            fieldBox.x(), fieldBox.y(), fieldBox.width(), fieldBox.height(), null, spanFont,
-                            kind == ControlKind.SIGNATURE ? "签章处" : null);
-                    float lineY = fieldBox.y() + fieldBox.height() - 2f;
-                    addBlockLine(blockLines, cellBox, fieldBox.x(), lineY, fieldBox.x() + fieldBox.width(), lineY,
-                            0.75f);
-                }
-                lastEnd = m.end();
-            } while (m.find());
-
-            if (lastEnd < text.length()) {
-                String tail = text.substring(lastEnd);
-                if (!tail.isBlank()) {
-                    float tx = span.x() + span.width() * ((float) lastEnd / totalLen);
-                    float tw = Math.max(8f, span.width() * ((float) (text.length() - lastEnd) / totalLen));
-                    addBlockText(blockTexts, cellBox, tail.strip(), tx, span.y(), tw, span.height(),
-                            spanFont, span.bold(), TextAlign.LEFT);
-                }
-            }
-        }
-    }
-
-    private static void extractCellVectorUnderlines(Box cellBox, List<TextSpan> cellSpans, List<HLine> innerHLines,
-            List<Box> innerOccupied, List<BlockField> blockFields, int[] fieldSeq) {
-        for (HLine line : innerHLines) {
-            float len = line.x2() - line.x1();
-            if (len < 32f) {
-                continue;
-            }
-            float midX = (line.x1() + line.x2()) / 2f;
-            if (midX < cellBox.x() || midX > cellBox.x() + cellBox.width()
-                    || line.y() < cellBox.y() || line.y() > cellBox.y() + cellBox.height()) {
-                continue;
-            }
-            Box fieldBox = new Box(
-                    Math.max(cellBox.x() + 2f, line.x1()),
-                    Math.max(cellBox.y() + 1f, line.y() - 18f),
-                    Math.min(len, Math.max(20f, cellBox.x() + cellBox.width() - line.x1() - 2f)),
-                    20f);
-            if (isOccupied(fieldBox, innerOccupied)) {
-                continue;
-            }
-            // 上方 14pt 内无文字覆盖才视为手填下划线
-            if (!spansInside(cellSpans, new Box(line.x1() + 4f, line.y() - 14f, Math.max(8f, len - 8f), 12f))
-                    .isEmpty()) {
-                continue;
-            }
-            String label = firstNonBlank(findLeftLabelForInnerLine(cellSpans, line), "填空项 " + (fieldSeq[0] + 1));
-            ControlKind kind = inferVisualControlKind(label, 20f);
-            innerOccupied.add(fieldBox);
-            addBlockField(blockFields, cellBox, "uline_" + (++fieldSeq[0]), label, kind,
-                    fieldBox.x(), fieldBox.y(), fieldBox.width(), fieldBox.height(), null, 10.5f,
-                    kind == ControlKind.SIGNATURE ? "签章处" : null);
-        }
-    }
-
-    private static void extractCellTextsAndPrompts(Box cellBox, List<TextSpan> cellSpans, Set<TextSpan> consumedSpans,
-            List<Box> innerOccupied, List<BlockText> blockTexts, List<BlockField> blockFields, int[] fieldSeq) {
-        for (int i = 0; i < cellSpans.size(); i++) {
-            TextSpan span = cellSpans.get(i);
-            if (consumedSpans.contains(span)) {
-                continue;
-            }
-            String raw = span.text().trim();
-            if (raw.isEmpty()) {
-                continue;
-            }
-            float fontSize = clamp(round1(span.fontSize()), 6f, 48f);
-            boolean soleOnLine = isSoleSpanOnLine(cellSpans, span);
-            float cellCenter = cellBox.x() + cellBox.width() / 2f;
-            float spanCenter = span.x() + span.width() / 2f;
-            boolean centered = soleOnLine && Math.abs(spanCenter - cellCenter) <= cellBox.width() * 0.12f;
-
-            addBlockText(blockTexts, cellBox, raw, span.x(), span.y(), span.width(), span.height(),
-                    fontSize, span.bold(), centered ? TextAlign.CENTER : TextAlign.LEFT);
-
-            if (!(raw.endsWith(":") || raw.endsWith("：")) || raw.length() > 24) {
-                continue;
-            }
-            String label = cleanLabel(raw);
-            if (label.isEmpty()) {
-                continue;
-            }
-
-            // 同行右侧留白（如：项目名称：    文档编号：）
-            float nextSameLineX = cellBox.x() + cellBox.width() - 4f;
-            for (TextSpan other : cellSpans) {
-                if (other != span && Math.abs(other.y() - span.y()) <= 8f && other.x() > span.right()) {
-                    nextSameLineX = Math.min(nextSameLineX, other.x() - 6f);
-                }
-            }
-            float rightBlank = nextSameLineX - (span.right() + 4f);
-            if (rightBlank >= 48f) {
-                float fx = span.right() + 4f;
-                float fy = Math.max(cellBox.y() + 1f, span.y() - 2f);
-                float fh = clamp(Math.max(18f, span.height() + 4f), 16f,
-                        Math.max(16f, cellBox.y() + cellBox.height() - fy - 2f));
-                Box fieldBox = new Box(fx, fy, rightBlank, fh);
-                if (!isOccupied(fieldBox, innerOccupied)) {
-                    ControlKind kind = inferVisualControlKind(label, fh);
-                    innerOccupied.add(fieldBox);
-                    addBlockField(blockFields, cellBox, "prompt_" + (++fieldSeq[0]), label, kind,
-                            fieldBox.x(), fieldBox.y(), fieldBox.width(), fieldBox.height(), null, 10.5f,
-                            kind == ControlKind.SIGNATURE ? "签章处" : null);
-                    continue;
-                }
-            }
-
-            // 意见/备注/说明类标签下方大留白
-            if (isMultilinePromptLabel(label)) {
-                float nextLineY = cellBox.y() + cellBox.height() - 4f;
-                for (TextSpan other : cellSpans) {
-                    if (other != span && other.y() > span.y() + span.height() - 2f) {
-                        nextLineY = Math.min(nextLineY, other.y() - 4f);
-                    }
-                }
-                float startY = span.y() + span.height() + 4f;
-                float bottomBlank = nextLineY - startY;
-                if (bottomBlank >= 32f) {
-                    float fx = Math.max(cellBox.x() + 4f, span.x());
-                    float fw = Math.max(40f, cellBox.x() + cellBox.width() - fx - 6f);
-                    Box areaBox = new Box(fx, startY, fw, bottomBlank);
-                    if (!isOccupied(areaBox, innerOccupied)) {
-                        innerOccupied.add(areaBox);
-                        addBlockField(blockFields, cellBox, "area_" + (++fieldSeq[0]), label, ControlKind.TEXTAREA,
-                                areaBox.x(), areaBox.y(), areaBox.width(), areaBox.height(), null, 10f, null);
-                    }
-                }
-            }
-        }
-    }
-
     private static void addBlockText(List<BlockText> out, Box cellBox, String text, float absX, float absY,
             float width, float height, float fontSize, boolean bold, TextAlign align) {
         if (out.size() >= MAX_BLOCK_TEXTS || text.isBlank()) {
@@ -688,13 +470,6 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
         out.add(new BlockLine(round1(x1), round1(y1), round1(x2), round1(y2), lineWidth));
     }
 
-    private static boolean boxCenterInside(Box inner, Box outer) {
-        float cx = inner.x() + inner.width() / 2f;
-        float cy = inner.y() + inner.height() / 2f;
-        return cx >= outer.x() - 2f && cx <= outer.x() + outer.width() + 2f
-                && cy >= outer.y() - 2f && cy <= outer.y() + outer.height() + 2f;
-    }
-
     private static boolean isSoleSpanOnLine(List<TextSpan> spans, TextSpan target) {
         for (TextSpan other : spans) {
             if (other != target && Math.abs(other.y() - target.y()) <= 6f) {
@@ -702,57 +477,6 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
             }
         }
         return true;
-    }
-
-    private static boolean isMultilinePromptLabel(String label) {
-        return label.contains("意见") || label.contains("备注") || label.contains("说明")
-                || label.contains("原因") || label.contains("描述") || label.contains("内容");
-    }
-
-    private static String findLeftLabelForInnerLine(List<TextSpan> spans, HLine line) {
-        TextSpan nearest = null;
-        float bestGap = Float.POSITIVE_INFINITY;
-        for (TextSpan span : spans) {
-            float dy = Math.abs((span.y() + span.height() * 0.8f) - line.y());
-            float gap = line.x1() - span.right();
-            if (dy <= 10f && gap >= -4f && gap <= 32f && gap < bestGap) {
-                String candidate = cleanLabel(span.text());
-                if (!candidate.isEmpty() && candidate.length() <= 24) {
-                    bestGap = gap;
-                    nearest = span;
-                }
-            }
-        }
-        if (nearest == null) {
-            return "";
-        }
-        // 兼容“日   期”等宽距单字拆分标签：向左合并同行短汉字片段
-        String combined = cleanLabel(nearest.text());
-        TextSpan cursor = nearest;
-        while (combined.length() <= 4) {
-            TextSpan leftChar = null;
-            float minLeftGap = Float.POSITIVE_INFINITY;
-            for (TextSpan candidate : spans) {
-                if (candidate == cursor) {
-                    continue;
-                }
-                float dy = Math.abs(candidate.y() - cursor.y());
-                float gap = cursor.x() - candidate.right();
-                String txt = cleanLabel(candidate.text());
-                if (dy <= 6f && gap >= 0f && gap <= 36f && gap < minLeftGap
-                        && !txt.isEmpty() && txt.length() <= 2
-                        && !candidate.text().contains(":") && !candidate.text().contains("：")) {
-                    minLeftGap = gap;
-                    leftChar = candidate;
-                }
-            }
-            if (leftChar == null) {
-                break;
-            }
-            combined = cleanLabel(leftChar.text()) + combined;
-            cursor = leftChar;
-        }
-        return combined;
     }
 
     private static String resolveNeighborLabel(List<Cell> allCells, List<TextSpan> allSpans, Cell target) {
@@ -802,7 +526,7 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
             List<String> parts = new ArrayList<>();
             float firstY = cellSpans.getFirst().y();
             for (TextSpan span : cellSpans) {
-                String cleaned = cleanLabel(CHECK_GLYPH.matcher(span.text()).replaceAll(""))
+                String cleaned = cleanLabel(VisualFieldDetector.CHECK_GLYPH.matcher(span.text()).replaceAll(""))
                         .replaceAll("_{3,}", "").trim();
                 if (cleaned.isEmpty()) {
                     continue;
