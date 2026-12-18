@@ -17,6 +17,10 @@ public final class PdfComposerModels {
         NONE, TOP, LEFT
     }
 
+    public enum FontFamily {
+        DEFAULT, SONG, HEI, HELVETICA, TIMES, COURIER
+    }
+
     public enum TextAlign {
         LEFT, CENTER, RIGHT
     }
@@ -40,7 +44,8 @@ public final class PdfComposerModels {
             float height,
             float fontSize,
             boolean bold,
-            TextAlign align) {
+            TextAlign align,
+            FontFamily fontFamily) {
     }
 
     public record BlockField(
@@ -87,7 +92,8 @@ public final class PdfComposerModels {
             Float borderWidth,
             List<BlockText> blockTexts,
             List<BlockField> blockFields,
-            List<BlockLine> blockLines) {
+            List<BlockLine> blockLines,
+            FontFamily fontFamily) {
     }
 
     public record PageSpec(float width, float height, List<ControlItem> items) {

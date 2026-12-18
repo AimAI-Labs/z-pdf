@@ -27,11 +27,9 @@ import com.itextpdf.forms.fields.SignatureFormFieldBuilder;
 import com.itextpdf.forms.fields.TextFormFieldBuilder;
 import com.itextpdf.forms.fields.properties.CheckBoxType;
 import com.itextpdf.io.font.PdfEncodings;
-import com.itextpdf.io.font.constants.StandardFonts;
 import com.itextpdf.kernel.colors.Color;
 import com.itextpdf.kernel.colors.DeviceRgb;
 import com.itextpdf.kernel.font.PdfFont;
-import com.itextpdf.kernel.font.PdfFontFactory;
 import com.itextpdf.kernel.geom.PageSize;
 import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfDocument;
@@ -42,6 +40,8 @@ import com.itextpdf.kernel.pdf.PdfWriter;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvasConstants;
 import com.itextpdf.layout.properties.TextAlignment;
+import io.github.aimailabs.zpdf.composer.ComposerFonts.Face;
+import io.github.aimailabs.zpdf.composer.ComposerFonts.Run;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockField;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockLine;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.BlockText;
@@ -97,7 +97,7 @@ public class PdfComposerService {
             try (OutputStream out = temp.open();
                     var writer = new PdfWriter(out);
                     var document = new PdfDocument(writer)) {
-                PdfFont font = resolveFont();
+                ComposerFonts fonts = new ComposerFonts(fontPath);
                 PdfAcroForm form = PdfAcroForm.getAcroForm(document, true);
                 form.setNeedAppearances(false);
 
@@ -117,7 +117,7 @@ public class PdfComposerService {
                         if (item == null || item.kind() == null) {
                             continue;
                         }
-                        renderItem(document, form, page, canvas, font, pageWidth, pageHeight, item, usedFieldNames,
+                        renderItem(document, form, page, canvas, fonts, pageWidth, pageHeight, item, usedFieldNames,
                                 fieldSeq);
                     }
                 }
@@ -132,7 +132,7 @@ public class PdfComposerService {
         }
     }
 
-    private void renderItem(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas, PdfFont font,
+    private void renderItem(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas, ComposerFonts fonts,
             float pageWidth, float pageHeight, ControlItem item, Set<String> usedFieldNames, int[] fieldSeq) {
         float width = clamp(finiteOr(item.width(), 120f), 8f, pageWidth);
         float height = clamp(finiteOr(item.height(), 24f), 4f, pageHeight);
@@ -144,6 +144,13 @@ public class PdfComposerService {
         boolean bold = Boolean.TRUE.equals(item.bold());
         TextAlign align = item.align() == null ? TextAlign.LEFT : item.align();
 
+        if (item.kind() == ControlKind.TABLE_BLOCK) {
+            renderTableBlock(document, form, page, canvas, fonts, x, pdfY, width, height, item, usedFieldNames,
+                    fieldSeq);
+            return;
+        }
+
+        Face font = fonts.face(item.fontFamily());
         if (item.kind() == ControlKind.LABEL) {
             String text = item.defaultValue() instanceof String value ? value
                     : firstNonBlank(item.label(), item.placeholder(), "文本标签");
@@ -159,11 +166,6 @@ public class PdfComposerService {
                     .lineTo(x + width, midY)
                     .stroke()
                     .restoreState();
-            return;
-        }
-        if (item.kind() == ControlKind.TABLE_BLOCK) {
-            renderTableBlock(document, form, page, canvas, font, x, pdfY, width, height, item, usedFieldNames,
-                    fieldSeq);
             return;
         }
 
@@ -184,9 +186,10 @@ public class PdfComposerService {
         }
     }
 
-    private void renderTableBlock(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas, PdfFont font,
+    private void renderTableBlock(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas, ComposerFonts fonts,
             float x, float pdfY, float width, float height, ControlItem item, Set<String> usedFieldNames,
             int[] fieldSeq) {
+        Face font = fonts.face(item.fontFamily());
         float borderW = clamp(finiteOr(item.borderWidth(), 0.75f), 0f, 4f);
         if (borderW > 0f) {
             canvas.saveState()
@@ -235,8 +238,9 @@ public class PdfComposerService {
                 float tPdfY = pdfY + height - ty - th;
                 float fSize = clamp(bt.fontSize(), 6f, 48f);
                 TextAlign tAlign = bt.align() == null ? TextAlign.LEFT : bt.align();
-                drawAlignedText(canvas, font, fSize, bt.bold(), INK_PRIMARY, x + tx, tPdfY, tw, th, bt.text(),
-                        tAlign);
+                Face textFont = bt.fontFamily() == null ? font : fonts.face(bt.fontFamily());
+                drawAlignedText(canvas, textFont, fSize, bt.bold(), INK_PRIMARY, x + tx, tPdfY, tw, th,
+                        bt.text(), tAlign);
             }
         }
 
@@ -279,7 +283,8 @@ public class PdfComposerService {
                         null,
                         null,
                         null,
-                        null);
+                        null,
+                        item.fontFamily());
                 switch (bf.kind()) {
                     case TEXT, TEXTAREA, DATE -> createTextField(document, form, page, font, subItem, fieldName, rect,
                             fSize, TextAlign.LEFT, true);
@@ -296,7 +301,7 @@ public class PdfComposerService {
         }
     }
 
-    private Rectangle applyLabelLayout(PdfCanvas canvas, PdfFont font, ControlItem item, float x, float pdfY,
+    private Rectangle applyLabelLayout(PdfCanvas canvas, Face font, ControlItem item, float x, float pdfY,
             float width, float height, float pageHeight) {
         LabelPosition pos = item.labelPosition() == null ? LabelPosition.NONE : item.labelPosition();
         String labelText = item.label() == null ? "" : item.label().trim();
@@ -327,8 +332,10 @@ public class PdfComposerService {
         return new Rectangle(x + width - controlW, pdfY, controlW, height);
     }
 
-    private void createTextField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfFont font, ControlItem item,
+    private void createTextField(PdfDocument document, PdfAcroForm form, PdfPage page, Face face, ControlItem item,
             String fieldName, Rectangle rect, float fontSize, TextAlign align, boolean transparentStyle) {
+        String value = stringValue(item.defaultValue());
+        PdfFont font = face.fieldFont(value);
         TextFormFieldBuilder builder = new TextFormFieldBuilder(document, fieldName)
                 .setWidgetRectangle(rect)
                 .setPage(page)
@@ -350,15 +357,14 @@ public class PdfComposerService {
         }
 
         form.addField(field, page);
-        String value = stringValue(item.defaultValue());
-        if (!value.isEmpty() && canEncodeAllGlyphs(font, value)) {
+        if (!value.isEmpty()) {
             field.setValue(value, font, fontSize);
             field.setDefaultValue(new PdfString(value, PdfEncodings.UNICODE_BIG));
         }
     }
 
     private void createCheckboxField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas,
-            PdfFont font, ControlItem item, String fieldName, Rectangle rect, float fontSize, boolean tableBlockStyle) {
+            Face font, ControlItem item, String fieldName, Rectangle rect, float fontSize, boolean tableBlockStyle) {
         float boxSize = tableBlockStyle
                 ? clamp(Math.min(fontSize * 0.9f, Math.min(rect.getWidth(), rect.getHeight())), 8.5f, 12f)
                 : clamp(Math.min(14f, Math.min(rect.getWidth(), rect.getHeight())), 10f, 18f);
@@ -404,7 +410,7 @@ public class PdfComposerService {
     }
 
     private void createRadioField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas,
-            PdfFont font, ControlItem item, String fieldName, Rectangle rect, float fontSize) {
+            Face font, ControlItem item, String fieldName, Rectangle rect, float fontSize) {
         List<Option> options = normalizeOptions(item.options());
         RadioFormFieldBuilder builder = new RadioFormFieldBuilder(document, fieldName).setPage(page);
         PdfButtonFormField group = builder.createRadioGroup();
@@ -452,10 +458,11 @@ public class PdfComposerService {
         form.addField(group, page);
     }
 
-    private void createSelectField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfFont font, ControlItem item,
+    private void createSelectField(PdfDocument document, PdfAcroForm form, PdfPage page, Face face, ControlItem item,
             String fieldName, Rectangle rect, float fontSize) {
         List<Option> options = normalizeOptions(item.options());
         String[][] matrix = new String[options.size()][2];
+        StringBuilder labels = new StringBuilder();
         String defaultVal = stringValue(item.defaultValue());
         int matchedIndex = -1;
 
@@ -465,11 +472,13 @@ public class PdfComposerService {
             String label = firstNonBlank(opt.label(), opt.value(), val);
             matrix[i][0] = val;
             matrix[i][1] = label;
+            labels.append(label);
             if (!defaultVal.isEmpty() && (defaultVal.equals(val) || defaultVal.equals(label))) {
                 matchedIndex = i;
             }
         }
 
+        PdfFont font = face.fieldFont(labels.toString());
         PdfChoiceFormField choice = new ChoiceFormFieldBuilder(document, fieldName)
                 .setWidgetRectangle(rect)
                 .setPage(page)
@@ -488,7 +497,7 @@ public class PdfComposerService {
     }
 
     private void createSignatureField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas,
-            PdfFont font, ControlItem item, String fieldName, Rectangle rect, float fontSize) {
+            Face font, ControlItem item, String fieldName, Rectangle rect, float fontSize) {
         canvas.saveState()
                 .setFillColor(SIGN_BG)
                 .setStrokeColor(SIGN_BORDER)
@@ -521,29 +530,30 @@ public class PdfComposerService {
         annot.setBorderWidth(0.75f);
     }
 
-    private static void drawAlignedText(PdfCanvas canvas, PdfFont font, float fontSize, boolean bold, Color color,
+    private static void drawAlignedText(PdfCanvas canvas, Face font, float fontSize, boolean bold, Color color,
             float x, float pdfY, float width, float height, String text, TextAlign align) {
-        if (text.isEmpty() || !canEncodeAllGlyphs(font, text)) {
-            return;
-        }
-        float textWidth = font.getWidth(text, fontSize);
+        List<Run> runs = font.runs(text);
+        float textWidth = 0;
+        for (Run run : runs) textWidth += run.font().getWidth(run.text(), fontSize);
         float drawX = switch (align) {
             case CENTER -> x + Math.max(0f, (width - textWidth) / 2f);
             case RIGHT -> x + Math.max(0f, width - textWidth - 2f);
             case LEFT -> x + 1f;
         };
         float drawY = pdfY + Math.max(2f, (height - fontSize) / 2f + fontSize * 0.15f);
-        drawTextLine(canvas, font, fontSize, bold, color, drawX, drawY, text);
+        drawRuns(canvas, runs, fontSize, bold, color, drawX, drawY);
     }
 
-    private static void drawTextLine(PdfCanvas canvas, PdfFont font, float fontSize, boolean bold, Color color,
+    private static void drawTextLine(PdfCanvas canvas, Face font, float fontSize, boolean bold, Color color,
             float x, float baselineY, String text) {
-        if (text.isEmpty() || !canEncodeAllGlyphs(font, text)) {
-            return;
-        }
+        drawRuns(canvas, font.runs(text), fontSize, bold, color, x, baselineY);
+    }
+
+    private static void drawRuns(PdfCanvas canvas, List<Run> runs, float fontSize, boolean bold, Color color,
+            float x, float baselineY) {
+        if (runs.isEmpty()) return;
         canvas.saveState();
         canvas.beginText();
-        canvas.setFontAndSize(font, fontSize);
         canvas.setFillColor(color);
         if (bold) {
             canvas.setStrokeColor(color);
@@ -551,36 +561,11 @@ public class PdfComposerService {
             canvas.setTextRenderingMode(PdfCanvasConstants.TextRenderingMode.FILL_STROKE);
         }
         canvas.moveText(x, baselineY);
-        canvas.showText(text);
+        for (Run run : runs) {
+            canvas.setFontAndSize(run.font(), fontSize).showText(run.text());
+        }
         canvas.endText();
         canvas.restoreState();
-    }
-
-    private PdfFont resolveFont() {
-        if (fontPath != null && !fontPath.isBlank()) {
-            try {
-                return PdfFontFactory.createFont(fontPath, PdfEncodings.IDENTITY_H,
-                        PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED);
-            } catch (IOException | RuntimeException e) {
-                log.warn("composer_font custom_font_unavailable fallback=STSong-Light type={}",
-                        e.getClass().getSimpleName());
-            }
-        }
-        try {
-            return PdfFontFactory.createFont("STSong-Light", "UniGB-UCS2-H");
-        } catch (IOException | RuntimeException e) {
-            log.warn("composer_font asian_font_unavailable fallback=HELVETICA type={}",
-                    e.getClass().getSimpleName());
-            try {
-                return PdfFontFactory.createFont(StandardFonts.HELVETICA);
-            } catch (IOException ex) {
-                throw new IllegalStateException("Unable to load fallback Helvetica font", ex);
-            }
-        }
-    }
-
-    private static boolean canEncodeAllGlyphs(PdfFont font, String text) {
-        return text.codePoints().allMatch(cp -> cp == '\n' || cp == '\r' || cp == ' ' || font.containsGlyph(cp));
     }
 
     private static void validate(ComposeRequest request) {

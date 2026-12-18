@@ -1,3 +1,5 @@
+import type { FontFamily } from "./composerFonts";
+
 export type ControlKind =
   | "TEXT"
   | "TEXTAREA"
@@ -29,6 +31,7 @@ export interface BlockText {
   y: number;
   width: number;
   height: number;
+  fontFamily?: FontFamily;
   fontSize: number;
   bold: boolean;
   align?: TextAlign;
@@ -86,6 +89,7 @@ export interface SavedControl {
   required: boolean;
   readOnly: boolean;
   maxLength?: number;
+  fontFamily?: FontFamily;
   fontSize?: number;
   bold?: boolean;
   align?: TextAlign;
@@ -120,6 +124,7 @@ export interface CanvasControl {
   required: boolean;
   readOnly: boolean;
   maxLength?: number;
+  fontFamily?: FontFamily;
   fontSize?: number;
   bold?: boolean;
   align?: TextAlign;

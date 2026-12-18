@@ -14,6 +14,7 @@ import {
   FIELD_MONO_CLASS,
   SECTION_TITLE_CLASS,
 } from "./composerUi";
+import { FONT_OPTIONS, type FontFamily } from "./composerFonts";
 import { clampControlNumericPatch, labelText } from "./controlFactory";
 import type { CanvasControl, LabelPosition, TextAlign } from "./types";
 
@@ -124,6 +125,22 @@ function updateNumber(
                 emit('update', item.instanceId, { name: ($event.target as HTMLInputElement).value })
               "
             />
+          </div>
+
+          <div v-if="item.kind !== 'DIVIDER'" class="space-y-1.5">
+            <label for="insp-font-family" :class="FIELD_LABEL_CLASS">字体</label>
+            <ComposerSelect
+              id="insp-font-family"
+              :model-value="item.fontFamily ?? 'DEFAULT'"
+              :options="FONT_OPTIONS"
+              aria-label="字体"
+              @update:model-value="
+                emit('update', item.instanceId, { fontFamily: $event as FontFamily })
+              "
+            />
+            <p class="text-[12px] text-muted-foreground">
+              画布使用本机字体预览，导出时缺字会尝试使用备用字体。
+            </p>
           </div>
 
           <div v-if="supportsLabelLayout" class="grid grid-cols-2 gap-2.5">

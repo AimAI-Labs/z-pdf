@@ -656,7 +656,8 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
         float relY = clamp(absY - cellBox.y(), 0f, Math.max(0f, cellBox.height() - 4f));
         float relW = clamp(width, 4f, Math.max(4f, cellBox.width() - relX));
         float relH = clamp(height, 6f, Math.max(6f, cellBox.height() - relY));
-        out.add(new BlockText(text, round1(relX), round1(relY), round1(relW), round1(relH), fontSize, bold, align));
+        out.add(new BlockText(text, round1(relX), round1(relY), round1(relW), round1(relH), fontSize, bold,
+                align, null));
     }
 
     private static void addBlockField(List<BlockField> out, Box cellBox, String name, String label, ControlKind kind,

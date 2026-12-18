@@ -2,6 +2,8 @@
 import { Trash2 } from "@lucide/vue";
 import { cn } from "@/lib/utils";
 import { FIELD_CLASS, FIELD_LABEL_CLASS, SECTION_TITLE_CLASS } from "../composerUi";
+import { FONT_OPTIONS, type FontFamily } from "../composerFonts";
+import ComposerSelect from "./ComposerSelect.vue";
 import { patchRow, rowKey } from "../inspectorRows";
 import type { BlockField, BlockText, CanvasControl } from "../types";
 import ControlKindBadge from "./ControlKindBadge.vue";
@@ -13,6 +15,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [instanceId: string, patch: Partial<CanvasControl>];
 }>();
+
+const textFonts = [{ value: "INHERIT", label: "跟随表格" }, ...FONT_OPTIONS];
 
 function updateBorderWidth(raw: string) {
   const num = Number.parseFloat(raw);
@@ -76,6 +80,18 @@ function removeBlockField(index: number) {
             aria-label="格内文字内容"
             :class="cn(FIELD_CLASS, 'h-8 flex-1 min-w-0 px-2.5 text-[12px]')"
             @input="updateBlockText(idx, { text: ($event.target as HTMLInputElement).value })"
+          />
+          <ComposerSelect
+            :model-value="bt.fontFamily ?? 'INHERIT'"
+            :options="textFonts"
+            aria-label="格内文字字体"
+            variant="capsule"
+            class="max-w-24 shrink-0"
+            @update:model-value="
+              updateBlockText(idx, {
+                fontFamily: $event === 'INHERIT' ? undefined : ($event as FontFamily),
+              })
+            "
           />
           <button
             type="button"

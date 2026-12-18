@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CanvasStaticText from "./CanvasStaticText.vue";
+import { fontStack } from "../composerFonts";
 import { patchRow, rowKey } from "../inspectorRows";
 import { labelText, normalizeControlFontSize } from "../controlFactory";
 import type { BlockField, BlockText, CanvasControl } from "../types";
@@ -27,6 +28,7 @@ function blockTextStyle(bt: BlockText) {
     width: `${bt.width * props.zoom}px`,
     height: `${bt.height * props.zoom}px`,
     fontSize: `${fontSize * props.zoom}px`,
+    fontFamily: fontStack(bt.fontFamily ?? props.item.fontFamily),
     fontWeight: bt.bold ? 600 : 400,
   };
 }
@@ -77,6 +79,7 @@ function textFieldPreviewText(): string {
     :text="labelText(item)"
     :align="item.align"
     :style="{
+      fontFamily: fontStack(item.fontFamily),
       fontSize: `${displayFontSize(12) * zoom}px`,
       fontWeight: item.bold ? 600 : 400,
     }"
@@ -92,6 +95,7 @@ function textFieldPreviewText(): string {
     v-else-if="item.kind === 'TABLE_BLOCK'"
     class="relative h-full w-full overflow-hidden bg-white/95 box-border"
     :style="{
+      fontFamily: fontStack(item.fontFamily),
       border:
         (item.borderWidth ?? 0.75) > 0
           ? `${Math.max(0.75, (item.borderWidth ?? 0.75) * zoom)}px solid #333333`
@@ -177,6 +181,7 @@ function textFieldPreviewText(): string {
 
   <div
     v-else
+    :style="{ fontFamily: fontStack(item.fontFamily) }"
     :class="[
       'flex h-full w-full overflow-hidden',
       item.labelPosition === 'TOP'
