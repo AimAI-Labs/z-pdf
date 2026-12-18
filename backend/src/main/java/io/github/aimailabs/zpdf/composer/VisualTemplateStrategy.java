@@ -63,7 +63,7 @@ final class VisualTemplateStrategy implements TemplateParsingStrategy {
                         "vis-" + pageNumber + "-" + (++seq[0]), field.prefix() + "_" + seq[0], label, field.kind(),
                         pageNumber, round1(box.x()), round1(box.y()), round1(box.width()), round1(box.height()),
                         null, false, false, null, 10.5f, false, TextAlign.LEFT, LabelPosition.NONE, null, null, null,
-                        field.kind() == ControlKind.SIGNATURE ? "签章处" : null, null, null, null, null));
+                        null, null, null, null, null));
             }
             collectLabels(pageNumber, bounds, spans, cells, consumed, occupied, labels);
 

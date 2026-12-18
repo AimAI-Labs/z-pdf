@@ -71,7 +71,6 @@ public class PdfComposerService {
     private static final float MAX_PAGE_DIMENSION = 2000f;
 
     private static final Color INK_PRIMARY = new DeviceRgb(29, 29, 31);
-    private static final Color INK_MUTED = new DeviceRgb(110, 110, 115);
     private static final Color BORDER_GRAY = new DeviceRgb(210, 210, 215);
     private static final Color FIELD_BG = new DeviceRgb(250, 250, 252);
     private static final Color SIGN_BORDER = new DeviceRgb(0, 102, 204);
@@ -182,8 +181,7 @@ public class PdfComposerService {
                     fontSize, false);
             case RADIO -> createRadioField(document, form, page, canvas, font, item, fieldName, controlRect, fontSize);
             case SELECT -> createSelectField(document, form, page, font, item, fieldName, controlRect, fontSize);
-            case SIGNATURE -> createSignatureField(document, form, page, canvas, font, item, fieldName, controlRect,
-                    fontSize);
+            case SIGNATURE -> createSignatureField(document, form, page, canvas, item, fieldName, controlRect);
             default -> {
             }
         }
@@ -295,8 +293,7 @@ public class PdfComposerService {
                             fSize, true);
                     case RADIO -> createRadioField(document, form, page, canvas, font, subItem, fieldName, rect, fSize);
                     case SELECT -> createSelectField(document, form, page, font, subItem, fieldName, rect, fSize);
-                    case SIGNATURE -> createSignatureField(document, form, page, canvas, font, subItem, fieldName, rect,
-                            fSize);
+                    case SIGNATURE -> createSignatureField(document, form, page, canvas, subItem, fieldName, rect);
                     default -> {
                     }
                 }
@@ -500,7 +497,7 @@ public class PdfComposerService {
     }
 
     private void createSignatureField(PdfDocument document, PdfAcroForm form, PdfPage page, PdfCanvas canvas,
-            Face font, ControlItem item, String fieldName, Rectangle rect, float fontSize) {
+            ControlItem item, String fieldName, Rectangle rect) {
         canvas.saveState()
                 .setFillColor(SIGN_BG)
                 .setStrokeColor(SIGN_BORDER)
@@ -509,11 +506,6 @@ public class PdfComposerService {
                 .rectangle(rect)
                 .fillStroke()
                 .restoreState();
-
-        String hint = firstNonBlank(item.placeholder(), item.label(), "签章域");
-        float hintSize = Math.min(fontSize, 10.5f);
-        drawAlignedText(canvas, font, hintSize, false, INK_MUTED, rect.getX(), rect.getY(), rect.getWidth(),
-                rect.getHeight(), hint, TextAlign.CENTER);
 
         PdfSignatureFormField sig = new SignatureFormFieldBuilder(document, fieldName)
                 .setWidgetRectangle(rect)

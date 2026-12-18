@@ -181,7 +181,7 @@ final class XfaTemplateLayout {
                 labelPos == LabelPosition.LEFT ? Math.min(80f, round1(w * 0.35f)) : null,
                 options,
                 null,
-                kind == ControlKind.SIGNATURE ? "签章处" : null,
+                null,
                 null,
                 null,
                 null,

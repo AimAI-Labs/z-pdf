@@ -318,7 +318,7 @@ function updateNumber(
             class="space-y-1"
           >
             <label for="insp-hint" :class="FIELD_LABEL_CLASS">
-              {{ item.kind === "SIGNATURE" ? "签章框提示文字" : "画布占位提示（不写入PDF值）" }}
+              {{ item.kind === "SIGNATURE" ? "画布提示（不导出）" : "画布占位提示（不写入PDF值）" }}
             </label>
             <input
               id="insp-hint"

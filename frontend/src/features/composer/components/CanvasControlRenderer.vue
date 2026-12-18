@@ -156,7 +156,7 @@ function textFieldPreviewText(): string {
         v-else-if="bf.kind === 'SIGNATURE'"
         class="flex h-full w-full items-center justify-center rounded-[2px] border border-dashed border-[#0066cc] bg-[#f5f9ff]/85 px-1 text-[#6e6e73]"
       >
-        <span class="truncate">{{ bf.placeholder || bf.label || "签章处" }}</span>
+        <span class="truncate">{{ bf.placeholder }}</span>
       </div>
 
       <div
@@ -269,7 +269,7 @@ function textFieldPreviewText(): string {
       class="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-[2px] border border-dashed border-[#0066cc] bg-[#f5f9ff]/85 px-2 text-center text-[#6e6e73]"
       :style="{ fontSize: `${Math.min(displayFontSize(10.5), 11) * zoom}px` }"
     >
-      <span class="truncate">{{ item.placeholder || item.label || "签章域" }}</span>
+      <span class="truncate">{{ item.placeholder }}</span>
     </div>
 
     <div

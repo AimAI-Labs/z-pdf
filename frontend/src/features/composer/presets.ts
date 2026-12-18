@@ -263,6 +263,5 @@ export const PRESET_CONTROLS: PresetControlDefinition[] = [
     readOnly: false,
     fontSize: 10,
     labelPosition: "TOP",
-    placeholder: "申请人签字 / 盖章处",
   },
 ];

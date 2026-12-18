@@ -205,6 +205,14 @@ export function canvasControlToSavedPayload(
   };
 }
 
+// 旧模板和收藏可能带有自动生成的签章提示，保留其他自定义画布提示。
+function savedPlaceholder({ kind, placeholder }: Pick<CanvasControl, "kind" | "placeholder">) {
+  if (kind === "SIGNATURE" && (placeholder === "签章处" || placeholder === "申请人签字 / 盖章处")) {
+    return undefined;
+  }
+  return placeholder;
+}
+
 export function createCanvasInstanceFromSaved(
   ctrl: SavedControl,
   page: CanvasPage,
@@ -253,10 +261,10 @@ export function createCanvasInstanceFromSaved(
     labelWidth: ctrl.labelWidth,
     options: ctrl.options ? ctrl.options.map((o) => ({ ...o })) : undefined,
     radioDirection: ctrl.radioDirection,
-    placeholder: ctrl.placeholder,
+    placeholder: savedPlaceholder(ctrl),
     borderWidth: ctrl.borderWidth,
     blockTexts: ctrl.blockTexts ? ctrl.blockTexts.map((t) => ({ ...t })) : undefined,
-    blockFields: ctrl.blockFields ? ctrl.blockFields.map((f) => ({ ...f })) : undefined,
+    blockFields: ctrl.blockFields?.map((f) => ({ ...f, placeholder: savedPlaceholder(f) })),
     blockLines: ctrl.blockLines ? ctrl.blockLines.map((l) => ({ ...l })) : undefined,
   };
 }

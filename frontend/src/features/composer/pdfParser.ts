@@ -260,7 +260,7 @@ function extractFallbackTextControls(
       readOnly: false,
       fontSize: 10.5,
       labelPosition: "NONE",
-      placeholder: check ? label : kind === "SIGNATURE" ? "签章处" : undefined,
+      placeholder: check ? label : undefined,
     });
   }
   // 离线解析无法取得表格框线，仅保留已有表单区域内的文字。优先为可填写控件留出名额。
@@ -439,7 +439,6 @@ export async function parsePdfTemplate(
           fontSize,
           labelPosition: "NONE",
           options,
-          placeholder: kind === "SIGNATURE" ? "签章处" : undefined,
         });
       }
 

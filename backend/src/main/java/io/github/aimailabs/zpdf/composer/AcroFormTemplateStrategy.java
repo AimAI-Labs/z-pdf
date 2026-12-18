@@ -87,7 +87,6 @@ final class AcroFormTemplateStrategy implements TemplateParsingStrategy {
             Integer maxLength = null;
             Object defaultValue = null;
             List<Option> options = null;
-            String placeholder = null;
 
             if (field instanceof PdfTextFormField text && !text.isPassword() && !text.isFileSelect()) {
                 multiline = text.isMultiline();
@@ -103,7 +102,6 @@ final class AcroFormTemplateStrategy implements TemplateParsingStrategy {
                 }
             } else if (PdfName.Sig.equals(field.getFormType())) {
                 kind = ControlKind.SIGNATURE;
-                placeholder = "签章处";
             } else if (field instanceof PdfChoiceFormField choice) {
                 kind = ControlKind.SELECT;
                 options = extractChoiceOptions(field.getPdfObject().getAsArray(PdfName.Opt));
@@ -145,7 +143,7 @@ final class AcroFormTemplateStrategy implements TemplateParsingStrategy {
                     null,
                     options,
                     null,
-                    placeholder,
+                    null,
                     null,
                     null,
                     null,

@@ -316,15 +316,14 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
             innerOccupied.add(box);
             String label = firstNonBlank(check.caption(), "复选框 " + (fieldSeq[0] + 1));
             addBlockField(blockFields, cellBox, "checkbox_" + (++fieldSeq[0]), label, ControlKind.CHECKBOX,
-                    box.x(), box.y(), box.width(), box.height(), check.checked(), 10.5f, null);
+                    box.x(), box.y(), box.width(), box.height(), check.checked(), 10.5f);
         }
         for (var field : VisualFieldDetector.fields(cellBox, List.of(), cellSpans, innerHLines, innerOccupied,
                 consumedSpans, true)) {
             Box box = field.box();
             String label = firstNonBlank(field.label(), "填空项 " + (fieldSeq[0] + 1));
             addBlockField(blockFields, cellBox, field.prefix() + "_" + (++fieldSeq[0]), label, field.kind(),
-                    box.x(), box.y(), box.width(), box.height(), null, 10.5f,
-                    field.kind() == ControlKind.SIGNATURE ? "签章处" : null);
+                    box.x(), box.y(), box.width(), box.height(), null, 10.5f);
             if ("line".equals(field.prefix())) {
                 addBlockLine(blockLines, cellBox, box.x(), box.bottom(), box.right(), box.bottom(), 0.75f);
             }
@@ -349,8 +348,7 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
             float fw = Math.max(16f, cellBox.width() - padX * 2f);
             float fh = Math.max(14f, cellBox.height() - padY * 2f);
             addBlockField(blockFields, cellBox, "cell_" + (++fieldSeq[0]), finalLabel, kind,
-                    cellBox.x() + padX, cellBox.y() + padY, fw, fh, null, 10.5f,
-                    kind == ControlKind.SIGNATURE ? "签章处" : null);
+                    cellBox.x() + padX, cellBox.y() + padY, fw, fh, null, 10.5f);
         }
 
         String blockLabel = resolveBlockLabel(cell, allCells, allSpans, cellSpans, blockSeq[0] + 1);
@@ -443,7 +441,7 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
     }
 
     private static void addBlockField(List<BlockField> out, Box cellBox, String name, String label, ControlKind kind,
-            float absX, float absY, float width, float height, Object defaultValue, Float fontSize, String placeholder) {
+            float absX, float absY, float width, float height, Object defaultValue, Float fontSize) {
         if (out.size() >= MAX_BLOCK_FIELDS) {
             return;
         }
@@ -452,7 +450,7 @@ final class TableBlockTemplateStrategy implements TemplateParsingStrategy {
         float relW = clamp(width, 8f, Math.max(8f, cellBox.width() - relX));
         float relH = clamp(height, 8f, Math.max(8f, cellBox.height() - relY));
         out.add(new BlockField(name, label, kind, round1(relX), round1(relY), round1(relW), round1(relH),
-                defaultValue, fontSize, placeholder));
+                defaultValue, fontSize, null));
     }
 
     private static void addBlockLine(List<BlockLine> out, Box cellBox, float absX1, float absY1, float absX2,
