@@ -81,9 +81,9 @@ function updateNumber(
   <aside
     class="flex h-full min-h-0 w-full flex-col border-l border-border bg-card max-[1100px]:border-l-0 max-[1100px]:overflow-y-auto max-[1100px]:[&_:is(input:not([type=checkbox]),select,[role=combobox])]:min-h-11 max-[1100px]:[&_:is(input:not([type=checkbox]),select,[role=combobox])]:text-base"
   >
-    <div class="shrink-0 border-b border-foreground/[0.06] px-5 py-4">
+    <div class="shrink-0 border-b border-foreground/[0.06] px-3.5 py-2.5">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="font-display text-[19px] font-semibold tracking-[-0.025em] text-foreground">
+        <h2 class="font-display text-[16px] font-semibold tracking-[-0.025em] text-foreground">
           {{ item ? "控件属性" : "当前页图层" }}
         </h2>
         <ControlKindBadge v-if="item" :kind="item.kind" full size="sm" />
@@ -91,60 +91,75 @@ function updateNumber(
     </div>
 
     <template v-if="item">
-      <div class="min-h-0 flex-1 space-y-6 overflow-y-auto p-5 text-[13px] max-[1100px]:min-h-44">
-        <section class="space-y-3.5">
-          <h3 :class="SECTION_TITLE_CLASS">基础标识</h3>
-          <div class="space-y-1.5">
-            <label for="insp-label" :class="FIELD_LABEL_CLASS">
-              {{ item.kind === "LABEL" ? "控件名称（不显示在 PDF 中）" : "显示标签 / 名称" }}
-            </label>
-            <input
-              id="insp-label"
-              :value="item.label"
-              type="text"
-              :class="FIELD_CLASS"
-              @input="
-                emit('update', item.instanceId, {
-                  label: ($event.target as HTMLInputElement).value,
-                })
-              "
-            />
-          </div>
+      <div
+        class="@container min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5 text-[13px] min-[1100px]:[&_:is(input:not([type=checkbox]),[role=combobox])]:h-8 min-[1100px]:[&_:is(input:not([type=checkbox]),[role=combobox])]:min-h-8 min-[1100px]:[&_:is(input:not([type=checkbox]),[role=combobox])]:px-2 max-[1100px]:min-h-44"
+      >
+        <section class="space-y-2">
+          <div class="grid gap-2 @min-[24rem]:grid-cols-2">
+            <div class="space-y-1">
+              <label for="insp-label" :class="FIELD_LABEL_CLASS">
+                {{ item.kind === "LABEL" ? "控件名称（不显示在 PDF 中）" : "显示标签 / 名称" }}
+              </label>
+              <input
+                id="insp-label"
+                :value="item.label"
+                type="text"
+                :class="FIELD_CLASS"
+                @input="
+                  emit('update', item.instanceId, {
+                    label: ($event.target as HTMLInputElement).value,
+                  })
+                "
+              />
+            </div>
 
-          <div
-            v-if="item.kind !== 'LABEL' && item.kind !== 'DIVIDER' && item.kind !== 'TABLE_BLOCK'"
-            class="space-y-1.5"
-          >
-            <label for="insp-name" :class="FIELD_LABEL_CLASS">AcroForm 字段名</label>
-            <input
-              id="insp-name"
-              :value="item.name"
-              type="text"
-              :class="FIELD_MONO_CLASS"
-              @input="
-                emit('update', item.instanceId, { name: ($event.target as HTMLInputElement).value })
-              "
-            />
+            <div
+              v-if="item.kind !== 'LABEL' && item.kind !== 'DIVIDER' && item.kind !== 'TABLE_BLOCK'"
+              class="space-y-1"
+            >
+              <label for="insp-name" :class="FIELD_LABEL_CLASS">AcroForm 字段名</label>
+              <input
+                id="insp-name"
+                :value="item.name"
+                type="text"
+                :class="FIELD_MONO_CLASS"
+                @input="
+                  emit('update', item.instanceId, {
+                    name: ($event.target as HTMLInputElement).value,
+                  })
+                "
+              />
+            </div>
           </div>
-
-          <div v-if="item.kind !== 'DIVIDER'" class="space-y-1.5">
-            <label for="insp-font-family" :class="FIELD_LABEL_CLASS">字体</label>
-            <ComposerSelect
-              id="insp-font-family"
-              :model-value="item.fontFamily ?? 'DEFAULT'"
-              :options="FONT_OPTIONS"
-              aria-label="字体"
-              @update:model-value="
-                emit('update', item.instanceId, { fontFamily: $event as FontFamily })
-              "
-            />
-            <p class="text-[12px] text-muted-foreground">
-              画布使用本机字体预览，导出时缺字会尝试使用备用字体。
-            </p>
+          <div v-if="item.kind !== 'DIVIDER'" class="grid grid-cols-[minmax(0,1fr)_5rem] gap-2">
+            <div class="min-w-0 space-y-1" :class="{ 'col-span-2': item.kind === 'TABLE_BLOCK' }">
+              <label for="insp-font-family" :class="FIELD_LABEL_CLASS">字体</label>
+              <ComposerSelect
+                id="insp-font-family"
+                :model-value="item.fontFamily ?? 'DEFAULT'"
+                :options="FONT_OPTIONS"
+                aria-label="字体"
+                @update:model-value="
+                  emit('update', item.instanceId, { fontFamily: $event as FontFamily })
+                "
+              />
+            </div>
+            <div v-if="item.kind !== 'TABLE_BLOCK'" class="space-y-1">
+              <label for="insp-font-size" :class="FIELD_HINT_LABEL_CLASS"> 字号 (pt) </label>
+              <input
+                id="insp-font-size"
+                :value="item.fontSize ?? 10.5"
+                type="number"
+                min="6"
+                max="48"
+                step="0.5"
+                :class="FIELD_CLASS"
+                @change="updateNumber('fontSize', ($event.target as HTMLInputElement).value)"
+              />
+            </div>
           </div>
-
-          <div v-if="supportsLabelLayout" class="grid grid-cols-2 gap-2.5">
-            <div class="space-y-1.5">
+          <div v-if="supportsLabelLayout" class="grid grid-cols-2 gap-2">
+            <div class="space-y-1">
               <label for="insp-label-pos" :class="FIELD_LABEL_CLASS">标签布局</label>
               <ComposerSelect
                 id="insp-label-pos"
@@ -158,7 +173,7 @@ function updateNumber(
                 "
               />
             </div>
-            <div v-if="item.labelPosition === 'LEFT'" class="space-y-1.5">
+            <div v-if="item.labelPosition === 'LEFT'" class="space-y-1">
               <label for="insp-label-width" :class="FIELD_LABEL_CLASS">标签宽 (pt)</label>
               <input
                 id="insp-label-width"
@@ -174,10 +189,10 @@ function updateNumber(
           </div>
         </section>
 
-        <section class="space-y-3.5 border-t border-foreground/[0.06] pt-5">
-          <h3 :class="SECTION_TITLE_CLASS">位置与尺寸 (PDF pt)</h3>
-          <div class="grid grid-cols-2 gap-2.5">
-            <div class="space-y-1.5">
+        <section class="space-y-2 border-t border-foreground/[0.06] pt-3">
+          <h3 :class="SECTION_TITLE_CLASS">位置与尺寸 (pt)</h3>
+          <div class="grid grid-cols-2 gap-2 @min-[18rem]:grid-cols-4">
+            <div class="space-y-1">
               <label for="insp-x" :class="FIELD_HINT_LABEL_CLASS">X 坐标</label>
               <input
                 id="insp-x"
@@ -188,7 +203,7 @@ function updateNumber(
                 @change="updateNumber('x', ($event.target as HTMLInputElement).value)"
               />
             </div>
-            <div class="space-y-1.5">
+            <div class="space-y-1">
               <label for="insp-y" :class="FIELD_HINT_LABEL_CLASS">Y 坐标</label>
               <input
                 id="insp-y"
@@ -199,7 +214,7 @@ function updateNumber(
                 @change="updateNumber('y', ($event.target as HTMLInputElement).value)"
               />
             </div>
-            <div class="space-y-1.5">
+            <div class="space-y-1">
               <label for="insp-w" :class="FIELD_HINT_LABEL_CLASS">宽度</label>
               <input
                 id="insp-w"
@@ -211,7 +226,7 @@ function updateNumber(
                 @change="updateNumber('width', ($event.target as HTMLInputElement).value)"
               />
             </div>
-            <div class="space-y-1.5">
+            <div class="space-y-1">
               <label for="insp-h" :class="FIELD_HINT_LABEL_CLASS">高度</label>
               <input
                 id="insp-h"
@@ -234,12 +249,12 @@ function updateNumber(
 
         <section
           v-else-if="item.kind !== 'DIVIDER'"
-          class="space-y-3.5 border-t border-foreground/[0.06] pt-5"
+          class="space-y-2 border-t border-foreground/[0.06] pt-3"
         >
           <h3 :class="SECTION_TITLE_CLASS">内容与属性</h3>
 
           <div v-if="item.kind === 'CHECKBOX'" class="space-y-2.5">
-            <div class="space-y-1.5">
+            <div class="space-y-1">
               <label for="insp-placeholder" :class="FIELD_LABEL_CLASS"> 右侧勾选说明文字 </label>
               <input
                 id="insp-placeholder"
@@ -268,7 +283,7 @@ function updateNumber(
             </label>
           </div>
 
-          <div v-else-if="item.kind !== 'SIGNATURE'" class="space-y-1.5">
+          <div v-else-if="item.kind !== 'SIGNATURE'" class="space-y-1">
             <label for="insp-default" :class="FIELD_LABEL_CLASS">
               {{ item.kind === "LABEL" ? "显示文本内容" : "默认值" }}
             </label>
@@ -298,7 +313,7 @@ function updateNumber(
               item.kind === 'DATE' ||
               item.kind === 'SIGNATURE'
             "
-            class="space-y-1.5"
+            class="space-y-1"
           >
             <label for="insp-hint" :class="FIELD_LABEL_CLASS">
               {{ item.kind === "SIGNATURE" ? "签章框提示文字" : "画布占位提示（不写入PDF值）" }}
@@ -316,21 +331,10 @@ function updateNumber(
             />
           </div>
 
-          <div class="grid grid-cols-2 gap-2.5">
-            <div class="space-y-1.5">
-              <label for="insp-font-size" :class="FIELD_HINT_LABEL_CLASS"> 字号 (pt) </label>
-              <input
-                id="insp-font-size"
-                :value="item.fontSize ?? 10.5"
-                type="number"
-                min="6"
-                max="48"
-                step="0.5"
-                :class="FIELD_CLASS"
-                @change="updateNumber('fontSize', ($event.target as HTMLInputElement).value)"
-              />
-            </div>
-
+          <div
+            v-if="item.kind !== 'CHECKBOX' && item.kind !== 'SIGNATURE' && item.kind !== 'SELECT'"
+            class="grid grid-cols-2 gap-2"
+          >
             <div
               v-if="
                 item.kind === 'LABEL' ||
@@ -338,7 +342,7 @@ function updateNumber(
                 item.kind === 'TEXTAREA' ||
                 item.kind === 'DATE'
               "
-              class="space-y-1.5"
+              class="space-y-1"
             >
               <label for="insp-align" :class="FIELD_HINT_LABEL_CLASS">文本对齐</label>
               <ComposerSelect
@@ -352,7 +356,7 @@ function updateNumber(
               />
             </div>
 
-            <div v-else-if="item.kind === 'RADIO'" class="space-y-1.5">
+            <div v-else-if="item.kind === 'RADIO'" class="space-y-1">
               <label for="insp-radio-dir" :class="FIELD_HINT_LABEL_CLASS">选项排列</label>
               <ComposerSelect
                 id="insp-radio-dir"
@@ -366,41 +370,39 @@ function updateNumber(
                 "
               />
             </div>
-          </div>
+            <div v-if="item.kind === 'LABEL'" class="flex items-end pb-1.5">
+              <label class="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+                <input
+                  type="checkbox"
+                  :checked="Boolean(item.bold)"
+                  class="size-4 accent-primary"
+                  @change="
+                    emit('update', item.instanceId, {
+                      bold: ($event.target as HTMLInputElement).checked,
+                    })
+                  "
+                />
+                加粗字体
+              </label>
+            </div>
 
-          <div v-if="item.kind === 'LABEL'">
-            <label class="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+            <div
+              v-if="item.kind === 'TEXT' || item.kind === 'TEXTAREA' || item.kind === 'DATE'"
+              class="space-y-1"
+            >
+              <label for="insp-max-len" :class="FIELD_HINT_LABEL_CLASS">最大字符数</label>
               <input
-                type="checkbox"
-                :checked="Boolean(item.bold)"
-                class="size-4 accent-primary"
-                @change="
-                  emit('update', item.instanceId, {
-                    bold: ($event.target as HTMLInputElement).checked,
-                  })
-                "
+                id="insp-max-len"
+                :value="item.maxLength ?? ''"
+                type="number"
+                min="1"
+                max="4096"
+                placeholder="不限"
+                :class="FIELD_CLASS"
+                @change="updateNumber('maxLength', ($event.target as HTMLInputElement).value)"
               />
-              加粗字体
-            </label>
+            </div>
           </div>
-
-          <div
-            v-if="item.kind === 'TEXT' || item.kind === 'TEXTAREA' || item.kind === 'DATE'"
-            class="space-y-1.5"
-          >
-            <label for="insp-max-len" :class="FIELD_HINT_LABEL_CLASS">最大字符数</label>
-            <input
-              id="insp-max-len"
-              :value="item.maxLength ?? ''"
-              type="number"
-              min="1"
-              max="4096"
-              placeholder="不限"
-              :class="FIELD_CLASS"
-              @change="updateNumber('maxLength', ($event.target as HTMLInputElement).value)"
-            />
-          </div>
-
           <div v-if="item.kind !== 'LABEL'" class="flex items-center gap-5 pt-1">
             <label class="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
               <input
@@ -438,38 +440,41 @@ function updateNumber(
         />
       </div>
 
-      <div class="shrink-0 space-y-2.5 border-t border-foreground/[0.06] bg-secondary/50 p-4">
+      <div
+        class="flex shrink-0 items-center gap-1.5 border-t border-border bg-secondary/50 p-2.5 max-[1100px]:[&_button]:min-h-11 max-[1100px]:[&_button]:min-w-11"
+      >
         <Button
           type="button"
           variant="secondary-pill"
           size="sm"
-          class="w-full justify-center whitespace-normal break-all"
+          class="min-w-0 flex-1"
+          :title="`存入「${activeFolderName}」以便复用`"
           @click="emit('saveToFolder', item)"
         >
           <BookmarkPlus class="size-3.5" />
-          存入「{{ activeFolderName }}」以便复用
+          <span class="truncate">存入「{{ activeFolderName }}」</span>
         </Button>
-        <div class="grid grid-cols-2 gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            @click="emit('duplicate', item.instanceId)"
-          >
-            <Copy class="size-3.5" />
-            复制一份
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            class="text-destructive hover:border-destructive/40 hover:bg-destructive/5 hover:text-destructive"
-            @click="emit('remove', item.instanceId)"
-          >
-            <Trash2 class="size-3.5" />
-            删除控件
-          </Button>
-        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          title="复制控件"
+          aria-label="复制控件"
+          @click="emit('duplicate', item.instanceId)"
+        >
+          <Copy class="size-3.5" />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          title="删除控件"
+          aria-label="删除控件"
+          class="text-destructive hover:border-destructive/40 hover:bg-destructive/5 hover:text-destructive"
+          @click="emit('remove', item.instanceId)"
+        >
+          <Trash2 class="size-3.5" />
+        </Button>
       </div>
     </template>
 

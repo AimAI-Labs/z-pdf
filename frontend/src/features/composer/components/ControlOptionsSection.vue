@@ -37,7 +37,7 @@ function removeOption(index: number) {
 </script>
 
 <template>
-  <section class="space-y-3 border-t border-foreground/[0.06] pt-5">
+  <section class="space-y-3 border-t border-foreground/[0.06] pt-3">
     <div class="flex items-center justify-between gap-2">
       <h3 :class="SECTION_TITLE_CLASS">选项配置</h3>
       <Button

@@ -48,8 +48,8 @@ function removeBlockField(index: number) {
 </script>
 
 <template>
-  <section class="space-y-5 border-t border-foreground/[0.06] pt-5">
-    <div class="space-y-1.5">
+  <section class="space-y-3 border-t border-foreground/[0.06] pt-3">
+    <div class="space-y-1">
       <label for="insp-border-w" :class="FIELD_LABEL_CLASS">外边框线宽 (pt)</label>
       <input
         id="insp-border-w"
@@ -63,7 +63,7 @@ function removeBlockField(index: number) {
       />
     </div>
 
-    <div class="space-y-2.5">
+    <div class="space-y-2">
       <h3 :class="SECTION_TITLE_CLASS">格内静态文字 ({{ item.blockTexts?.length ?? 0 }})</h3>
       <p v-if="!item.blockTexts?.length" class="text-[12px] text-muted-foreground">
         当前区块暂无静态文本。
@@ -105,12 +105,12 @@ function removeBlockField(index: number) {
       </div>
     </div>
 
-    <div class="space-y-2.5">
+    <div class="space-y-2">
       <h3 :class="SECTION_TITLE_CLASS">格内填报项 ({{ item.blockFields?.length ?? 0 }})</h3>
       <p v-if="!item.blockFields?.length" class="text-[12px] text-muted-foreground">
         当前区块暂无交互填报项。
       </p>
-      <div v-else class="space-y-2.5">
+      <div v-else class="space-y-2">
         <div
           v-for="(bf, idx) in item.blockFields"
           :key="rowKey(bf)"
