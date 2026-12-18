@@ -7,13 +7,14 @@ import {
   SplitterPanel,
   SplitterResizeHandle,
 } from "reka-ui";
-import { computed, ref, useTemplateRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import ConfirmDialog from "@/components/shared/ConfirmDialog.vue";
 import FileDropOverlay from "@/components/shared/FileDropOverlay.vue";
 import { useConfirmDialog } from "@/components/shared/useConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { useFileDrop } from "@/lib/fileDrop";
 import { useCompactLayout } from "@/lib/useCompactLayout";
+import ExportPreviewDialog from "./ExportPreviewDialog.vue";
 import ComposerCanvas from "./ComposerCanvas.vue";
 import ControlInspector from "./ControlInspector.vue";
 import FolderDialog from "./FolderDialog.vue";
@@ -72,10 +73,31 @@ importRef = templateImport;
 
 const anyDialogOpen = computed(
   () =>
+    doc.previewOpen.value ||
     library.folderDialog.value.open ||
     templateImport.importDialogOpen.value ||
     Boolean(confirmDialog.value),
 );
+
+function handlePreviewShortcut(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.altKey ||
+    event.shiftKey ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.key.toLowerCase() !== "p"
+  )
+    return;
+  event.preventDefault();
+  if (event.repeat || anyDialogOpen.value || templateImport.busyParsing.value) return;
+  // Commit pending inline text and numeric edits before serializing the page.
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+  void doc.handleExportPdf(true);
+}
+
+onMounted(() => window.addEventListener("keydown", handlePreviewShortcut, true));
+onBeforeUnmount(() => window.removeEventListener("keydown", handlePreviewShortcut, true));
 
 function triggerImportPick() {
   if (templateImport.busyParsing.value || doc.busyExporting.value) return;
@@ -154,7 +176,8 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
       @create-folder="library.openCreateFolder"
       @import-template="triggerImportPick"
       @clear-canvas="doc.requestClearCanvas"
-      @export-pdf="doc.handleExportPdf"
+      @preview-pdf="doc.handleExportPdf(true)"
+      @export-pdf="doc.handleExportPdf()"
     />
 
     <RadioGroupRoot
@@ -269,6 +292,12 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
         </SplitterPanel>
       </SplitterGroup>
     </div>
+
+    <ExportPreviewDialog
+      v-if="doc.previewOpen.value"
+      :pdf="doc.preview.value"
+      @close="doc.closePreview"
+    />
 
     <FolderDialog
       :open="library.folderDialog.value.open"

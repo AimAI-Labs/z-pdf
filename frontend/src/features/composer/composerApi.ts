@@ -48,12 +48,17 @@ export async function parsePdfTemplateOnServer(
   }
 }
 
-export async function exportComposedPdf(payload: ComposeExportRequest): Promise<{
+export interface ComposedPdf {
   bytes: Uint8Array;
   filename: string;
   pageCount: number;
   sha256: string;
-}> {
+}
+
+export async function exportComposedPdf(
+  payload: ComposeExportRequest,
+  signal: AbortSignal,
+): Promise<ComposedPdf> {
   try {
     const response = await fetchWithDefaults("/api/v1/composer/export", {
       method: "POST",
@@ -62,6 +67,7 @@ export async function exportComposedPdf(payload: ComposeExportRequest): Promise<
         Accept: "application/pdf, application/problem+json",
       },
       body: JSON.stringify(payload),
+      signal,
     });
     const base = await readPdfResponseHeaders(response, payload.filename || "composed-form.pdf");
     return {

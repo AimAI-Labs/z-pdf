@@ -9,6 +9,7 @@ import {
   EyeOff,
   FilePlus2,
   FileUp,
+  FileSearch,
   FolderPlus,
   Grid,
   LoaderCircle,
@@ -53,6 +54,7 @@ const emit = defineEmits<{
   "create-folder": [];
   "import-template": [];
   "clear-canvas": [];
+  "preview-pdf": [];
   "export-pdf": [];
 }>();
 
@@ -247,6 +249,19 @@ const ZOOM_OPTIONS = [
         <LoaderCircle v-if="busyParsing" class="motion-safe:animate-spin" aria-hidden="true" />
         <FileUp v-else aria-hidden="true" />
         <span class="hidden 2xl:inline">{{ busyParsing ? "拆分中" : "导入模板" }}</span>
+      </Button>
+
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        title="导出预览 (Ctrl / ⌘ + P)"
+        aria-label="导出预览"
+        aria-keyshortcuts="Control+P Meta+P"
+        :disabled="totalCanvasControls === 0 || busyParsing || busyExporting"
+        @click="emit('preview-pdf')"
+      >
+        <FileSearch aria-hidden="true" />
       </Button>
 
       <Button

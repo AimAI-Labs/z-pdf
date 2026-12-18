@@ -1,8 +1,8 @@
-import { computed, ref, type Ref } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, type Ref } from "vue";
 import type { ConfirmDialogState } from "@/components/shared/useConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { triggerPdfDownload } from "@/lib/download";
-import { exportComposedPdf } from "../composerApi";
+import { exportComposedPdf, type ComposedPdf } from "../composerApi";
 import {
   cloneCanvasControl,
   createCanvasInstanceFromPreset,
@@ -27,7 +27,19 @@ export function useComposerDocument(options: UseComposerDocumentOptions) {
   const selectedInstanceId = ref<string | null>(null);
   const exportFilename = ref("composed-form.pdf");
   const snapToGrid = ref(true);
-  const busyExporting = ref(false);
+  const exportRequest = shallowRef<AbortController>();
+  const busyExporting = computed(() => Boolean(exportRequest.value));
+  const previewOpen = ref(false);
+  const preview = shallowRef<ComposedPdf>();
+
+  function closePreview() {
+    previewOpen.value = false;
+    preview.value = undefined;
+    exportRequest.value?.abort();
+    exportRequest.value = undefined;
+  }
+
+  onBeforeUnmount(closePreview);
 
   const currentPage = computed(() => pages.value[currentPageIndex.value] ?? pages.value[0]!);
   const selectedControl = computed(
@@ -185,28 +197,40 @@ export function useComposerDocument(options: UseComposerDocumentOptions) {
     });
   }
 
-  async function handleExportPdf(): Promise<void> {
-    if (busyExporting.value) return;
+  async function handleExportPdf(showPreview = false): Promise<void> {
+    if (busyExporting.value || previewOpen.value) return;
     if (totalCanvasControls.value === 0) {
       toast.info("请先向画布中添加至少一个控件。");
       return;
     }
-    busyExporting.value = true;
+    const request = new AbortController();
+    exportRequest.value = request;
+    previewOpen.value = showPreview;
     try {
-      const result = await exportComposedPdf({
-        filename: exportFilename.value.trim() || "composed-form.pdf",
-        pages: pages.value.map((page) => ({
-          width: page.width,
-          height: page.height,
-          items: page.items.map(({ instanceId: _id, sourceId: _src, ...rest }) => rest),
-        })),
-      });
+      const result = await exportComposedPdf(
+        {
+          filename: exportFilename.value.trim() || "composed-form.pdf",
+          pages: pages.value.map((page) => ({
+            width: page.width,
+            height: page.height,
+            items: page.items.map(({ instanceId: _id, sourceId: _src, ...rest }) => rest),
+          })),
+        },
+        request.signal,
+      );
+      if (request.signal.aborted) return;
+      if (showPreview) {
+        preview.value = result;
+        return;
+      }
       triggerPdfDownload(result.bytes, result.filename);
       toast.success(`已导出 ${result.pageCount} 页 PDF（${result.filename}）。`);
     } catch (err: unknown) {
+      if (request.signal.aborted) return;
+      previewOpen.value = false;
       toast.error(err instanceof Error ? err.message : "导出 PDF 失败。");
     } finally {
-      busyExporting.value = false;
+      if (exportRequest.value === request) exportRequest.value = undefined;
     }
   }
 
@@ -217,6 +241,9 @@ export function useComposerDocument(options: UseComposerDocumentOptions) {
     exportFilename,
     snapToGrid,
     busyExporting,
+    previewOpen,
+    preview,
+    closePreview,
     currentPage,
     selectedControl,
     totalCanvasControls,
