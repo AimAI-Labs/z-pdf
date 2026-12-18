@@ -5,6 +5,9 @@ const DB_VERSION = 1;
 const STORE_FOLDERS = "folders";
 const STORE_CONTROLS = "controls";
 
+// 收藏复用控件索引，保留键与项目 UUID 隔离，不创建可重命名或删除的项目。
+export const FAVORITES_FOLDER_ID = "@favorites";
+
 let dbPromise: Promise<IDBDatabase> | undefined;
 
 export function createUuid(): string {
@@ -146,6 +149,7 @@ export async function listControlCountsByFolder(): Promise<Record<string, number
   const rows = await requestToPromise<SavedControl[]>(tx.objectStore(STORE_CONTROLS).getAll());
   const counts: Record<string, number> = {};
   for (const row of rows) {
+    if (row.folderId === FAVORITES_FOLDER_ID) continue;
     counts[row.folderId] = (counts[row.folderId] ?? 0) + 1;
   }
   return counts;

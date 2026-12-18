@@ -1,15 +1,6 @@
 <script setup lang="ts">
 import { autoUpdate, flip, hide, offset, shift, size, useFloating } from "@floating-ui/vue";
-import {
-  AlignCenter,
-  AlignLeft,
-  AlignRight,
-  Bold,
-  BookmarkPlus,
-  Copy,
-  Pencil,
-  Trash2,
-} from "@lucide/vue";
+import { AlignCenter, AlignLeft, AlignRight, Bold, Copy, Pencil, Star, Trash2 } from "@lucide/vue";
 import { ToolbarButton, ToolbarRoot, ToolbarSeparator } from "reka-ui";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -24,13 +15,13 @@ const props = defineProps<{
   stage: HTMLElement;
   pageWidth: number;
   pageHeight: number;
-  activeFolderName: string;
+  favorited: boolean;
 }>();
 
 const emit = defineEmits<{
   update: [patch: Partial<CanvasControl>];
   duplicate: [];
-  saveToFolder: [];
+  toggleFavorite: [];
   remove: [];
 }>();
 
@@ -172,11 +163,12 @@ watch(hidden, (value) => {
       </ToolbarButton>
       <ToolbarButton
         :class="iconButton"
-        aria-label="存入项目库"
-        :title="`存入「${activeFolderName}」以便复用`"
-        @click="emit('saveToFolder')"
+        :aria-label="favorited ? '取消收藏' : '收藏'"
+        :aria-pressed="favorited"
+        :title="favorited ? '取消收藏' : '收藏（所有项目可用）'"
+        @click="emit('toggleFavorite')"
       >
-        <BookmarkPlus />
+        <Star :class="{ 'fill-current': favorited }" />
       </ToolbarButton>
       <ToolbarButton
         :class="cn(iconButton, 'text-destructive hover:bg-destructive/10 hover:text-destructive')"

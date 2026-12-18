@@ -325,6 +325,7 @@ export function cloneCanvasControl(
   return {
     ...cloned,
     instanceId: createUuid(),
+    sourceId: undefined,
     name: nextUniqueNameOnCanvas(allPages, source.name),
     x: Math.min(source.x + 16, Math.max(0, page.width - source.width)),
     y: Math.min(source.y + 16, Math.max(0, page.height - source.height)),

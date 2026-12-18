@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Star,
   Trash2,
   X,
 } from "@lucide/vue";
@@ -20,6 +21,7 @@ import { SECTION_TITLE_CLASS, SPLIT_MODES } from "../composerUi";
 import type { PresetControlDefinition } from "../presets";
 import type { ParseMode, ProjectFolder, SavedControl } from "../types";
 import ControlKindBadge from "./ControlKindBadge.vue";
+import SavedControlCard from "./SavedControlCard.vue";
 
 const libraryTab = defineModel<string>("libraryTab", { required: true });
 const controlTab = defineModel<ParseMode>("controlTab", { required: true });
@@ -31,6 +33,7 @@ defineProps<{
   folderCounts: Record<string, number>;
   activeFolder?: ProjectFolder;
   controlsByMode: Record<ParseMode, readonly SavedControl[]>;
+  filteredFavorites: readonly SavedControl[];
   filteredPresets: readonly PresetControlDefinition[];
 }>();
 
@@ -62,13 +65,17 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
     <Tabs v-model="libraryTab" class="flex min-h-0 flex-1 flex-col max-[1100px]:min-h-[32rem]">
       <div class="shrink-0 space-y-2 border-b border-foreground/[0.06] px-3 py-2.5">
         <TabsList aria-label="控件来源" class="w-full">
-          <TabsTrigger value="project" class="flex-1 gap-1.5 px-1.5 text-[12px]">
+          <TabsTrigger value="project" class="flex-auto gap-1 px-1.5 text-[12px]">
             <FolderOpen class="size-3.5" />
             项目控件库
           </TabsTrigger>
-          <TabsTrigger value="preset" class="flex-1 gap-1.5 px-1.5 text-[12px]">
+          <TabsTrigger value="preset" class="flex-auto gap-1 px-1.5 text-[12px]">
             <Sparkles class="size-3.5" />
             预设控件
+          </TabsTrigger>
+          <TabsTrigger value="favorites" class="flex-auto gap-1 px-1.5 text-[12px]">
+            <Star class="size-3.5" />
+            收藏
           </TabsTrigger>
         </TabsList>
 
@@ -141,7 +148,7 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
                   variant="ghost"
                   size="xs"
                   class="min-h-6 px-1.5 text-[11px] text-muted-foreground hover:bg-destructive/[0.07] hover:text-destructive"
-                  title="清空浏览器 IndexedDB 中保存的所有文件夹与控件"
+                  title="清空浏览器 IndexedDB 中保存的所有文件夹、控件和收藏"
                   aria-label="清空数据库"
                   @click="emit('clear-database')"
                 >
@@ -282,62 +289,51 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
                 </Button>
               </div>
 
-              <div
+              <SavedControlCard
                 v-for="ctrl in controlsByMode[mode.value]"
                 :key="ctrl.id"
-                draggable="true"
-                class="group rounded-sm border border-foreground/[0.08] bg-card px-2.5 py-2 transition-colors duration-150 hover:bg-background"
+                :ctrl="ctrl"
                 @dragstart="handleDragStart($event, 'saved', ctrl.id)"
-              >
-                <div class="flex items-start justify-between gap-1.5">
-                  <div class="min-w-0 flex-1 space-y-1">
-                    <div class="flex items-center gap-1.5">
-                      <ControlKindBadge :kind="ctrl.kind" />
-                      <span
-                        class="truncate text-[12px] font-medium tracking-[-0.01em] text-foreground"
-                        :title="ctrl.label"
-                      >
-                        {{ ctrl.label }}
-                      </span>
-                    </div>
-                    <p class="truncate font-mono text-[10px] tabular-nums text-muted-foreground">
-                      {{ ctrl.name }} · {{ Math.round(ctrl.width) }}×{{ Math.round(ctrl.height) }}pt
-                    </p>
-                    <p
-                      v-if="ctrl.sourceTemplate"
-                      class="truncate text-[10px] text-muted-foreground"
-                      :title="ctrl.sourceTemplate"
-                    >
-                      来源：{{ ctrl.sourceTemplate }}
-                    </p>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      class="min-h-6 rounded-sm px-2 text-[11px]"
-                      title="添加到当前画布"
-                      @click="emit('add-saved', ctrl)"
-                    >
-                      <Plus class="size-3" />
-                      添加
-                    </Button>
-                    <button
-                      type="button"
-                      class="flex size-6 items-center justify-center rounded-[6px] text-muted-foreground opacity-0 transition-colors duration-150 pointer-coarse:opacity-100 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive focus:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
-                      title="从文件夹移除"
-                      aria-label="从文件夹移除控件"
-                      @click="emit('remove-saved', ctrl)"
-                    >
-                      <Trash2 class="size-3" />
-                    </button>
-                  </div>
-                </div>
-              </div>
+                @add="emit('add-saved', ctrl)"
+                @remove="emit('remove-saved', ctrl)"
+              />
             </div>
           </TabsContent>
         </Tabs>
+      </TabsContent>
+
+      <TabsContent
+        value="favorites"
+        class="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain p-2.5 [scrollbar-gutter:stable]"
+      >
+        <div
+          v-if="!filteredFavorites.length"
+          class="flex flex-col items-center gap-2 rounded-md border border-dashed border-input bg-background/70 px-3 py-6 text-center"
+        >
+          <Star class="size-5 text-muted-foreground" />
+          <p class="text-[12px] font-semibold">
+            {{ searchKeyword.trim() ? "没有匹配的收藏" : "暂无收藏" }}
+          </p>
+          <p class="max-w-[14rem] text-[11px] leading-relaxed text-muted-foreground">
+            {{
+              searchKeyword.trim()
+                ? "试试其他关键词。"
+                : "选中画布上的控件，点击悬浮菜单中的星标，即可在所有项目中复用。"
+            }}
+          </p>
+        </div>
+        <p v-else class="px-0.5 pb-0.5 text-[11px] text-muted-foreground">
+          所有项目可用 · 共 {{ filteredFavorites.length }} 个控件
+        </p>
+        <SavedControlCard
+          v-for="ctrl in filteredFavorites"
+          :key="ctrl.id"
+          :ctrl="ctrl"
+          favorite
+          @dragstart="handleDragStart($event, 'saved', ctrl.id)"
+          @add="emit('add-saved', ctrl)"
+          @remove="emit('remove-saved', ctrl)"
+        />
       </TabsContent>
 
       <TabsContent

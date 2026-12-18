@@ -16,7 +16,7 @@ const props = defineProps<{
   snapToGrid: boolean;
   items: CanvasControl[];
   selectedId: string | null;
-  activeFolderName: string;
+  favorited: boolean;
   backgroundUrl?: string;
   showBackground?: boolean;
   keyboardDisabled?: boolean;
@@ -27,7 +27,7 @@ const emit = defineEmits<{
   select: [instanceId: string | null];
   updateItem: [instanceId: string, patch: Partial<CanvasControl>];
   duplicateItem: [instanceId: string];
-  saveToFolder: [item: CanvasControl];
+  toggleFavorite: [item: CanvasControl];
   deleteItem: [instanceId: string];
   dropLibraryItem: [payload: { kind: "saved" | "preset"; key: string; x: number; y: number }];
 }>();
@@ -167,12 +167,12 @@ function itemStyle(item: CanvasControl) {
               v-else-if="stageRef && !dropOver && !keyboardDisabled"
               :item="item"
               :stage="stageRef"
-              :active-folder-name="activeFolderName"
+              :favorited="favorited"
               :page-width="pageWidth"
               :page-height="pageHeight"
               @update="emit('updateItem', item.instanceId, $event)"
               @duplicate="emit('duplicateItem', item.instanceId)"
-              @save-to-folder="emit('saveToFolder', item)"
+              @toggle-favorite="emit('toggleFavorite', item)"
               @remove="emit('deleteItem', item.instanceId)"
             />
             <div

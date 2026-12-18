@@ -3,6 +3,7 @@ import type { ConfirmDialogState } from "@/components/shared/useConfirmDialog";
 import { toast } from "@/components/ui/toast";
 import { controlGroup, canvasControlToSavedPayload, presetToSavedPayload } from "../controlFactory";
 import {
+  FAVORITES_FOLDER_ID,
   clearDatabase,
   createFolder,
   deleteControl,
@@ -16,11 +17,18 @@ import {
 import { CONTROL_KIND_META, PRESET_CONTROLS, type PresetControlDefinition } from "../presets";
 import type { CanvasControl, ParseMode, ProjectFolder, SavedControl } from "../types";
 
+// 从收藏重新放到画布时，sourceId 已经是收藏记录的键。
+function favoriteId(item: CanvasControl): string {
+  const id = item.sourceId ?? item.instanceId;
+  return id.startsWith("favorite:") ? id : `favorite:${id}`;
+}
+
 export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) => void) {
   const folders = ref<ProjectFolder[]>([]);
   const folderCounts = ref<Record<string, number>>({});
   const activeFolderId = ref("");
   const folderControls = ref<SavedControl[]>([]);
+  const favorites = ref<SavedControl[]>([]);
   const libraryTab = ref("project");
   const controlTab = ref<ParseMode>("AUTO");
   const searchKeyword = ref("");
@@ -34,23 +42,31 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
   }>({ open: false, mode: "create" });
 
   const activeFolder = computed(() => folders.value.find((f) => f.id === activeFolderId.value));
+  const keyword = computed(() => searchKeyword.value.trim().toLowerCase());
+
+  function matchesSearch(item: SavedControl) {
+    const kw = keyword.value;
+    return (
+      !kw ||
+      item.label.toLowerCase().includes(kw) ||
+      item.name.toLowerCase().includes(kw) ||
+      CONTROL_KIND_META[item.kind].label.toLowerCase().includes(kw)
+    );
+  }
 
   const controlsByMode = computed(() => {
     const groups: Record<ParseMode, SavedControl[]> = { AUTO: [], TABLE_CELLS: [] };
-    const kw = searchKeyword.value.trim().toLowerCase();
     for (const item of folderControls.value) {
-      if (
-        !kw ||
-        item.label.toLowerCase().includes(kw) ||
-        item.name.toLowerCase().includes(kw) ||
-        CONTROL_KIND_META[item.kind].label.toLowerCase().includes(kw)
-      ) {
-        groups[controlGroup(item)].push(item);
-      }
+      if (matchesSearch(item)) groups[controlGroup(item)].push(item);
     }
     return groups;
   });
-  const activeControls = computed(() => controlsByMode.value[controlTab.value]);
+  const filteredFavorites = computed(() => favorites.value.filter(matchesSearch));
+  const activeControls = computed(() =>
+    libraryTab.value === "favorites"
+      ? filteredFavorites.value
+      : controlsByMode.value[controlTab.value],
+  );
 
   watch(folderControls, (controls) => {
     if (controls.length && !controls.some((item) => controlGroup(item) === controlTab.value)) {
@@ -59,7 +75,7 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
   });
 
   const filteredPresets = computed(() => {
-    const kw = searchKeyword.value.trim().toLowerCase();
+    const kw = keyword.value;
     if (!kw) return PRESET_CONTROLS;
     return PRESET_CONTROLS.filter(
       (item) =>
@@ -157,9 +173,9 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
     try {
       await saveControl(presetToSavedPayload(activeFolderId.value, preset));
       await refreshLibrary(activeFolderId.value);
-      toast.success(`已收藏「${preset.title}」到「${activeFolder.value?.name ?? ""}」。`);
+      toast.success(`已将「${preset.title}」存入「${activeFolder.value?.name ?? ""}」项目库。`);
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "收藏控件失败。");
+      toast.error(err instanceof Error ? err.message : "保存控件失败。");
     }
   }
 
@@ -174,9 +190,37 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
     }
   }
 
+  async function refreshFavorites(): Promise<void> {
+    favorites.value = (await listControlsByFolder(FAVORITES_FOLDER_ID)).reverse();
+  }
+
+  function findFavorite(item: CanvasControl | null) {
+    if (!item) return;
+    const id = favoriteId(item);
+    return favorites.value.find((ctrl) => ctrl.id === id);
+  }
+
+  async function toggleFavorite(item: CanvasControl, pageNumber: number): Promise<void> {
+    const existing = findFavorite(item);
+    if (existing) return removeSavedControl(existing);
+    try {
+      await saveControl({
+        ...canvasControlToSavedPayload(FAVORITES_FOLDER_ID, item, pageNumber),
+        id: favoriteId(item),
+      });
+      await refreshFavorites();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "收藏控件失败。");
+    }
+  }
+
   async function removeSavedControl(ctrl: SavedControl): Promise<void> {
     try {
       await deleteControl(ctrl.id);
+      if (ctrl.folderId === FAVORITES_FOLDER_ID) {
+        await refreshFavorites();
+        return;
+      }
       await refreshLibrary(activeFolderId.value);
       toast.info(`已删除控件「${ctrl.label}」。`);
     } catch (err: unknown) {
@@ -189,12 +233,13 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
     const controlTotal = Object.values(folderCounts.value).reduce((sum, count) => sum + count, 0);
     openConfirm({
       title: "清空本地控件库数据库？",
-      description: `当前共有 ${folderTotal} 个项目文件夹、${controlTotal} 个已保存控件。清空后将永久删除浏览器 IndexedDB 中的所有项目文件夹与控件，并恢复为初始「默认项目」文件夹（不会影响当前画布内容）。`,
+      description: `清空后将永久删除本地的 ${folderTotal} 个项目文件夹、${controlTotal} 个项目控件和 ${favorites.value.length} 个收藏控件，并恢复初始「默认项目」文件夹。当前画布内容不受影响。`,
       confirmText: "确认清空",
       confirmVariant: "destructive",
       accept: async () => {
         try {
           await clearDatabase();
+          favorites.value = [];
           activeFolderId.value = "";
           searchKeyword.value = "";
           await refreshLibrary();
@@ -215,7 +260,7 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
   });
 
   onMounted(() => {
-    refreshLibrary().catch((err: unknown) => {
+    Promise.all([refreshLibrary(), refreshFavorites()]).catch((err: unknown) => {
       toast.error(err instanceof Error ? err.message : "初始化本地控件库失败。");
     });
   });
@@ -231,6 +276,9 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
     folderDialog,
     activeFolder,
     controlsByMode,
+    filteredFavorites,
+    findFavorite,
+    toggleFavorite,
     filteredPresets,
     refreshLibrary,
     openCreateFolder,
