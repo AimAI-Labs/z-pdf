@@ -6,6 +6,7 @@ import type {
   CanvasPage,
   ControlKind,
   ParsedPdfControl,
+  ParseMode,
   SavedControl,
 } from "./types";
 
@@ -100,6 +101,10 @@ function findNextPlacement(
     Math.max(0, page.height - height),
   );
   return { x: Math.round(x), y: Math.round(y) };
+}
+
+export function controlGroup(item: Pick<SavedControl, "kind">): ParseMode {
+  return item.kind === "TABLE_BLOCK" ? "TABLE_CELLS" : "AUTO";
 }
 
 export function parsedToSavedPayload(

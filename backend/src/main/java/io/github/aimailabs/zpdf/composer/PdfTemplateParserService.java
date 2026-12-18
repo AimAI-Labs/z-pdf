@@ -17,6 +17,7 @@ import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParseResponse;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParseSource;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParsedControl;
 import io.github.aimailabs.zpdf.composer.PdfComposerModels.ParsedPage;
+import io.github.aimailabs.zpdf.composer.PdfComposerModels.TableCells;
 import io.github.aimailabs.zpdf.pdf.PdfInspection;
 import io.github.aimailabs.zpdf.pdf.PdfTempWorkspace;
 import org.slf4j.Logger;
@@ -56,19 +57,21 @@ public class PdfTemplateParserService {
                 int pageCount = document.getNumberOfPages();
                 List<ParsedPage> pages = readPages(document);
 
+                TableCells tableCells = effectiveMode == ParseMode.AUTO ? null
+                        : new TableCells(pages, TABLE_BLOCKS.parse(document, pages).controls());
                 if (effectiveMode == ParseMode.TABLE_CELLS) {
-                    List<ParsedControl> tableBlocks = TABLE_BLOCKS.parse(document, pages).controls();
+                    List<ParsedControl> tableBlocks = tableCells.controls();
                     String notice = tableBlocks.isEmpty()
                             ? "未在该 PDF 中检测到闭合表格框线，请切换「智能字段拆分」或作为参考底图使用。"
                             : "已按表格框线拆分为可整体复用的表格区块（保留框线、文字排版与内部填报项）。";
-                    return new ParseResponse(safeName, ParseSource.TABLE_CELLS, pageCount, pages, tableBlocks, notice);
+                    return new ParseResponse(safeName, ParseSource.TABLE_CELLS, pageCount, pages, tableBlocks, notice, null);
                 }
 
                 boolean hasXfa = hasXfaDictionary(document);
                 List<ParsedControl> acroControls = ACRO_FORM.parse(document, pages).controls();
                 if (!acroControls.isEmpty() && !hasXfa) {
                     return new ParseResponse(safeName, ParseSource.ACROFORM, pageCount, pages, acroControls,
-                            "已识别标准 AcroForm 交互表单控件。");
+                            "已识别标准 AcroForm 交互表单控件。", tableCells);
                 }
 
                 if (hasXfa) {
@@ -76,28 +79,29 @@ public class PdfTemplateParserService {
                     if (!xfaResult.controls().isEmpty()) {
                         List<ParsedPage> effectivePages = xfaResult.pages().isEmpty() ? pages : xfaResult.pages();
                         return new ParseResponse(safeName, ParseSource.XFA, effectivePages.size(), effectivePages,
-                                xfaResult.controls(), "已从 XFA 表单模板中解析出交互控件与布局结构。");
+                                xfaResult.controls(), "已从 XFA 表单模板中解析出交互控件与布局结构。", tableCells);
                     }
                 }
 
                 if (!acroControls.isEmpty()) {
                     return new ParseResponse(safeName, ParseSource.ACROFORM, pageCount, pages, acroControls,
-                            "已从混合表单中提取 AcroForm 交互控件。");
+                            "已从混合表单中提取 AcroForm 交互控件。", tableCells);
                 }
 
                 List<ParsedControl> visualControls = VISUAL.parse(document, pages).controls();
                 if (!visualControls.isEmpty()) {
                     return new ParseResponse(safeName, ParseSource.LAYOUT_INFERRED, pageCount, pages, visualControls,
-                            "未含交互表单域，已根据页面表格线、下划线与文字排版智能拆解出可复用控件。");
+                            "未含交互表单域，已根据页面表格线、下划线与文字排版智能拆解出可复用控件。", tableCells);
                 }
 
                 return new ParseResponse(safeName, ParseSource.IMAGE_ONLY, pageCount, pages, List.of(),
-                        "该 PDF 为纯图形或扫描图片页面。可将页面作为参考底图载入画布，对照摆放控件并保存到项目文件夹。");
+                        "该 PDF 为纯图形或扫描图片页面。可将页面作为参考底图载入画布，对照摆放控件并保存到项目文件夹。", tableCells);
             });
 
             log.info("pdf_op action=COMPOSE_PARSE result=SUCCEEDED traceId={} mode={} bytes={} pages={} source={} controls={} durationMs={}",
                     traceId, effectiveMode, captured.size(), response.pageCount(), response.source(),
-                    response.controls().size(), elapsedMs(started));
+                    response.controls().size() + (response.tableCells() == null ? 0 : response.tableCells().controls().size()),
+                    elapsedMs(started));
             return response;
         }
     }

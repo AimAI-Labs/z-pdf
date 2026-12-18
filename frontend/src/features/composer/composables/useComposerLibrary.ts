@@ -1,7 +1,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import type { ConfirmDialogState } from "@/components/shared/useConfirmDialog";
 import { toast } from "@/components/ui/toast";
-import { canvasControlToSavedPayload, presetToSavedPayload } from "../controlFactory";
+import { controlGroup, canvasControlToSavedPayload, presetToSavedPayload } from "../controlFactory";
 import {
   clearDatabase,
   createFolder,
@@ -14,7 +14,7 @@ import {
   updateFolder,
 } from "../idbStore";
 import { CONTROL_KIND_META, PRESET_CONTROLS, type PresetControlDefinition } from "../presets";
-import type { CanvasControl, ProjectFolder, SavedControl } from "../types";
+import type { CanvasControl, ParseMode, ProjectFolder, SavedControl } from "../types";
 
 export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) => void) {
   const folders = ref<ProjectFolder[]>([]);
@@ -22,6 +22,7 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
   const activeFolderId = ref("");
   const folderControls = ref<SavedControl[]>([]);
   const libraryTab = ref("project");
+  const controlTab = ref<ParseMode>("AUTO");
   const searchKeyword = ref("");
 
   const folderDialog = ref<{
@@ -34,15 +35,27 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
 
   const activeFolder = computed(() => folders.value.find((f) => f.id === activeFolderId.value));
 
-  const filteredFolderControls = computed(() => {
+  const controlsByMode = computed(() => {
+    const groups: Record<ParseMode, SavedControl[]> = { AUTO: [], TABLE_CELLS: [] };
     const kw = searchKeyword.value.trim().toLowerCase();
-    if (!kw) return folderControls.value;
-    return folderControls.value.filter(
-      (item) =>
+    for (const item of folderControls.value) {
+      if (
+        !kw ||
         item.label.toLowerCase().includes(kw) ||
         item.name.toLowerCase().includes(kw) ||
-        CONTROL_KIND_META[item.kind].label.toLowerCase().includes(kw),
-    );
+        CONTROL_KIND_META[item.kind].label.toLowerCase().includes(kw)
+      ) {
+        groups[controlGroup(item)].push(item);
+      }
+    }
+    return groups;
+  });
+  const activeControls = computed(() => controlsByMode.value[controlTab.value]);
+
+  watch(folderControls, (controls) => {
+    if (controls.length && !controls.some((item) => controlGroup(item) === controlTab.value)) {
+      controlTab.value = controlGroup(controls[0]!);
+    }
   });
 
   const filteredPresets = computed(() => {
@@ -211,12 +224,13 @@ export function useComposerLibrary(openConfirm: (options: ConfirmDialogState) =>
     folders,
     folderCounts,
     activeFolderId,
-    folderControls,
+    controlTab,
+    activeControls,
     libraryTab,
     searchKeyword,
     folderDialog,
     activeFolder,
-    filteredFolderControls,
+    controlsByMode,
     filteredPresets,
     refreshLibrary,
     openCreateFolder,

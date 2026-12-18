@@ -1,7 +1,11 @@
 import { computed, onBeforeUnmount, ref, shallowRef, type Ref } from "vue";
 import { toast } from "@/components/ui/toast";
 import { parsePdfTemplateOnServer } from "../composerApi";
-import { createCanvasInstanceFromSaved, parsedToSavedPayload } from "../controlFactory";
+import {
+  controlGroup,
+  createCanvasInstanceFromSaved,
+  parsedToSavedPayload,
+} from "../controlFactory";
 import { createUuid, saveControlsBatch } from "../idbStore";
 import { parsePdfTemplate, renderPdfPagesAsBackgrounds, revokeBackgroundUrls } from "../pdfParser";
 import type { CanvasPage, ParsedPdfControl, ParsedPdfTemplate, ParseMode } from "../types";
@@ -14,15 +18,14 @@ export interface UseTemplateImportOptions {
   selectedInstanceId: Ref<string | null>;
   exportFilename: Ref<string>;
   libraryTab: Ref<string>;
+  controlTab: Ref<ParseMode>;
+  searchKeyword: Ref<string>;
   refreshLibrary: (preferFolderId?: string) => Promise<void>;
 }
 
 export function useTemplateImport(options: UseTemplateImportOptions) {
   const busyParsing = ref(false);
   const pendingImportBytes = shallowRef<Uint8Array | null>(null);
-  const pendingImportFilename = ref("");
-  const parseMode = ref<ParseMode>("AUTO");
-  const reparsingMode = ref(false);
   const pageBackgroundUrls = ref<string[]>([]);
   const showBackground = ref(true);
   const parsedTemplate = shallowRef<ParsedPdfTemplate | null>(null);
@@ -66,11 +69,16 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       pendingImportBytes.value = bytes;
-      pendingImportFilename.value = file.name;
-      parseMode.value = "AUTO";
       let result: ParsedPdfTemplate;
       try {
-        result = await parsePdfTemplateOnServer(bytes, file.name, "AUTO");
+        result = await parsePdfTemplateOnServer(bytes, file.name, "BOTH");
+        // Older servers treat unknown modes as AUTO.
+        if (!result.tableCells) {
+          const tables = await parsePdfTemplateOnServer(bytes, file.name, "TABLE_CELLS").catch(
+            () => null,
+          );
+          if (tables?.source === "TABLE_CELLS") result.tableCells = tables;
+        }
       } catch {
         result = await parsePdfTemplate(bytes, file.name);
       }
@@ -78,7 +86,6 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
       importDialogOpen.value = true;
     } catch (err: unknown) {
       pendingImportBytes.value = null;
-      pendingImportFilename.value = "";
       toast.error(
         err instanceof Error ? err.message : "解析 PDF 模板失败，请确认文件未损坏且未加密。",
       );
@@ -87,41 +94,13 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
     }
   }
 
-  async function handleChangeParseMode(mode: ParseMode): Promise<void> {
-    const bytes = pendingImportBytes.value;
-    if (!bytes || reparsingMode.value) return;
-    reparsingMode.value = true;
-    const filename =
-      pendingImportFilename.value || parsedTemplate.value?.filename || "template.pdf";
-    try {
-      const result = await parsePdfTemplateOnServer(bytes, filename, mode);
-      parseMode.value = mode;
-      parsedTemplate.value = result;
-    } catch (err: unknown) {
-      if (mode === "AUTO") {
-        try {
-          const fallback = await parsePdfTemplate(bytes, filename);
-          parseMode.value = "AUTO";
-          parsedTemplate.value = fallback;
-          return;
-        } catch {
-          // 交由下方统一报错
-        }
-      }
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : mode === "TABLE_CELLS"
-            ? "按表格框线拆分需要后端解析服务可用，请检查连接后重试。"
-            : "切换解析模式失败。",
-      );
-    } finally {
-      reparsingMode.value = false;
-    }
+  function closeImport() {
+    importDialogOpen.value = false;
+    pendingImportBytes.value = null;
+    parsedTemplate.value = null;
   }
 
-  async function attachPendingBackgrounds(): Promise<void> {
-    const bytes = pendingImportBytes.value;
+  async function attachPendingBackgrounds(bytes: Uint8Array | null): Promise<void> {
     if (!bytes) return;
     try {
       const urls = await renderPdfPagesAsBackgrounds(bytes, 1.5);
@@ -136,9 +115,11 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
   async function handleImportUseBackgroundOnly(): Promise<void> {
     const tpl = parsedTemplate.value;
     if (!tpl) return;
-    importDialogOpen.value = false;
+    const bytes = pendingImportBytes.value;
+    closeImport();
 
-    options.pages.value = tpl.pages.map((meta) => ({
+    clearBackgrounds();
+    options.pages.value = (tpl.tableCells?.pages ?? tpl.pages).map((meta) => ({
       id: createUuid(),
       width: meta.width,
       height: meta.height,
@@ -149,7 +130,7 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
     const base = tpl.filename.replace(/\.pdf$/i, "");
     options.exportFilename.value = `${base}-composed.pdf`;
 
-    await attachPendingBackgrounds();
+    await attachPendingBackgrounds(bytes);
     options.libraryTab.value = "preset";
     toast.success("已载入参考底图，可从控件库添加预设控件进行对照排版并保存到文件夹。");
   }
@@ -157,6 +138,7 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
   async function handleImportSave(payload: {
     folderId: string;
     controls: ParsedPdfControl[];
+    mode: ParseMode;
     applyToCanvas: boolean;
     attachBackground: boolean;
   }): Promise<void> {
@@ -166,19 +148,25 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
       const saved = await saveControlsBatch(
         payload.controls.map((item) => parsedToSavedPayload(payload.folderId, tpl.filename, item)),
       );
-      importDialogOpen.value = false;
+      const bytes = pendingImportBytes.value;
+      closeImport();
       options.libraryTab.value = "project";
+      options.searchKeyword.value = "";
       await options.refreshLibrary(payload.folderId);
+      options.controlTab.value = payload.mode;
 
       if (payload.applyToCanvas) {
         clearBackgrounds();
-        const nextPages: CanvasPage[] = tpl.pages.map((meta) => ({
+        const pages =
+          payload.mode === "TABLE_CELLS" && tpl.tableCells ? tpl.tableCells.pages : tpl.pages;
+        const controls = saved.filter((ctrl) => controlGroup(ctrl) === payload.mode);
+        const nextPages: CanvasPage[] = pages.map((meta) => ({
           id: createUuid(),
           width: meta.width,
           height: meta.height,
           items: [],
         }));
-        for (const ctrl of saved) {
+        for (const ctrl of controls) {
           const pageIdx = Math.max(0, Math.min((ctrl.templatePage ?? 1) - 1, nextPages.length - 1));
           const targetPage = nextPages[pageIdx]!;
           targetPage.items.push(
@@ -191,9 +179,9 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
         const base = tpl.filename.replace(/\.pdf$/i, "");
         options.exportFilename.value = `${base}-composed.pdf`;
         if (payload.attachBackground) {
-          await attachPendingBackgrounds();
+          await attachPendingBackgrounds(bytes);
         }
-        toast.success(`已保存 ${saved.length} 个控件到文件夹并铺入画布。`);
+        toast.success(`已保存 ${saved.length} 个控件，已将其中 ${controls.length} 个铺入画布。`);
       } else {
         toast.success(`已拆分并保存 ${saved.length} 个控件到文件夹。`);
       }
@@ -209,8 +197,7 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
 
   return {
     busyParsing,
-    parseMode,
-    reparsingMode,
+    closeImport,
     showBackground,
     parsedTemplate,
     importDialogOpen,
@@ -220,7 +207,6 @@ export function useTemplateImport(options: UseTemplateImportOptions) {
     removeBackgroundAt,
     appendEmptyBackground,
     importPdfFile,
-    handleChangeParseMode,
     handleImportUseBackgroundOnly,
     handleImportSave,
   };

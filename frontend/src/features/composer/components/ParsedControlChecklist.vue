@@ -2,28 +2,23 @@
 import { CheckSquare, Image, Square } from "@lucide/vue";
 import { computed } from "vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
-import { Button } from "@/components/ui/button";
-import type { ParsedPdfControl, ParsedPdfTemplate, ParseMode } from "../types";
+import type { ParsedPdfControl } from "../types";
 import ControlKindBadge from "./ControlKindBadge.vue";
 
 const props = defineProps<{
-  template: ParsedPdfTemplate;
+  controls: readonly ParsedPdfControl[];
+  emptyMessage: string;
   selectedIds: ReadonlySet<string>;
-  reparsing?: boolean;
 }>();
 
 const emit = defineEmits<{
   "toggle-all": [];
   "toggle-one": [tempId: string];
-  "change-mode": [mode: ParseMode];
 }>();
 
-const allControls = computed<readonly ParsedPdfControl[]>(() => props.template.controls ?? []);
-const selectedCount = computed(
-  () => allControls.value.filter((item) => props.selectedIds.has(item.tempId)).length,
-);
+const selectedCount = computed(() => props.selectedIds.size);
 const allSelected = computed(
-  () => allControls.value.length > 0 && selectedCount.value === allControls.value.length,
+  () => props.controls.length > 0 && selectedCount.value === props.controls.length,
 );
 </script>
 
@@ -32,7 +27,7 @@ const allSelected = computed(
     class="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:flex-none max-sm:max-h-[50dvh] max-md:min-h-40"
   >
     <div
-      v-if="allControls.length === 0"
+      v-if="controls.length === 0"
       class="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-secondary/40 px-6 py-10 text-center"
     >
       <div
@@ -40,32 +35,7 @@ const allSelected = computed(
       >
         <Image class="size-5" />
       </div>
-      <div class="space-y-1.5">
-        <p class="font-display text-[17px] font-semibold tracking-[-0.02em] text-foreground">
-          {{
-            template.source === "TABLE_CELLS"
-              ? "未检测到闭合表格框线"
-              : "该 PDF 为纯图片扫描件或未含可拆分文本/线条"
-          }}
-        </p>
-        <p class="max-w-lg text-[13px] leading-relaxed text-muted-foreground">
-          {{
-            template.source === "TABLE_CELLS"
-              ? "当前页面未形成闭合的矢量表格框线，可切换回「智能字段拆分」，或将页面按原尺寸载入为画布参考底图。"
-              : `可以将此 PDF 的 ${template.pageCount} 个页面按原尺寸直接铺为画布参考底图（仅驻留当前页面内存，不写入磁盘），对照底图拖放预设控件即可完成复刻并存入项目文件夹。`
-          }}
-        </p>
-      </div>
-      <Button
-        v-if="template.source === 'TABLE_CELLS'"
-        type="button"
-        variant="secondary-pill"
-        size="xs"
-        :disabled="reparsing"
-        @click="emit('change-mode', 'AUTO')"
-      >
-        切换回「智能字段拆分」
-      </Button>
+      <p class="text-[13px] text-muted-foreground">{{ emptyMessage }}</p>
     </div>
 
     <template v-else>
@@ -77,10 +47,10 @@ const allSelected = computed(
         >
           <CheckSquare v-if="allSelected" class="size-4" />
           <Square v-else class="size-4" />
-          {{ allSelected ? "取消全选" : "全选拆分控件" }}
+          {{ allSelected ? "取消本组全选" : "全选本组" }}
         </button>
         <span class="text-[12px] tabular-nums text-muted-foreground">
-          已选择 {{ selectedCount }} / {{ allControls.length }} 项
+          已选择 {{ selectedCount }} / {{ controls.length }} 项
         </span>
       </div>
 
@@ -88,7 +58,7 @@ const allSelected = computed(
         class="divide-y divide-foreground/[0.06] overflow-hidden rounded-lg border border-border bg-card"
       >
         <li
-          v-for="item in allControls"
+          v-for="item in controls"
           :key="item.tempId"
           class="flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-muted/60"
         >

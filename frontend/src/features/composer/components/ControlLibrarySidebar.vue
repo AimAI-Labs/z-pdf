@@ -12,20 +12,20 @@ import {
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CONTROL_DRAG_MIME } from "../controlFactory";
-import { SECTION_TITLE_CLASS } from "../composerUi";
+import { SECTION_TITLE_CLASS, SPLIT_MODES } from "../composerUi";
 import type { PresetControlDefinition } from "../presets";
-import type { ProjectFolder, SavedControl } from "../types";
+import type { ParseMode, ProjectFolder, SavedControl } from "../types";
 import ControlKindBadge from "./ControlKindBadge.vue";
 
 const libraryTab = defineModel<string>("libraryTab", { required: true });
+const controlTab = defineModel<ParseMode>("controlTab", { required: true });
 const searchKeyword = defineModel<string>("searchKeyword", { required: true });
 
 defineProps<{
   folders: readonly ProjectFolder[];
   folderCounts: Record<string, number>;
   activeFolderId: string;
-  folderControls: readonly SavedControl[];
-  filteredFolderControls: readonly SavedControl[];
+  controlsByMode: Record<ParseMode, readonly SavedControl[]>;
   filteredPresets: readonly PresetControlDefinition[];
 }>();
 
@@ -157,101 +157,130 @@ function handleDragStart(event: DragEvent, kind: "saved" | "preset", key: string
           </div>
         </div>
 
-        <div class="flex min-h-0 flex-1 flex-col">
-          <div
-            v-if="folderControls.length > 0"
-            class="flex shrink-0 items-center justify-between gap-2 border-b border-foreground/[0.06] px-4 py-2.5"
+        <Tabs v-model="controlTab" class="flex min-h-0 flex-1 flex-col">
+          <div class="shrink-0 px-4 pt-3">
+            <TabsList aria-label="项目控件分类">
+              <TabsTrigger
+                v-for="mode in SPLIT_MODES"
+                :key="mode.value"
+                :value="mode.value"
+                class="px-1.5"
+              >
+                {{ mode.label }}
+                <span class="text-xs tabular-nums text-muted-foreground">{{
+                  controlsByMode[mode.value].length
+                }}</span>
+              </TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent
+            v-for="mode in SPLIT_MODES"
+            :key="mode.value"
+            :value="mode.value"
+            class="flex min-h-0 flex-1 flex-col"
           >
-            <span class="text-[12px] tabular-nums text-muted-foreground">
-              共 {{ filteredFolderControls.length }} 个控件
-            </span>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium tracking-[-0.01em] text-primary transition-colors duration-150 hover:bg-primary/[0.07] focus-visible:outline-2 focus-visible:outline-ring"
-              @click="emit('apply-all')"
-            >
-              <LayoutGrid class="size-3" />
-              全部铺入画布
-            </button>
-          </div>
-
-          <div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
             <div
-              v-if="filteredFolderControls.length === 0"
-              class="flex flex-col items-center justify-center gap-2.5 rounded-lg border border-dashed border-border bg-muted/40 px-4 py-9 text-center"
+              v-if="controlsByMode[mode.value].length"
+              class="flex shrink-0 items-center justify-between gap-2 border-b border-foreground/[0.06] px-4 py-2"
             >
-              <div
-                class="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground"
-              >
-                <FileUp class="size-5" />
-              </div>
-              <p class="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
-                {{ folderControls.length === 0 ? "当前文件夹暂无控件" : "没有匹配的控件" }}
-              </p>
-              <p class="max-w-[15rem] text-[12px] leading-relaxed text-muted-foreground">
-                点击右上角「导入模板」或直接拖入任意 PDF（AcroForm / XFA / 表格 /
-                扫描件），拆分后的控件将保存至此。
-              </p>
-              <Button
-                v-if="folderControls.length === 0"
+              <span class="text-[12px] tabular-nums text-muted-foreground">
+                共 {{ controlsByMode[mode.value].length }} 个控件
+              </span>
+              <button
                 type="button"
-                variant="secondary-pill"
-                size="xs"
-                @click="emit('import-template')"
+                class="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium tracking-[-0.01em] text-primary transition-colors duration-150 hover:bg-primary/[0.07] focus-visible:outline-2 focus-visible:outline-ring"
+                @click="emit('apply-all')"
               >
-                导入 PDF 模板
-              </Button>
+                <LayoutGrid class="size-3" />
+                全部铺入画布
+              </button>
             </div>
 
-            <div
-              v-for="ctrl in filteredFolderControls"
-              :key="ctrl.id"
-              draggable="true"
-              class="group rounded-lg border border-border bg-card p-3 transition-[border-color,background-color,box-shadow] duration-150 hover:border-foreground/20 hover:shadow-[0_1px_2px_rgb(0_0_0/0.04)]"
-              @dragstart="handleDragStart($event, 'saved', ctrl.id)"
-            >
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0 flex-1 space-y-1">
-                  <div class="flex items-center gap-1.5">
-                    <ControlKindBadge :kind="ctrl.kind" />
-                    <span
-                      class="truncate text-[13px] font-medium tracking-[-0.01em] text-foreground"
-                    >
-                      {{ ctrl.label }}
-                    </span>
-                  </div>
-                  <p class="truncate font-mono text-[11px] text-muted-foreground">
-                    {{ ctrl.name }} · {{ Math.round(ctrl.width) }}×{{ Math.round(ctrl.height) }} pt
-                  </p>
-                  <p v-if="ctrl.sourceTemplate" class="truncate text-[11px] text-muted-foreground">
-                    来源：{{ ctrl.sourceTemplate }}
-                  </p>
+            <div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
+              <div
+                v-if="controlsByMode[mode.value].length === 0"
+                class="flex flex-col items-center justify-center gap-2.5 rounded-lg border border-dashed border-border bg-muted/40 px-4 py-9 text-center"
+              >
+                <div
+                  class="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground"
+                >
+                  <FileUp class="size-5" />
                 </div>
-                <div class="flex shrink-0 items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="secondary-pill"
-                    size="xs"
-                    title="添加到当前画布"
-                    @click="emit('add-saved', ctrl)"
-                  >
-                    <Plus class="size-3" />
-                    添加
-                  </Button>
-                  <button
-                    type="button"
-                    class="flex size-7 items-center justify-center rounded-full text-muted-foreground opacity-0 transition-colors duration-150 pointer-coarse:opacity-100 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive focus:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
-                    title="从文件夹移除"
-                    aria-label="从文件夹移除控件"
-                    @click="emit('remove-saved', ctrl)"
-                  >
-                    <Trash2 class="size-3.5" />
-                  </button>
+                <p class="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
+                  {{ searchKeyword.trim() ? "没有匹配的控件" : "暂无" + mode.label + "控件" }}
+                </p>
+                <p class="max-w-[15rem] text-[12px] leading-relaxed text-muted-foreground">
+                  {{
+                    searchKeyword.trim()
+                      ? "试试其他关键词，或切换分类查看。"
+                      : "导入 PDF 模板后，智能字段和表格框线会分别显示在两个标签页中。"
+                  }}
+                </p>
+                <Button
+                  v-if="!searchKeyword.trim()"
+                  type="button"
+                  variant="secondary-pill"
+                  size="xs"
+                  @click="emit('import-template')"
+                >
+                  导入 PDF 模板
+                </Button>
+              </div>
+
+              <div
+                v-for="ctrl in controlsByMode[mode.value]"
+                :key="ctrl.id"
+                draggable="true"
+                class="group rounded-lg border border-border bg-card p-3 transition-[border-color,background-color,box-shadow] duration-150 hover:border-foreground/20 hover:shadow-[0_1px_2px_rgb(0_0_0/0.04)]"
+                @dragstart="handleDragStart($event, 'saved', ctrl.id)"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex items-center gap-1.5">
+                      <ControlKindBadge :kind="ctrl.kind" />
+                      <span
+                        class="truncate text-[13px] font-medium tracking-[-0.01em] text-foreground"
+                      >
+                        {{ ctrl.label }}
+                      </span>
+                    </div>
+                    <p class="truncate font-mono text-[11px] text-muted-foreground">
+                      {{ ctrl.name }} · {{ Math.round(ctrl.width) }}×{{ Math.round(ctrl.height) }}
+                      pt
+                    </p>
+                    <p
+                      v-if="ctrl.sourceTemplate"
+                      class="truncate text-[11px] text-muted-foreground"
+                    >
+                      来源：{{ ctrl.sourceTemplate }}
+                    </p>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="secondary-pill"
+                      size="xs"
+                      title="添加到当前画布"
+                      @click="emit('add-saved', ctrl)"
+                    >
+                      <Plus class="size-3" />
+                      添加
+                    </Button>
+                    <button
+                      type="button"
+                      class="flex size-7 items-center justify-center rounded-full text-muted-foreground opacity-0 transition-colors duration-150 pointer-coarse:opacity-100 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive focus:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
+                      title="从文件夹移除"
+                      aria-label="从文件夹移除控件"
+                      @click="emit('remove-saved', ctrl)"
+                    >
+                      <Trash2 class="size-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
+          </TabsContent>
+        </Tabs>
       </TabsContent>
 
       <TabsContent value="preset" class="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">

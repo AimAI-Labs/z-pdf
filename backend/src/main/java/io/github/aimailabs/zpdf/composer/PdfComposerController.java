@@ -69,7 +69,12 @@ public class PdfComposerController {
         if (raw == null || raw.isBlank()) {
             return ParseMode.AUTO;
         }
-        return "TABLE_CELLS".equalsIgnoreCase(raw.trim()) ? ParseMode.TABLE_CELLS : ParseMode.AUTO;
+        for (ParseMode mode : ParseMode.values()) {
+            if (mode.name().equalsIgnoreCase(raw.trim())) {
+                return mode;
+            }
+        }
+        return ParseMode.AUTO;
     }
 
     @PostMapping(value = "/export", consumes = MediaType.APPLICATION_JSON_VALUE)

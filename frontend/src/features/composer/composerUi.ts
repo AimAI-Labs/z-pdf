@@ -31,3 +31,8 @@ export const CAPSULE_ICON_BUTTON_CLASS =
 
 /** 工具卡片：18px 圆角 + hairline。 */
 export const CARD_CLASS = "rounded-lg border border-border bg-card";
+
+export const SPLIT_MODES = [
+  { value: "AUTO", label: "智能字段" },
+  { value: "TABLE_CELLS", label: "表格框线" },
+] as const;

@@ -188,6 +188,7 @@ export interface ParsedPdfTemplate {
   pages: { pageNumber: number; width: number; height: number }[];
   controls: ParsedPdfControl[];
   notice?: string;
+  tableCells?: Pick<ParsedPdfTemplate, "pages" | "controls">;
 }
 
 export interface ComposeExportRequest {

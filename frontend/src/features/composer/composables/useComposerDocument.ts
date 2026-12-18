@@ -13,7 +13,7 @@ import { PAGE_PRESETS, PRESET_CONTROLS, type PresetControlDefinition } from "../
 import type { CanvasControl, CanvasPage, SavedControl } from "../types";
 
 export interface UseComposerDocumentOptions {
-  folderControls: Ref<SavedControl[]>;
+  activeControls: Ref<SavedControl[]>;
   hasAnyBackground: Ref<boolean>;
   clearBackgrounds: () => void;
   removeBackgroundAt: (index: number) => void;
@@ -76,16 +76,16 @@ export function useComposerDocument(options: UseComposerDocumentOptions) {
   }
 
   function applyAllFolderControlsToCanvas(): void {
-    if (options.folderControls.value.length === 0) return;
+    if (options.activeControls.value.length === 0) return;
     const page = currentPage.value;
-    for (const ctrl of options.folderControls.value) {
+    for (const ctrl of options.activeControls.value) {
       const instance = createCanvasInstanceFromSaved(ctrl, page, pages.value, {
         useTemplateCoords: true,
       });
       page.items.push(instance);
     }
     selectedInstanceId.value = page.items[page.items.length - 1]?.instanceId ?? null;
-    toast.success(`已将文件夹中的 ${options.folderControls.value.length} 个控件铺入当前页。`);
+    toast.success(`已将当前列表中的 ${options.activeControls.value.length} 个控件铺入当前页。`);
   }
 
   function handleCanvasDrop(payload: {
@@ -95,7 +95,7 @@ export function useComposerDocument(options: UseComposerDocumentOptions) {
     y: number;
   }): void {
     if (payload.kind === "saved") {
-      const found = options.folderControls.value.find((c) => c.id === payload.key);
+      const found = options.activeControls.value.find((c) => c.id === payload.key);
       if (found) {
         addSavedControlToCanvas(found, {
           x: Math.max(0, payload.x - found.width / 2),

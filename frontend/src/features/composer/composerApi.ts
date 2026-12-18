@@ -32,7 +32,7 @@ function formatRequestError(error: unknown, fallback: string): Error {
 export async function parsePdfTemplateOnServer(
   bytes: Uint8Array,
   filename: string,
-  mode: ParseMode = "AUTO",
+  mode: ParseMode | "BOTH" = "AUTO",
 ): Promise<ParsedPdfTemplate> {
   const form = new FormData();
   form.append("file", new Blob([bytes as BlobPart], { type: "application/pdf" }), filename);

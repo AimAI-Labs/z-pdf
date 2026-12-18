@@ -3,6 +3,7 @@ import { FileUp, Image, X } from "@lucide/vue";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import StatusBadge from "@/components/ui/StatusBadge.vue";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogClose,
@@ -10,6 +11,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { SPLIT_MODES } from "./composerUi";
 import ParsedControlChecklist from "./components/ParsedControlChecklist.vue";
 import TargetFolderPicker from "./components/TargetFolderPicker.vue";
 import type {
@@ -25,19 +27,17 @@ const props = defineProps<{
   template: ParsedPdfTemplate | null;
   folders: ProjectFolder[];
   activeFolderId: string;
-  parseMode: ParseMode;
-  reparsing?: boolean;
 }>();
 
 const emit = defineEmits<{
   close: [];
   "create-folder": [name: string];
   "use-background-only": [];
-  "change-mode": [mode: ParseMode];
   save: [
     payload: {
       folderId: string;
       controls: ParsedPdfControl[];
+      mode: ParseMode;
       applyToCanvas: boolean;
       attachBackground: boolean;
     },
@@ -46,8 +46,28 @@ const emit = defineEmits<{
 
 const folderPicker = useTemplateRef<InstanceType<typeof TargetFolderPicker>>("folderPicker");
 const selectedFolderId = ref("");
-const selectedIds = ref<Set<string>>(new Set());
-const attachBackground = ref(false);
+const mode = ref<ParseMode>("AUTO");
+const selectedIds = ref<Record<ParseMode, Set<string>>>({
+  AUTO: new Set(),
+  TABLE_CELLS: new Set(),
+});
+const backgrounds = ref({ AUTO: false, TABLE_CELLS: false });
+const groups = computed(() => ({
+  AUTO: props.template?.controls ?? [],
+  TABLE_CELLS: props.template?.tableCells?.controls ?? [],
+}));
+const activePages = computed(() => {
+  const template = props.template;
+  if (!template) return [];
+  return mode.value === "TABLE_CELLS" && template.tableCells
+    ? template.tableCells.pages
+    : template.pages;
+});
+const total = computed(() => groups.value.AUTO.length + groups.value.TABLE_CELLS.length);
+const selectedCount = computed(
+  () => selectedIds.value.AUTO.size + selectedIds.value.TABLE_CELLS.size,
+);
+const activeCount = computed(() => selectedIds.value[mode.value].size);
 
 const SOURCE_META: Record<ParseSource, { label: string; tone: "ok" | "warn" }> = {
   ACROFORM: { label: "标准 AcroForm", tone: "ok" },
@@ -60,53 +80,48 @@ const SOURCE_META: Record<ParseSource, { label: string; tone: "ok" | "warn" }> =
 watch(
   () => props.open,
   (isOpen) => {
-    if (isOpen) {
-      selectedFolderId.value = props.activeFolderId || props.folders[0]?.id || "";
-      selectedIds.value = new Set((props.template?.controls ?? []).map((item) => item.tempId));
-      attachBackground.value = props.template?.source === "LAYOUT_INFERRED";
-      folderPicker.value?.resetInline();
+    if (!isOpen) return;
+    selectedFolderId.value = props.activeFolderId || props.folders[0]?.id || "";
+    mode.value =
+      groups.value.AUTO.length || !groups.value.TABLE_CELLS.length ? "AUTO" : "TABLE_CELLS";
+    for (const { value } of SPLIT_MODES) {
+      selectedIds.value[value] = new Set(groups.value[value].map((item) => item.tempId));
     }
+    backgrounds.value = { AUTO: props.template?.source === "LAYOUT_INFERRED", TABLE_CELLS: false };
+    folderPicker.value?.resetInline();
   },
 );
 
-watch(
-  () => props.template,
-  (tpl) => {
-    selectedIds.value = new Set((tpl?.controls ?? []).map((item) => item.tempId));
-    attachBackground.value = tpl?.source === "LAYOUT_INFERRED";
-  },
-);
-
-const allControls = computed(() => props.template?.controls ?? []);
-const selectedControls = computed(() =>
-  allControls.value.filter((item) => selectedIds.value.has(item.tempId)),
-);
 const sourceBadge = computed(() =>
-  props.template ? SOURCE_META[props.template.source] : SOURCE_META.ACROFORM,
+  mode.value === "TABLE_CELLS" && props.template?.tableCells
+    ? SOURCE_META.TABLE_CELLS
+    : SOURCE_META[props.template?.source ?? "IMAGE_ONLY"],
 );
 
 function toggleAll() {
-  if (allControls.value.length > 0 && selectedControls.value.length === allControls.value.length) {
-    selectedIds.value = new Set();
-  } else {
-    selectedIds.value = new Set(allControls.value.map((item) => item.tempId));
-  }
+  const items = groups.value[mode.value];
+  selectedIds.value[mode.value] =
+    activeCount.value === items.length ? new Set() : new Set(items.map((item) => item.tempId));
 }
 
 function toggleOne(tempId: string) {
-  const next = new Set(selectedIds.value);
-  if (next.has(tempId)) next.delete(tempId);
-  else next.add(tempId);
-  selectedIds.value = next;
+  const ids = selectedIds.value[mode.value];
+  if (ids.has(tempId)) ids.delete(tempId);
+  else ids.add(tempId);
 }
 
 function handleSave(applyToCanvas: boolean) {
-  if (!selectedFolderId.value || selectedControls.value.length === 0) return;
+  if (!selectedFolderId.value || !selectedCount.value || (applyToCanvas && !activeCount.value))
+    return;
+  const controls = SPLIT_MODES.flatMap(({ value }) =>
+    groups.value[value].filter((item) => selectedIds.value[value].has(item.tempId)),
+  );
   emit("save", {
     folderId: selectedFolderId.value,
-    controls: selectedControls.value,
+    controls,
+    mode: activeCount.value ? mode.value : selectedIds.value.AUTO.size ? "AUTO" : "TABLE_CELLS",
     applyToCanvas,
-    attachBackground: applyToCanvas && attachBackground.value,
+    attachBackground: applyToCanvas && backgrounds.value[mode.value],
   });
 }
 
@@ -141,13 +156,9 @@ function handleOpenChange(open: boolean) {
                 <StatusBadge :tone="sourceBadge.tone">{{ sourceBadge.label }}</StatusBadge>
               </div>
               <DialogDescription class="truncate text-[12px] text-muted-foreground">
-                {{ template.filename }} · {{ template.pageCount }} 页 ·
-                {{
-                  template.pages[0]
-                    ? `${template.pages[0].width}×${template.pages[0].height} pt · `
-                    : ""
-                }}
-                共识别 {{ allControls.length }} 个控件
+                {{ template.filename }} · {{ activePages.length }} 页 ·
+                {{ activePages[0] ? `${activePages[0].width}×${activePages[0].height} pt · ` : "" }}
+                共识别 {{ total }} 个控件
               </DialogDescription>
             </div>
           </div>
@@ -162,82 +173,69 @@ function handleOpenChange(open: boolean) {
           </DialogClose>
         </div>
 
-        <div
-          class="flex flex-wrap items-center justify-between gap-2.5 border-b border-foreground/[0.06] bg-secondary/40 px-6 py-3"
-        >
-          <div class="flex flex-wrap items-center gap-2.5">
-            <span class="text-[12px] font-medium text-muted-foreground">拆分模式</span>
-            <div class="inline-flex rounded-full bg-muted p-0.5">
-              <button
-                type="button"
-                :disabled="reparsing"
-                :class="[
-                  'rounded-full border px-3 py-1 text-[12px] font-medium tracking-[-0.01em] transition-colors duration-150 disabled:opacity-60',
-                  parseMode === 'AUTO'
-                    ? 'border-foreground/[0.06] bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]'
-                    : 'border-transparent text-muted-foreground hover:text-foreground',
-                ]"
-                @click="parseMode !== 'AUTO' && emit('change-mode', 'AUTO')"
-              >
-                智能字段拆分
-              </button>
-              <button
-                type="button"
-                :disabled="reparsing"
-                :class="[
-                  'rounded-full border px-3 py-1 text-[12px] font-medium tracking-[-0.01em] transition-colors duration-150 disabled:opacity-60',
-                  parseMode === 'TABLE_CELLS'
-                    ? 'border-foreground/[0.06] bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]'
-                    : 'border-transparent text-muted-foreground hover:text-foreground',
-                ]"
-                @click="parseMode !== 'TABLE_CELLS' && emit('change-mode', 'TABLE_CELLS')"
-              >
-                按表格框线拆分
-              </button>
-            </div>
-          </div>
-          <span v-if="reparsing" class="text-[12px] font-medium text-primary">正在重新拆解…</span>
-          <span v-else class="text-[12px] text-muted-foreground">
-            {{
-              parseMode === "TABLE_CELLS"
-                ? "按闭合表格框线拆为整体区块，保留格内文字与填写项"
-                : "逐个拆解表单域、复选框与下划线字段"
-            }}
-          </span>
-        </div>
-
-        <div
-          v-if="template.notice"
-          class="border-b border-foreground/[0.06] bg-primary/[0.04] px-6 py-2.5 text-[12px] leading-relaxed text-foreground/80"
-        >
-          {{ template.notice }}
-        </div>
-
         <TargetFolderPicker
-          v-if="allControls.length > 0"
+          v-if="total > 0"
           ref="folderPicker"
           v-model:selected-folder-id="selectedFolderId"
           :folders="folders"
           @create-folder="emit('create-folder', $event)"
         />
 
-        <ParsedControlChecklist
-          :template="template"
-          :selected-ids="selectedIds"
-          :reparsing="reparsing"
-          @toggle-all="toggleAll"
-          @toggle-one="toggleOne"
-          @change-mode="emit('change-mode', $event)"
-        />
+        <Tabs v-if="total" v-model="mode" class="flex min-h-0 flex-1 flex-col max-sm:flex-none">
+          <div class="shrink-0 space-y-2 px-6 pt-4 max-sm:px-4">
+            <TabsList aria-label="模板拆分结果">
+              <TabsTrigger v-for="tab in SPLIT_MODES" :key="tab.value" :value="tab.value">
+                {{ tab.label }}
+                <span class="text-xs tabular-nums text-muted-foreground">
+                  {{ selectedIds[tab.value].size }}/{{ groups[tab.value].length }}
+                </span>
+              </TabsTrigger>
+            </TabsList>
+            <p class="text-xs text-muted-foreground">
+              保存两个标签页中勾选的控件，仅将当前标签页的勾选项铺入画布。
+            </p>
+            <p v-if="!template.tableCells" class="text-xs text-muted-foreground">
+              表格框线解析暂不可用，已保留智能字段。
+            </p>
+          </div>
+          <TabsContent
+            v-for="tab in SPLIT_MODES"
+            :key="tab.value"
+            :value="tab.value"
+            class="flex min-h-0 flex-1 flex-col max-sm:flex-none"
+          >
+            <ParsedControlChecklist
+              :controls="groups[tab.value]"
+              :selected-ids="selectedIds[tab.value]"
+              :empty-message="
+                tab.value === 'AUTO'
+                  ? '未识别到独立字段，可查看表格框线。'
+                  : template.tableCells
+                    ? '未检测到闭合表格框线。'
+                    : '请检查解析服务后重新导入。'
+              "
+              @toggle-all="toggleAll"
+              @toggle-one="toggleOne"
+            />
+          </TabsContent>
+        </Tabs>
+        <p v-else class="px-6 py-8 text-sm text-muted-foreground">
+          {{
+            template.tableCells
+              ? "未识别到智能字段或闭合表格框线。"
+              : "未识别到智能字段，表格框线解析暂不可用。"
+          }}
+          可将 PDF 作为参考底图载入画布。
+        </p>
 
         <div
           class="flex flex-wrap items-center justify-between gap-3 border-t border-foreground/[0.06] bg-secondary/30 px-6 py-4"
         >
           <label
-            v-if="allControls.length > 0"
+            v-if="groups[mode].length"
             class="flex cursor-pointer items-center gap-2 text-[13px] tracking-[-0.01em] text-foreground"
           >
-            <input v-model="attachBackground" type="checkbox" class="size-4 accent-primary" />
+            <input v-model="backgrounds[mode]" type="checkbox" class="size-4 accent-primary" />
             铺入画布时附带原 PDF 参考底图（仅内存预览）
           </label>
           <p v-else class="text-[13px] text-muted-foreground">
@@ -256,26 +254,26 @@ function handleOpenChange(open: boolean) {
             >
               取消
             </Button>
-            <template v-if="allControls.length > 0">
-              <Button
-                type="button"
-                variant="secondary-pill"
-                size="sm"
-                :disabled="selectedControls.length === 0 || !selectedFolderId"
-                @click="handleSave(false)"
-              >
-                仅存入文件夹 ({{ selectedControls.length }})
-              </Button>
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                :disabled="selectedControls.length === 0 || !selectedFolderId"
-                @click="handleSave(true)"
-              >
-                存入并铺入画布
-              </Button>
-            </template>
+            <Button
+              v-if="total > 0"
+              type="button"
+              variant="secondary-pill"
+              size="sm"
+              :disabled="selectedCount === 0 || !selectedFolderId"
+              @click="handleSave(false)"
+            >
+              仅存入文件夹 ({{ selectedCount }})
+            </Button>
+            <Button
+              v-if="groups[mode].length"
+              type="button"
+              variant="default"
+              size="sm"
+              :disabled="activeCount === 0 || !selectedFolderId"
+              @click="handleSave(true)"
+            >
+              保存 {{ selectedCount }} 项并铺入 {{ activeCount }} 项
+            </Button>
             <Button
               v-else
               type="button"

@@ -53,7 +53,7 @@ const library = useComposerLibrary(openConfirm);
 let importRef: ReturnType<typeof useTemplateImport> | undefined;
 
 const doc = useComposerDocument({
-  folderControls: library.folderControls,
+  activeControls: library.activeControls,
   hasAnyBackground: computed(() => importRef?.hasAnyBackground.value ?? false),
   clearBackgrounds: () => importRef?.clearBackgrounds(),
   removeBackgroundAt: (index) => importRef?.removeBackgroundAt(index),
@@ -67,6 +67,8 @@ const templateImport = useTemplateImport({
   selectedInstanceId: doc.selectedInstanceId,
   exportFilename: doc.exportFilename,
   libraryTab: library.libraryTab,
+  controlTab: library.controlTab,
+  searchKeyword: library.searchKeyword,
   refreshLibrary: library.refreshLibrary,
 });
 importRef = templateImport;
@@ -207,8 +209,8 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
         :folders="library.folders.value"
         :folder-counts="library.folderCounts.value"
         :active-folder-id="library.activeFolderId.value"
-        :folder-controls="library.folderControls.value"
-        :filtered-folder-controls="library.filteredFolderControls.value"
+        v-model:control-tab="library.controlTab.value"
+        :controls-by-mode="library.controlsByMode.value"
         :filtered-presets="library.filteredPresets.value"
         @select-folder="library.activeFolderId.value = $event"
         @create-folder="library.openCreateFolder"
@@ -313,15 +315,12 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
       :template="templateImport.parsedTemplate.value"
       :folders="library.folders.value"
       :active-folder-id="library.activeFolderId.value"
-      :parse-mode="templateImport.parseMode.value"
-      :reparsing="templateImport.reparsingMode.value"
-      @close="templateImport.importDialogOpen.value = false"
+      @close="templateImport.closeImport"
       @create-folder="library.handleInlineCreateFolder"
       @use-background-only="
         templateImport.handleImportUseBackgroundOnly();
         activePane = 'canvas';
       "
-      @change-mode="templateImport.handleChangeParseMode"
       @save="
         templateImport.handleImportSave($event);
         activePane = $event.applyToCanvas ? 'canvas' : 'library';

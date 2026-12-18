@@ -2,6 +2,8 @@ package io.github.aimailabs.zpdf.composer;
 
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 /**
  * 表单控件拼装导出与模板拆分模型。
  */
@@ -30,7 +32,7 @@ public final class PdfComposerModels {
     }
 
     public enum ParseMode {
-        AUTO, TABLE_CELLS
+        AUTO, TABLE_CELLS, BOTH
     }
 
     public record Option(String value, String label) {
@@ -133,12 +135,17 @@ public final class PdfComposerModels {
             List<BlockLine> blockLines) {
     }
 
+    // XFA layouts can use different pages from the original PDF table geometry.
+    public record TableCells(List<ParsedPage> pages, List<ParsedControl> controls) {
+    }
+
     public record ParseResponse(
             String filename,
             ParseSource source,
             int pageCount,
             List<ParsedPage> pages,
             List<ParsedControl> controls,
-            String notice) {
+            String notice,
+            @JsonInclude(JsonInclude.Include.NON_NULL) TableCells tableCells) {
     }
 }
