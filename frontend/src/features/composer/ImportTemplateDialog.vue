@@ -113,8 +113,8 @@ watch(
       groups.value.AUTO.length || !groups.value.TABLE_CELLS.length ? "AUTO" : "TABLE_CELLS";
     for (const { value } of SPLIT_MODES) {
       selectedIds.value[value] = new Set(groups.value[value].map((item) => item.tempId));
+      backgrounds.value[value] = false;
     }
-    backgrounds.value = { AUTO: props.template?.source === "LAYOUT_INFERRED", TABLE_CELLS: false };
     folderPicker.value?.resetInline();
   },
 );
