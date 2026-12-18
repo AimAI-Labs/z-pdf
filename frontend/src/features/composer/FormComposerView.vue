@@ -208,7 +208,7 @@ const { dragging, handlers: dropHandlers } = useFileDrop({
         :class="{ 'max-[1100px]:hidden': activePane !== 'canvas' }"
         :page-width="doc.currentPage.value.width"
         :page-height="doc.currentPage.value.height"
-        :zoom="canvasZoom"
+        v-model:zoom="canvasZoom"
         :snap-to-grid="doc.snapToGrid.value"
         :items="doc.currentPage.value.items"
         :selected-id="doc.selectedInstanceId.value"

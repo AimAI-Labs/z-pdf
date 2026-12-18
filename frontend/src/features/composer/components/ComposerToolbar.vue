@@ -20,6 +20,7 @@ import { RouterLink } from "vue-router";
 import AppTopBar from "@/components/shared/AppTopBar.vue";
 import ToolbarOverflow from "@/components/shared/ToolbarOverflow.vue";
 import { Button } from "@/components/ui/button";
+import { ZOOM_PRESETS } from "../../workbench/previewZoom";
 import { PAGE_PRESETS } from "../presets";
 import { CAPSULE_GROUP_CLASS, CAPSULE_ICON_BUTTON_CLASS } from "../composerUi";
 import ComposerSelect from "./ComposerSelect.vue";
@@ -69,9 +70,7 @@ const zoomValue = computed({
 
 const ZOOM_OPTIONS = [
   { value: "fit", label: "适合宽度" },
-  { value: "0.75", label: "75%" },
-  { value: "1", label: "100%" },
-  { value: "1.25", label: "125%" },
+  ...ZOOM_PRESETS.map((level) => ({ value: String(level), label: `${level * 100}%` })),
 ];
 </script>
 

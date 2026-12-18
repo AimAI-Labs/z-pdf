@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, toRef, useTemplateRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, useTemplateRef } from "vue";
+import { normalizeWheelDeltaY, WHEEL_ZOOM_THRESHOLD, ZOOM_PRESETS } from "../workbench/previewZoom";
 import CanvasControlRenderer from "./components/CanvasControlRenderer.vue";
 import { useCanvasInteraction } from "./composables/useCanvasInteraction";
 import { useCanvasKeyboard } from "./composables/useCanvasKeyboard";
@@ -20,6 +21,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  "update:zoom": [zoom: number];
   select: [instanceId: string | null];
   updateItem: [instanceId: string, patch: Partial<CanvasControl>];
   deleteItem: [instanceId: string];
@@ -33,6 +35,38 @@ const zoom = computed(() => {
   if (props.zoom !== "fit") return props.zoom;
   return stageWidth.value > 0 ? Math.min(1, stageWidth.value / props.pageWidth) : 1;
 });
+
+let wheelDelta = 0;
+
+async function handleWheel(event: WheelEvent) {
+  if (!event.ctrlKey && !event.metaKey) return;
+  event.preventDefault();
+  const stage = stageRef.value;
+  const sheet = sheetRef.value;
+  if (!stage || !sheet || !event.deltaY) return;
+
+  const delta = normalizeWheelDeltaY(event.deltaY, event.deltaMode);
+  if (Math.sign(wheelDelta) !== Math.sign(delta)) wheelDelta = 0;
+  wheelDelta += delta;
+  if (Math.abs(wheelDelta) < WHEEL_ZOOM_THRESHOLD) return;
+  const current = zoom.value;
+  const next =
+    wheelDelta < 0
+      ? ZOOM_PRESETS.find((level) => level > current)
+      : [...ZOOM_PRESETS].reverse().find((level) => level < current);
+  wheelDelta = 0;
+  if (!next) return;
+
+  // Keep the same PDF point under the pointer even when the sheet recenters.
+  const before = sheet.getBoundingClientRect();
+  const x = (event.clientX - before.left) / current;
+  const y = (event.clientY - before.top) / current;
+  emit("update:zoom", next);
+  await nextTick();
+  const after = sheet.getBoundingClientRect();
+  stage.scrollLeft += after.left + x * next - event.clientX;
+  stage.scrollTop += after.top + y * next - event.clientY;
+}
 
 const observer = new ResizeObserver(([entry]) => {
   if (entry?.contentRect.width) stageWidth.value = entry.contentRect.width;
@@ -95,6 +129,7 @@ function itemStyle(item: CanvasControl) {
   <div
     ref="stageRef"
     class="composer-stage relative min-w-0 flex-1 overflow-auto bg-background px-4 py-8 sm:p-12"
+    @wheel="handleWheel"
     @click.self="emit('select', null)"
   >
     <div class="mx-auto flex w-fit flex-col items-center gap-2">
@@ -165,7 +200,9 @@ function itemStyle(item: CanvasControl) {
         class="apple-frosted rounded-full border border-foreground/[0.06] px-4 py-1.5 text-center text-[12px] tabular-nums text-muted-foreground shadow-[0_1px_2px_rgb(0_0_0/0.04)]"
       >
         画布尺寸 {{ pageWidth }} × {{ pageHeight }} pt · 缩放 {{ Math.round(zoom * 100) }}%
-        <span class="max-[1100px]:hidden"> · 选中控件可用方向键微调（Shift+方向键 8pt）</span>
+        <span class="max-[1100px]:hidden">
+          · Ctrl + 滚轮缩放 · 方向键微调（Shift + 方向键 8pt）</span
+        >
       </p>
     </div>
   </div>
