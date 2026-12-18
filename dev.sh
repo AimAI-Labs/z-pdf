@@ -13,6 +13,7 @@ backend_jar="$build_dir/zpdf-core.jar"
 lock_file="$dev_dir/launch.lock"
 backend_port=8080
 frontend_port=5173
+frontend_host=${ZPDF_FRONTEND_HOST:-0.0.0.0}
 
 total_mem_mb=${ZPDF_DEV_MEMORY_MB:-512}
 soft_mem_mb=${ZPDF_DEV_MEMORY_HIGH_MB:-448}
@@ -487,11 +488,11 @@ if [ "$stage" = "prepare" ]; then
                     -p "MemorySwapMax=${swap_max}" \
                     -- "$mise_bin" exec -- node \
                         "--max-old-space-size=${frontend_old_space_mb}" \
-                        "$frontend_entry" dev --port "$frontend_port" --strictPort --clearScreen false
+                        "$frontend_entry" dev --host 127.0.0.1 --port "$frontend_port" --strictPort --clearScreen false
             else
                 exec "$mise_bin" exec -- node \
                     "--max-old-space-size=${frontend_old_space_mb}" \
-                    "$frontend_entry" dev --port "$frontend_port" --strictPort --clearScreen false
+                    "$frontend_entry" dev --host 127.0.0.1 --port "$frontend_port" --strictPort --clearScreen false
             fi
         ) &
         warmup_pid=$!
@@ -600,7 +601,7 @@ wait_for_port_ready "$backend_port" "$backend_pid" "backend" 180
     export NODE_OPTIONS="--max-old-space-size=${frontend_old_space_mb}"
     exec "$mise_bin" exec -- node \
         "--max-old-space-size=${frontend_old_space_mb}" \
-        "$frontend_entry" dev --strictPort --clearScreen false
+        "$frontend_entry" dev --host "$frontend_host" --strictPort --clearScreen false
 ) &
 frontend_pid=$!
 
@@ -609,7 +610,7 @@ wait_for_port_ready "$frontend_port" "$frontend_pid" "frontend" 120 "$backend_pi
 close_lock
 
 echo "backend http://127.0.0.1:${backend_port}"
-echo "frontend http://127.0.0.1:${frontend_port}"
+echo "frontend http://${frontend_host}:${frontend_port}"
 if [ "${ZPDF_DEV_SCOPE_MODE:-fallback}" = "cgroup" ]; then
     echo "memory limit: ${total_mem_mb}M total (cgroup v2 ${ZPDF_DEV_SCOPE_UNIT}, swap=${swap_max}, backend -Xmx${backend_xmx}, frontend --max-old-space-size=${frontend_old_space_mb})"
 else
