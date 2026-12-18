@@ -79,7 +79,13 @@ watch(hidden, (value) => {
     <ToolbarRoot
       loop
       aria-label="控件快捷操作"
-      class="apple-frosted-white apple-overlay-shadow flex items-center gap-0.5 rounded-[12px] border border-foreground/[0.08] p-1 text-[11px] font-medium whitespace-nowrap [&_svg]:size-3.5"
+      class="apple-frosted-white apple-overlay-shadow flex items-center gap-0.5 rounded-[12px] border border-foreground/[0.08] p-1 text-[11px] font-medium whitespace-nowrap fade-in-0 zoom-in-95 duration-180 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:duration-100 [&_svg]:size-3.5"
+      :class="[
+        !hidden && 'animate-in',
+        placement === 'top'
+          ? 'origin-bottom slide-in-from-bottom-1'
+          : 'origin-top slide-in-from-top-1',
+      ]"
     >
       <Popover v-model:open="editing">
         <PopoverTrigger as-child>
