@@ -11,7 +11,7 @@ services:
           memory: ${ZPDF_MEMORY_LIMIT:-512M}
     ports:
       # 默认仅绑定宿主机回环；若 1Panel OpenResty 同属 1panel-network 直连且无需本机探活，可注释此项
-      - "127.0.0.1:${ZPDF_PORT:-8080}:8080"
+      - "${ZPDF_PORT:-8080}:8080"
     volumes:
       - /etc/timezone:/etc/timezone:ro
       - /etc/localtime:/etc/localtime:ro
